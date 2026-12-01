@@ -422,6 +422,18 @@ export class ApiService {
   deleteTrackScheduleSlot(id: number) {
     return this.http.delete<{ success: boolean }>(`${this.base}/track-schedules/slots/${id}`);
   }
+  importTrackSchedule(file: File, dryRun: boolean, trackMap: Record<string, number | null> = {}, teacherMap: Record<string, number | 'new' | null> = {}) {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('dry_run', dryRun ? '1' : '0');
+    form.append('track_map', JSON.stringify(trackMap));
+    form.append('teacher_map', JSON.stringify(teacherMap));
+    return this.http.post<{
+      dry_run: boolean; applied: boolean; lessons: number; removed: number;
+      unresolved_tracks: string[]; unresolved_teachers: string[];
+      years: { track: string; study_year: string; lessons: number }[]; warnings: string[];
+    }>(`${this.base}/track-schedules/import`, form);
+  }
   copyWeekSchedule(from: string, to: string, change: { change_category: string; change_reason: string }) {
     return this.http.post<{copied:number; skipped:number; to_week:string}>(`${this.base}/schedule/copy-week`, { from_week: from, to_week: to, ...change });
   }
