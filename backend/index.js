@@ -33,6 +33,7 @@ const { validateCalendarEventSettings, validateOptionalTimeRange, calendarEventA
 const { initializeRoomMap, registerRoomMapRoutes, getRoomDefault } = require('./room-map');
 const { initializeRoomBookings, registerRoomBookingRoutes, assignLesson, copyLessonRoom } = require('./room-bookings');
 const { initializeTrackSchedule, registerTrackScheduleRoutes } = require('./track-schedule');
+const { registerTrackScheduleImportRoutes } = require('./track-schedule-import');
 const { initializeWeddings, updateDueWeddings, registerWedding } = require('./student-weddings');
 const {
   initializeStudentPromotionSchema,
@@ -4066,6 +4067,7 @@ registerTrackScheduleRoutes(app, db, {
   ensureHolidays: ensureSchoolYearHolidays,
   getRoomDefault
 });
+registerTrackScheduleImportRoutes(app, db, { upload: xlsxUpload });
 
 // Seed default lesson periods if the table is empty
 {
