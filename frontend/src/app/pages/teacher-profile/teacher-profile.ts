@@ -3,12 +3,13 @@ import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { SpecializationPickerComponent } from '../../components/specialization-picker/specialization-picker';
 import { AuthService } from '../../services/auth.service';
 import { formatHebrewDate } from '../../hebrew-date';
 
 @Component({
   selector: 'app-teacher-profile',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, SpecializationPickerComponent],
   template: `
     <div *ngIf="loading()" class="loading-state" role="status" aria-label="טעינת פרטי המורה">
       <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -114,7 +115,9 @@ import { formatHebrewDate } from '../../hebrew-date';
           <form *ngIf="editingDetails(); else teacherInfo" class="teacher-edit-form" (ngSubmit)="saveTeacherDetails(t)">
             <label>שם מלא<input name="name" [(ngModel)]="teacherDraft.name" required maxlength="120"></label>
             <label>מקצוע<input name="subject" [(ngModel)]="teacherDraft.subject"></label>
-            <label>תחומים והתמחויות<input name="specialization" [(ngModel)]="teacherDraft.specialization" placeholder="אפשר להפריד כמה תחומים בפסיק"></label>
+            <div class="spec-field">תחומים והתמחויות
+              <app-specialization-picker [options]="specializationOptions()" [(value)]="teacherDraft.specialization"></app-specialization-picker>
+            </div>
             <label>טלפון<input name="phone" [(ngModel)]="teacherDraft.phone" type="tel"></label>
             <label>מייל<input name="email" [(ngModel)]="teacherDraft.email" type="email"></label>
             <label>שם משתמש (מחשב)<input name="cred-username" [(ngModel)]="credDraft.username" autocomplete="off"></label>
@@ -307,7 +310,7 @@ import { formatHebrewDate } from '../../hebrew-date';
     .details-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
     .details-heading .section-title { margin-bottom: 0; }
     .teacher-edit-form { display: grid; gap: 10px; }
-    .teacher-edit-form label { display: grid; gap: 5px; color: var(--text-muted); font-size: .82rem; font-weight: 700; }
+    .teacher-edit-form label, .teacher-edit-form .spec-field { display: grid; gap: 5px; color: var(--text-muted); font-size: .82rem; font-weight: 700; }
     .teacher-edit-form input { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
     .edit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .edit-error { color: var(--danger); font-size: .85rem; }
@@ -425,6 +428,7 @@ export class TeacherProfileComponent implements OnInit, OnDestroy {
   readonly detailsError = signal('');
   teacherDraft = { name: '', subject: '', specialization: '', phone: '', email: '' };
   credentials = signal<any | null>(null);
+  specializationOptions = signal<string[]>([]);
   credDraft = { username: '', password: '', id_number: '' };
 
   startEditingDetails(teacher: any) {
@@ -486,6 +490,10 @@ export class TeacherProfileComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.api.getTeacherSpecializationOptions().subscribe({
+      next: r => this.specializationOptions.set(r.options),
+      error: () => {}
+    });
     this.clockInterval = setInterval(() => this.currentTime.set(new Date()), 30_000);
     this.route.paramMap.subscribe((params) => {
       const id = Number(params.get('id'));
