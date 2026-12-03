@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { ApiService } from '../../services/api.service';
-import { AuthService } from '../../auth.service';
+import { AuthService } from '../../services/auth.service';
 import { toStudyYear } from './study-year';
 
 @Component({
