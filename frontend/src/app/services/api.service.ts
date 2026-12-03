@@ -7,6 +7,17 @@ export interface PaymentConfig { provider: 'mock' | 'pelecard' | 'disabled'; ena
 export interface PaymentSession { sessionId: string; url: string; returnOrigin: string; isTest: boolean; }
 export interface SavedPaymentCard { paymentMethodId: number; last4: string; expiry: string; holder: string; }
 
+export interface UnknownSpecializationItem {
+  value: string;
+  count: number;
+  teachers: string[];
+  suggestion: string | null;
+}
+
+export type TeacherImportResponse =
+  | { imported: number; skipped: number; needs_mapping?: undefined }
+  | { needs_mapping: true; unknown: UnknownSpecializationItem[]; options: string[] };
+
 export interface CalendarEvent {
   id: number;
   title: string;
@@ -198,10 +209,20 @@ export class ApiService {
     formData.append('file', file);
     return this.http.post<CalendarImportResult>(`${this.base}/calendar-events/import`, formData);
   }
-  importTeachersExcel(file: File) {
+  importTeachersExcel(file: File, mappings?: Record<string, string>) {
     const formData = new FormData();
     formData.append('file', file);
-    return this.http.post<{ imported: number; skipped: number }>(`${this.base}/teachers/import`, formData);
+    if (mappings) formData.append('mappings', JSON.stringify(mappings));
+    return this.http.post<TeacherImportResponse>(`${this.base}/teachers/import`, formData);
+  }
+  getTeacherSpecializationOptions() {
+    return this.http.get<{ tracks: string[]; extras: string[]; options: string[] }>(`${this.base}/teachers/specialization-options`);
+  }
+  checkTeacherSpecializations() {
+    return this.http.get<{ unknown: UnknownSpecializationItem[]; options: string[] }>(`${this.base}/teachers/specialization-check`);
+  }
+  fixTeacherSpecializations(mappings: Record<string, string>) {
+    return this.http.put<{ updated: number }>(`${this.base}/teachers/specialization-fix`, { mappings });
   }
   importScheduleExcel(file: File, weekStart: string) {
     const formData = new FormData();
@@ -365,6 +386,14 @@ export class ApiService {
   updateTeacher(id: number, data: { name: string; subject?: string; phone?: string; email?: string; specialization?: string; active?: number }) { return this.http.put<{success:boolean}>(`${this.base}/teachers/${id}`, data); }
   deleteTeacher(id: number) { return this.http.delete(`${this.base}/teachers/${id}`); }
   deleteAllTeachers() { return this.http.delete<{ success: boolean; deleted: number }>(`${this.base}/teachers`); }
+  getTeacherCredentials(id: number) { return this.http.get<any>(`${this.base}/teachers/${id}/credentials`); }
+  updateTeacherCredentials(id: number, data: { username: string; password: string; id_number: string }) {
+    return this.http.put<any>(`${this.base}/teachers/${id}/credentials`, data);
+  }
+  importTeacherCredentials(file: File) {
+    const fd = new FormData(); fd.append('file', file);
+    return this.http.post<{ imported: number; skipped: number }>(`${this.base}/teachers/import-credentials`, fd);
+  }
 
   // ── Schedule ──
   getKodeshAvailability() {

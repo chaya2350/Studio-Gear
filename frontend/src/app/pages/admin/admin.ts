@@ -2,10 +2,12 @@
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { ApiService } from '../../services/api.service';
+import { ApiService, TeacherImportResponse, UnknownSpecializationItem } from '../../services/api.service';
 import { AuthService, PermissionAction, PermissionFeature, PermissionsConfiguration, RolePermissionSet, SystemRole, UserRole } from '../../services/auth.service';
 import { TracksComponent } from '../tracks/tracks';
 import { UserPresenceComponent } from './user-presence';
+import { SpecializationPickerComponent } from '../../components/specialization-picker/specialization-picker';
+import { SpecializationMapperComponent } from '../../components/specialization-mapper/specialization-mapper';
 type AdminSection = 'tracks' | 'students' | 'approvals' | 'users' | 'teachers' | 'schedule_admin' | 'permissions';
 
 interface UserAccount {
@@ -21,7 +23,7 @@ coordinator_track?: string | null;
 
 @Component({
 selector: 'app-admin',
-imports: [CommonModule, FormsModule, TracksComponent, UserPresenceComponent],
+imports: [CommonModule, FormsModule, TracksComponent, UserPresenceComponent, SpecializationPickerComponent, SpecializationMapperComponent],
 template: `
 <div class="page-header">
 <div>
@@ -599,19 +601,24 @@ class="section-tab"
       <label class="field-label">מקצוע
         <input [(ngModel)]="newTeacherSubject" placeholder="מקצוע הוראה (אופציונלי)" class="admin-input">
       </label>
-      <label class="field-label">תחום / התמחות
-        <input [(ngModel)]="newTeacherSpecialization" list="teacher-specializations-new"
-               class="admin-input" placeholder="למשל: ראיית חשבון, חינוך מיוחד">
-        <datalist id="teacher-specializations-new">
-          <option *ngFor="let specialization of specializationOptions()" [value]="specialization"></option>
-        </datalist>
-        <small class="field-hint">אפשר להזין כמה תחומים, מופרדים בפסיק.</small>
-      </label>
+      <div class="field-label">תחום / התמחות
+        <app-specialization-picker [options]="specializationOptions()" [(value)]="newTeacherSpecialization"></app-specialization-picker>
+        <small class="field-hint">אפשר לבחור כמה תחומים, מתוך רשימת המסלולים הקיימת.</small>
+      </div>
       <label class="field-label">מייל
         <input [(ngModel)]="newTeacherEmail" placeholder="מייל (אופציונלי)" class="admin-input">
       </label>
       <label class="field-label">טלפון
         <input [(ngModel)]="newTeacherPhone" placeholder="טלפון (אופציונלי)" class="admin-input">
+      </label>
+      <label class="field-label">שם משתמש (מחשב)
+        <input [(ngModel)]="newTeacherUsername" placeholder="אופציונלי" class="admin-input" autocomplete="off">
+      </label>
+      <label class="field-label">סיסמא (מחשב)
+        <input [(ngModel)]="newTeacherPassword" placeholder="אופציונלי" class="admin-input" autocomplete="off">
+      </label>
+      <label class="field-label">ת"ז
+        <input [(ngModel)]="newTeacherIdNumber" placeholder="אופציונלי" class="admin-input" autocomplete="off">
       </label>
       <button class="btn btn-primary" [disabled]="savingTeacher()"
               [attr.aria-label]="savingTeacher() ? 'שומרת מורה' : 'הוסף מורה'" (click)="createTeacher()">
@@ -628,7 +635,8 @@ class="section-tab"
   <div class="card" style="max-width:640px; margin-bottom:16px;">
     <div class="section-title">ייבוא מורות מקובץ Excel</div>
     <p class="import-hint">
-      הקובץ צריך לכלול עמודות: <strong>שם</strong> (חובה), <strong>מקצוע</strong>, <strong>טלפון</strong>, <strong>מייל</strong><br>
+      הקובץ צריך לכלול עמודות: <strong>שם</strong> (חובה), <strong>מקצוע</strong>, <strong>התמחות</strong>, <strong>טלפון</strong>, <strong>מייל</strong><br>
+      התמחות שאינה מופיעה ברשימת המסלולים תוצג לפני הייבוא כדי לבחור לאיזה מסלול היא שייכת.<br>
       מורות קיימות לא יימחקו — הנתונים ישוחזרו במידה ושונו.
     </p>
     <div class="upload-area"
@@ -649,6 +657,29 @@ class="section-tab"
       ✓ יובאו {{ teacherImportResult()!.imported }} מורות חדשות
       <span *ngIf="teacherImportResult()!.skipped">({{ teacherImportResult()!.skipped }} קיימות / דולגו)</span>
     </div>
+  </div>
+
+  <!-- ייבוא פרטי מחשב למורות -->
+  <div class="card" style="max-width:640px; margin-bottom:16px;">
+    <div class="section-title">🖥️ ייבוא פרטי מחשב למורות</div>
+    <p class="import-hint">
+      הקובץ צריך לכלול עמודות: <strong>שם</strong>, <strong>שם משתמש</strong>, <strong>סיסמא</strong>, <strong>תז</strong>, <strong>פלאפון</strong>.<br>
+      ניתן להוסיף שורות מחלקה (כגון "אדריכלות:") — הן יידלגו אוטומטית.
+    </p>
+    <div class="upload-area" (click)="credFileInput.click()" style="cursor:pointer;">
+      <div class="upload-icon">🖥️</div>
+      <div class="upload-text">לחץ לבחירת קובץ Excel</div>
+      <div class="upload-hint">.xlsx / .xls</div>
+      <input #credFileInput type="file" accept=".xlsx,.xls" style="display:none" (change)="importTeacherCredentials($event)">
+    </div>
+    <div *ngIf="importingCreds()" class="import-status importing">
+      <span class="loading-dots" role="status"><i></i><i></i><i></i></span>
+    </div>
+    <div *ngIf="credImportResult()" class="import-status success">
+      ✓ יובאו פרטי מחשב ל-{{ credImportResult()!.imported }} מורות
+      <span *ngIf="credImportResult()!.skipped"> ({{ credImportResult()!.skipped }} לא זוהו)</span>
+    </div>
+    <div *ngIf="credImportError()" class="import-status error">{{ credImportError() }}</div>
   </div>
 
     <div *ngIf="canDeleteAllTeachers()" class="card admin-card admin-danger-card">
@@ -828,7 +859,15 @@ class="section-tab"
       <div class="section-title" style="margin-bottom:0">
         רשימת מורות ({{ filteredTeachers().length }}<span *ngIf="teacherQuery().trim()"> מתוך {{ teachers().length }}</span>)
       </div>
-      <button class="btn btn-secondary" style="font-size:0.8rem;padding:5px 12px" (click)="loadTeachers()">רענן</button>
+      <div style="display:flex; gap:6px;">
+        <button class="btn btn-secondary" style="font-size:0.8rem;padding:5px 12px" (click)="checkTeacherSpecializations()"
+                title="בדיקה והתאמה של התמחויות שאינן מתאימות לאף מסלול">בדיקת התמחויות</button>
+        <button class="btn btn-secondary" style="font-size:0.8rem;padding:5px 12px" (click)="loadTeachers()">רענן</button>
+      </div>
+    </div>
+    <div *ngIf="specializationCheckMsg()" class="import-status" style="margin-bottom:8px"
+         [class.success]="!specializationCheckMsg()!.startsWith('שגיאה')" [class.error]="specializationCheckMsg()!.startsWith('שגיאה')">
+      {{ specializationCheckMsg() }}
     </div>
     <div class="teacher-search">
       <input [ngModel]="teacherQuery()" (ngModelChange)="teacherQuery.set($event)"
@@ -858,12 +897,8 @@ class="section-tab"
         <ng-container *ngIf="editingTeacherId() === t.id">
           <input [(ngModel)]="editTeacherDraft.name" class="inline-input" placeholder="שם">
           <input [(ngModel)]="editTeacherDraft.subject" class="inline-input" placeholder="מקצוע">
-          <input [(ngModel)]="editTeacherDraft.specialization" list="teacher-specializations-edit"
-                 class="inline-input" aria-label="תחומים והתמחויות, מופרדים בפסיק"
-                 placeholder="תחומים, מופרדים בפסיק">
-          <datalist id="teacher-specializations-edit">
-            <option *ngFor="let specialization of specializationOptions()" [value]="specialization"></option>
-          </datalist>
+          <app-specialization-picker class="inline-specialization" [options]="specializationOptions()"
+                                     [(value)]="editTeacherDraft.specialization"></app-specialization-picker>
           <input [(ngModel)]="editTeacherDraft.email" class="inline-input" placeholder="מייל">
           <input [(ngModel)]="editTeacherDraft.phone" class="inline-input" placeholder="טלפון">
           <button class="btn btn-primary btn-xs" (click)="saveTeacher(t.id)">שמור</button>
@@ -872,6 +907,14 @@ class="section-tab"
       </div>
     </div>
   </div>
+
+  <app-specialization-mapper *ngIf="specializationMapper() as mapper"
+    [items]="mapper.items" [options]="mapper.options" [busy]="applyingSpecializations()"
+    [allowKeep]="mapper.source === 'check'"
+    [title]="mapper.source === 'import' ? 'התאמת התמחויות לפני הייבוא' : 'בדיקת התמחויות המורות'"
+    [confirmLabel]="mapper.source === 'import' ? 'המשך לייבוא' : 'עדכון המורות'"
+    (confirm)="confirmSpecializationMapper($event)" (cancel)="closeSpecializationMapper()">
+  </app-specialization-mapper>
 </div>
 `,
 styles: [`
@@ -1060,6 +1103,7 @@ color: var(--text-muted); cursor: pointer; transition: color var(--transition), 
   .teacher-meta { font-size: 0.78rem; color: var(--text-muted); } }
 .teacher-list-actions { display: flex; gap: 5px; }
 .btn-xs { padding: 4px 9px; font-size: 0.78rem; }
+.inline-specialization { flex-basis: 100%; }
 .inline-input { border: 1.5px solid var(--border); border-radius: 6px; padding: 5px 8px;
   font: inherit; font-size: 0.85rem; flex: 1; min-width: 80px;
   &:focus { outline: none; border-color: var(--primary); } }
@@ -1991,6 +2035,9 @@ newTeacherSpecialization = '';
 newTeacherSpecializationText = '';
 newTeacherEmail = '';
 newTeacherPhone = '';
+newTeacherUsername = '';
+newTeacherPassword = '';
+newTeacherIdNumber = '';
 savingTeacher = signal(false);
 teacherMsg = signal<string | null>(null);
 editingTeacherId = signal(0);
@@ -1999,6 +2046,9 @@ editTeacherSpecializationText = '';
 draggingTeachers = signal(false);
 importingTeachers = signal(false);
 teacherImportResult = signal<{ imported: number; skipped: number } | null>(null);
+importingCreds = signal(false);
+credImportResult = signal<{ imported: number; skipped: number } | null>(null);
+credImportError = signal('');
 draggingSchedule = signal(false);
 importingSchedule = signal(false);
 scheduleImportResult = signal<any>(null);
@@ -2059,13 +2109,81 @@ teacherColor(id: number) { return this.teacherColors[(id - 1) % this.teacherColo
 
 loadTeachers() {
   this.api.getTeachers().subscribe({ next: t => this.teachers.set(t), error: () => {} });
+  this.api.getTeacherSpecializationOptions().subscribe({
+    next: r => this.specializationOptions.set(r.options),
+    error: () => {}
+  });
 }
 
-specializationOptions(): string[] {
-  return [...new Set([
-    'קודש', 'רכזת קודש', 'רכזת חינוכית',
-    ...this.teachers().flatMap(teacher => this.normalizeSpecializations(teacher.specialization))
-  ])].sort((a, b) => a.localeCompare(b, 'he'));
+specializationOptions = signal<string[]>([]);
+specializationMapper = signal<{ items: UnknownSpecializationItem[]; options: string[]; source: 'import' | 'check' } | null>(null);
+pendingTeacherImportFile: File | null = null;
+applyingSpecializations = signal(false);
+specializationCheckMsg = signal<string | null>(null);
+
+checkTeacherSpecializations() {
+  this.specializationCheckMsg.set(null);
+  this.api.checkTeacherSpecializations().subscribe({
+    next: r => {
+      if (!r.unknown.length) {
+        this.specializationCheckMsg.set('✓ כל ההתמחויות של המורות תואמות למסלולים קיימים');
+        return;
+      }
+      this.specializationMapper.set({ items: r.unknown, options: r.options, source: 'check' });
+    },
+    error: e => this.specializationCheckMsg.set('שגיאה: ' + (e.error?.error || 'הבדיקה נכשלה'))
+  });
+}
+
+closeSpecializationMapper() {
+  if (this.applyingSpecializations()) return;
+  this.specializationMapper.set(null);
+  this.pendingTeacherImportFile = null;
+  this.importingTeachers.set(false);
+}
+
+confirmSpecializationMapper(mappings: Record<string, string>) {
+  const state = this.specializationMapper();
+  if (!state) return;
+  this.applyingSpecializations.set(true);
+  if (state.source === 'check') {
+    this.api.fixTeacherSpecializations(mappings).subscribe({
+      next: r => {
+        this.applyingSpecializations.set(false);
+        this.specializationMapper.set(null);
+        this.specializationCheckMsg.set(`✓ עודכנו ${r.updated} מורות`);
+        this.loadTeachers();
+      },
+      error: e => {
+        this.applyingSpecializations.set(false);
+        this.specializationCheckMsg.set('שגיאה: ' + (e.error?.error || 'העדכון נכשל'));
+      }
+    });
+    return;
+  }
+  const file = this.pendingTeacherImportFile;
+  if (!file) { this.applyingSpecializations.set(false); return; }
+  this.api.importTeachersExcel(file, mappings).subscribe({
+    next: r => {
+      this.applyingSpecializations.set(false);
+      this.specializationMapper.set(null);
+      this.finishTeacherImport(r);
+    },
+    error: (e: any) => {
+      this.applyingSpecializations.set(false);
+      this.specializationMapper.set(null);
+      this.importingTeachers.set(false);
+      alert(e.error?.error || 'שגיאה בייבוא');
+    }
+  });
+}
+
+private finishTeacherImport(r: TeacherImportResponse) {
+  this.importingTeachers.set(false);
+  this.pendingTeacherImportFile = null;
+  if (r.needs_mapping) return;
+  this.teacherImportResult.set(r);
+  this.loadTeachers();
 }
 
 private normalizeSpecializations(value: unknown): string[] {
@@ -2082,12 +2200,29 @@ createTeacher() {
     email: this.newTeacherEmail.trim() || undefined,
     phone: this.newTeacherPhone.trim() || undefined,
   }).subscribe({
-    next: () => {
-      this.savingTeacher.set(false);
-      this.teacherMsg.set(`✓ המורה "${this.newTeacherName}" נוספה`);
-      this.newTeacherName = ''; this.newTeacherSubject = ''; this.newTeacherSpecialization = '';
-      this.newTeacherEmail = ''; this.newTeacherPhone = '';
-      this.loadTeachers();
+    next: created => {
+      const name = this.newTeacherName;
+      const creds = {
+        username: this.newTeacherUsername.trim(),
+        password: this.newTeacherPassword.trim(),
+        id_number: this.newTeacherIdNumber.trim()
+      };
+      const finish = (msg: string) => {
+        this.savingTeacher.set(false);
+        this.teacherMsg.set(msg);
+        this.newTeacherName = ''; this.newTeacherSubject = ''; this.newTeacherSpecialization = '';
+        this.newTeacherEmail = ''; this.newTeacherPhone = '';
+        this.newTeacherUsername = ''; this.newTeacherPassword = ''; this.newTeacherIdNumber = '';
+        this.loadTeachers();
+      };
+      if (!creds.username && !creds.password && !creds.id_number) {
+        finish(`✓ המורה "${name}" נוספה`);
+        return;
+      }
+      this.api.updateTeacherCredentials(created.id, creds).subscribe({
+        next: () => finish(`✓ המורה "${name}" נוספה`),
+        error: () => finish(`שגיאה: המורה "${name}" נוספה, אך שמירת פרטי המחשב נכשלה`)
+      });
     },
     error: e => { this.savingTeacher.set(false); this.teacherMsg.set('שגיאה: ' + (e.error?.error || 'לא ניתן להוסיף')); }
   });
@@ -2140,6 +2275,7 @@ private deleteAllTeachersConfirmed() {
 
 onTeacherFileChange(e: Event) {
   const file = (e.target as HTMLInputElement).files?.[0];
+  (e.target as HTMLInputElement).value = '';
   if (file) this.importTeachers(file);
 }
 
@@ -2163,6 +2299,26 @@ importColorPrints(e: Event) {
   });
 }
 
+importTeacherCredentials(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  this.importingCreds.set(true);
+  this.credImportResult.set(null);
+  this.credImportError.set('');
+  this.api.importTeacherCredentials(file).subscribe({
+    next: res => {
+      this.importingCreds.set(false);
+      this.credImportResult.set(res);
+      (e.target as HTMLInputElement).value = '';
+    },
+    error: err => {
+      this.importingCreds.set(false);
+      this.credImportError.set(err.error?.error || 'ייבוא נכשל');
+      (e.target as HTMLInputElement).value = '';
+    }
+  });
+}
+
 onDropTeachers(e: DragEvent) {
   e.preventDefault(); this.draggingTeachers.set(false);
   const file = e.dataTransfer?.files?.[0];
@@ -2171,7 +2327,14 @@ onDropTeachers(e: DragEvent) {
 importTeachers(file: File) {
   this.importingTeachers.set(true); this.teacherImportResult.set(null);
   this.api.importTeachersExcel(file).subscribe({
-    next: (r: { imported: number; skipped: number }) => { this.importingTeachers.set(false); this.teacherImportResult.set(r); this.loadTeachers(); },
+    next: r => {
+      if (r.needs_mapping) {
+        this.pendingTeacherImportFile = file;
+        this.specializationMapper.set({ items: r.unknown, options: r.options, source: 'import' });
+        return;
+      }
+      this.finishTeacherImport(r);
+    },
     error: (e: any) => { this.importingTeachers.set(false); alert(e.error?.error || 'שגיאה בייבוא'); }
   });
 }
