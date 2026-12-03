@@ -344,7 +344,8 @@ function parseStudentWorkbook(buffer) {
       const genericName = String(getValue('שם')).trim();
       const firstName = explicitFirstName || (hasFamilyColumn ? genericName : '');
       const lastName = explicitLastName || (!hasFamilyColumn ? genericName : '');
-      const name = [firstName, lastName].filter(Boolean).join(' ') || String(getValue(...knownHeaders.name)).trim();
+      // שם משפחה קודם: "כהן רחל"
+      const name = [lastName, firstName].filter(Boolean).join(' ') || String(getValue(...knownHeaders.name)).trim();
       const phone = String(getValue(...knownHeaders.phone)).trim();
       const phone_code = String(getValue(...knownHeaders.phoneCode)).trim();
       const birth_date = normalizeBirthDate(getValue(...knownHeaders.birthDate));

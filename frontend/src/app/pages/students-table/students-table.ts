@@ -7,6 +7,9 @@ import { AuthService } from '../../services/auth.service';
 import { toStudyYear } from '../approvals/study-year';
 import { collectTrackNames } from '../../utils/track-names';
 import { isHiddenStudentField } from '../../utils/hidden-student-fields';
+import { studentsExportFileName } from '../../utils/export-file-name';
+import { nameMatches } from '../../utils/name-search';
+import { compareByFamilyName, compareByGivenName, displayStudentName } from '../../utils/student-name';
 
 interface TableStudent {
   id_number: string;
@@ -330,53 +333,12 @@ export class StudentsTableComponent implements OnInit {
     return [...keys].slice(0, 20);
   });
 
-  private studentFamilyName(student: TableStudent): string {
-    const name = student.name.trim().replace(/\s+/g, ' ');
-    const familyName = String(student.extra_data?.['שם משפחה'] || student.extra_data?.['משפחה'] || '').trim();
-    if (familyName) return familyName;
-
-    const firstNames = String(student.extra_data?.['שם פרטי'] || '').trim().replace(/\s+/g, ' ');
-    if (firstNames && name.startsWith(`${firstNames} `)) {
-      return name.slice(firstNames.length).trim().split(/\s+/)[0] || '';
-    }
-    if (firstNames && name.endsWith(` ${firstNames}`)) {
-      return name.slice(0, -firstNames.length).trim();
-    }
-
-    return name.split(/\s+/).pop() || name;
-  }
-
-  private studentGivenNames(student: TableStudent): string {
-    const name = student.name.trim().replace(/\s+/g, ' ');
-    const familyName = this.studentFamilyName(student);
-    const parts = name.split(/\s+/);
-    const familyParts = familyName.split(/\s+/);
-    const familyIndex = parts.findIndex((_, index) =>
-      familyParts.every((part, offset) => parts[index + offset] === part)
-    );
-    if (familyIndex >= 0) {
-      parts.splice(familyIndex, familyParts.length);
-      return parts.join(' ');
-    }
-
-    return String(student.extra_data?.['שם פרטי'] || '').trim().replace(/\s+/g, ' ');
-  }
-
   private compareByFamilyAndGivenName(a: TableStudent, b: TableStudent): number {
-    return this.studentFamilyName(a).localeCompare(this.studentFamilyName(b), 'he')
-      || this.studentGivenNames(a).localeCompare(this.studentGivenNames(b), 'he');
+    return compareByFamilyName(a, b);
   }
 
   displayStudentName(student: TableStudent, order: string = this.sortBy()): string {
-    const name = student.name.trim().replace(/\s+/g, ' ');
-    const familyName = this.studentFamilyName(student);
-    if (!name || !familyName) return name;
-
-    const givenNames = this.studentGivenNames(student);
-    if (!givenNames) return name;
-    return order === 'name'
-      ? `${givenNames} ${familyName}`
-      : `${familyName} ${givenNames}`;
+    return displayStudentName(student.name, student.extra_data, order);
   }
 
   filtered = computed(() => {
@@ -395,7 +357,7 @@ export class StudentsTableComponent implements OnInit {
     if (this.searchQ().trim()) {
       const q = this.searchQ().trim().toLowerCase();
       list = list.filter(s =>
-        s.name.toLowerCase().includes(q) ||
+        nameMatches(s.name, q) ||
         s.id_number.includes(q) ||
         (s.phone || '').includes(q) ||
         (s.address || '').includes(q)
@@ -403,8 +365,7 @@ export class StudentsTableComponent implements OnInit {
     }
     return [...list].sort((a, b) => {
       if (this.sortBy() === 'family') return this.compareByFamilyAndGivenName(a, b);
-      if (this.sortBy() === 'name') return this.studentGivenNames(a).localeCompare(this.studentGivenNames(b), 'he')
-        || this.studentFamilyName(a).localeCompare(this.studentFamilyName(b), 'he');
+      if (this.sortBy() === 'name') return compareByGivenName(a, b);
       if (this.sortBy() === 'class')   return `${a.class_name}${a.parallel}`.localeCompare(`${b.class_name}${b.parallel}`, 'he')
         || this.compareByFamilyAndGivenName(a, b);
       if (this.sortBy() === 'missing') return b.missingRequired - a.missingRequired
@@ -513,7 +474,7 @@ export class StudentsTableComponent implements OnInit {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `תלמידות_${new Date().toLocaleDateString('he-IL').replace(/\//g, '-')}.xlsx`;
+      a.download = this.exportFileName();
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
@@ -522,6 +483,22 @@ export class StudentsTableComponent implements OnInit {
     } finally {
       this.exporting.set(false);
     }
+  }
+
+  // שם הקובץ משקף את הסינון: "תלמידות אדריכלות א", "תלמידות כיתה יג1" וכו'
+  private exportFileName(): string {
+    const mode = this.filterMode();
+    const classLabel = mode === 'class'
+      ? this.classOptions().find(c => c.parallel === this.selClass())?.label
+      : undefined;
+    return studentsExportFileName({
+      mode,
+      track: this.selTrack(),
+      yearLabel: this.selYear() ? toStudyYear(this.selYear()) : '',
+      classLabel,
+      search: this.searchQ(),
+      coordinatorTrack: this.coordinatorTrack,
+    });
   }
 
   printTable() {

@@ -9,6 +9,8 @@ import { Student } from '../../models';
 import { StudentProfileCardComponent } from '../../components/student-profile-card/student-profile-card';
 import { isHiddenStudentField } from '../../utils/hidden-student-fields';
 import { ActivityItem, WorkspaceService } from '../../services/workspace.service';
+import { FeesService, StudentFee } from '../../services/fees.service';
+import { formatShekels } from '../../utils/fees';
 
 interface StudentTimelineEntry {
   id: string;
@@ -487,6 +489,18 @@ template: `
 <span [style.color]="isOverdue(l) ? 'var(--danger)' : 'inherit'">{{ l.expected_return }}</span>
 <span *ngIf="isOverdue(l)" class="badge badge-overdue"> איחור</span>
 </div>
+</div>
+</div>
+</div>
+
+<div class="card" style="margin-top:20px;" *ngIf="studentFees().length">
+<div class="section-title"> תשלומים</div>
+<div *ngFor="let f of studentFees()" class="loan-row">
+<a [routerLink]="['/fees', f.fee_id]" class="loan-name">{{ f.title }}</a>
+<div class="loan-meta">
+<span>{{ money(f.paid) }} מתוך {{ money(f.amount) }}</span>
+<span *ngIf="f.balance > 0" [style.color]="'var(--danger)'">יתרה {{ money(f.balance) }}</span>
+<span *ngIf="f.status === 'paid'" class="badge badge-available">שולם</span>
 </div>
 </div>
 </div>
@@ -1159,6 +1173,7 @@ export class StudentComponent implements OnInit {
 @ViewChild('studentProfileContent') private studentProfileContent?: ElementRef<HTMLElement>;
 
 student = signal<Student | null>(null);
+studentFees = signal<StudentFee[]>([]);
 loading = signal(true);
 profileSearchQuery = '';
 profileSearchResults: HTMLElement[] = [];
@@ -1286,7 +1301,8 @@ visibleNotices = computed(() => {  const canSeeStaff = this.auth.hasPermission('
   );
 });
 
-constructor(private route: ActivatedRoute, private api: ApiService, public auth: AuthService, private location: Location, private router: Router, private workspace: WorkspaceService) {}
+constructor(private route: ActivatedRoute, private api: ApiService, public auth: AuthService, private location: Location, private router: Router, private workspace: WorkspaceService,
+  private feesApi: FeesService) {}
 
 searchStudentProfile(query: string) {
   this.profileSearchQuery = query;
@@ -1462,10 +1478,20 @@ next: s => {
   this.loadColorPrint(s.id_number);
   this.loadNotices(s.id_number);
   this.loadStudentActivity(s.id_number);
+  this.loadFees(s.id);
 },
 error: () => this.loading.set(false)
 });
 }
+
+/** תשלומי התלמידה — רק למי שיש הרשאת תשלומים */
+loadFees(studentId: number) {
+  this.studentFees.set([]);
+  if (!this.auth.hasPermission('fees') || !studentId) return;
+  this.feesApi.byStudent(studentId).subscribe({ next: list => this.studentFees.set(list), error: () => {} });
+}
+
+money(value: number) { return formatShekels(value); }
 
 loadStudentActivity(id_number: string) {
   this.activityLoading.set(true);
