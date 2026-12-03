@@ -50,6 +50,19 @@ const { saveStudentPhoto, clearStudentPhoto } = require('./student-photo');
 const { initializeMessageAttachments, attachmentUpload, insertAttachment, findAttachment } = require('./message-attachments');
 const { initializeMessageReplies, findReplyTarget, editOwnMessage } = require('./message-replies');
 const { createBackup } = require('./backup');
+const { registerBackupRoutes } = require('./backup-restore');
+const { registerICalRoutes } = require('./integrations-ical');
+const {
+  initializePushNotifications,
+  saveSubscription,
+  removeSubscription,
+  sendNotification,
+  getPreferences,
+  getNotificationLog,
+  markNotificationAsRead,
+  getUnreadCount
+} = require('./notifications-push');
+const { registerScheduledChecks } = require('./notifications-scheduler');
 const {
   initializeEquipmentMaintenance, getEquipmentMaintenanceSummary,
   registerEquipmentMaintenanceRoutes
@@ -954,11 +967,41 @@ function logActivity(userId, action, itemType, itemId, details = '') {
 
 app.get('/api/activity', (req, res) => {
   const permissions = getUserPermissions(req.user.role);
+  const limit = Math.min(200, Math.max(10, Number(req.query.limit) || 50));
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const offset = (page - 1) * limit;
+  const filterUser = req.query.user_id ? Number(req.query.user_id) : null;
+  const filterType = req.query.item_type ? String(req.query.item_type) : null;
+  const filterAction = req.query.action ? String(req.query.action) : null;
+  const filterFrom = req.query.date_from ? String(req.query.date_from) : null;
+  const filterTo = req.query.date_to ? String(req.query.date_to) : null;
+
+  const conditions = ['1=1'];
+  const params = [];
+
+  if (filterUser && req.user.role === 'admin') {
+    conditions.push('a.user_id = ?');
+    params.push(filterUser);
+  }
+  if (filterType) { conditions.push('a.item_type = ?'); params.push(filterType); }
+  if (filterAction) { conditions.push('a.action = ?'); params.push(filterAction); }
+  if (filterFrom) { conditions.push('a.created_at >= ?'); params.push(filterFrom); }
+  if (filterTo) { conditions.push("a.created_at < date(?, '+1 day')"); params.push(filterTo); }
+
+  const total = db.prepare(`
+    SELECT COUNT(*) AS c FROM activity_log a
+    WHERE ${conditions.join(' AND ')}
+  `).get(...params).c;
+
   const rows = db.prepare(`
-    SELECT a.id, a.action, a.item_type, a.item_id, a.details, a.created_at, u.name AS user_name
+    SELECT a.id, a.action, a.item_type, a.item_id, a.details, a.created_at,
+      u.name AS user_name, u.id AS user_id
     FROM activity_log a LEFT JOIN users u ON u.id = a.user_id
-    ORDER BY a.created_at DESC, a.id DESC LIMIT 50
-  `).all();
+    WHERE ${conditions.join(' AND ')}
+    ORDER BY a.created_at DESC, a.id DESC
+    LIMIT ? OFFSET ?
+  `).all(...params, limit, offset);
+
   const itemPermissions = {
     student: 'students',
     teacher: 'teachers',
@@ -970,10 +1013,17 @@ app.get('/api/activity', (req, res) => {
     page: 'pages',
     message: 'messages'
   };
-  res.json(rows.filter(row => {
+  const filtered = rows.filter(row => {
     const feature = itemPermissions[row.item_type];
-    return feature && permissions[feature]?.view;
-  }));
+    return !feature || permissions[feature]?.view;
+  });
+
+  // Admin-only: list of users for filter
+  const users = req.user.role === 'admin'
+    ? db.prepare('SELECT id, name FROM users ORDER BY name').all()
+    : [];
+
+  res.json({ rows: filtered, total, page, limit, users });
 });
 
 app.get('/api/students/:id_number/activity', (req, res) => {
@@ -1662,6 +1712,24 @@ if (!eqColNames.includes('created_at')) {
 initializeEquipmentMaintenance(db);
 registerEquipmentMaintenanceRoutes(app, db);
 
+// Admin middleware helper (for backup routes)
+function requireAdmin(req, res, next) {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'מנהלת מערכת בלבד' });
+  }
+  next();
+}
+
+// Register backup management routes
+registerBackupRoutes(app, db, {
+  dataDir,
+  requireAdmin: [authenticate, requireAdmin],
+  createBackupFn: () => createBackup({ db, dataDir })
+});
+
+// Register iCal integration routes
+registerICalRoutes(app, db, { authenticate });
+
 const defaultCategories = [
   ['ציוד צילום','??', null],
   ['מצלמות','??', null],
@@ -1732,6 +1800,8 @@ if (!studentCols.includes('wedding_venue'))  db.exec('ALTER TABLE students ADD C
 initializeStudentPromotionSchema(db);
 
 initializeWeddings(db);
+initializePushNotifications(db);
+
 function refreshWeddingStatuses() {
   updateDueWeddings(db, todayInIsrael());
 }
@@ -1868,6 +1938,139 @@ app.get('/api/search', (req, res) => {
     ORDER BY exam_date DESC LIMIT 5
   `).all(like, like) : [];
   res.json({ students, equipment, examCodes, teachers, pages, calendarEvents, exams });
+});
+
+// חיפוש מתקדם — עם פילטרים מורחבים
+app.get('/api/search/advanced', (req, res) => {
+  const permissions = getUserPermissions(req.user.role);
+  const q = String(req.query.q || '').trim();
+  const type = String(req.query.type || 'all'); // all | students | equipment | teachers | exams | events
+  const dateFrom = String(req.query.date_from || '');
+  const dateTo = String(req.query.date_to || '');
+  const year = String(req.query.year || '');
+  const track = String(req.query.track || '');
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const perPage = Math.min(50, Math.max(5, Number(req.query.per_page) || 20));
+  const offset = (page - 1) * perPage;
+
+  if (q.length < 1 && !dateFrom && !dateTo && !year && !track) {
+    return res.json({ results: [], total: 0, page, per_page: perPage, type });
+  }
+
+  const like = q.length >= 1 ? `%${q}%` : null;
+  const coordinatorTrack = !['admin','secretary','laborant'].includes(req.user.role) && req.user.coordinator_track
+    ? req.user.coordinator_track : null;
+
+  const results = [];
+
+  // Students
+  if ((type === 'all' || type === 'students') && permissions.students?.view) {
+    const conditions = ['1=1'];
+    const params = [];
+    if (like) { conditions.push('(s.name LIKE ? OR s.id_number LIKE ? OR s.phone LIKE ?)'); params.push(like, like, like); }
+    if (year) { conditions.push('s.year = ?'); params.push(year); }
+    if (track) { conditions.push('s.track LIKE ?'); params.push(`%${track}%`); }
+    if (coordinatorTrack) { conditions.push('s.track LIKE ?'); params.push(`%${coordinatorTrack}%`); }
+
+    const rows = db.prepare(`
+      SELECT 'student' AS result_type, s.id_number AS id, s.name, s.track, s.year,
+        s.phone, s.birth_date, s.marital_status,
+        NULL AS barcode, NULL AS category, NULL AS event_date, NULL AS subject
+      FROM students s
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY s.name COLLATE NOCASE
+      LIMIT ? OFFSET ?
+    `).all(...params, perPage, offset).map(mapStudentRow);
+    results.push(...rows.map(r => ({ ...r, result_type: 'student' })));
+  }
+
+  // Equipment
+  if ((type === 'all' || type === 'equipment') && permissions.equipment?.view) {
+    const conditions = ['1=1'];
+    const params = [];
+    if (like) { conditions.push('(e.name LIKE ? OR e.barcode LIKE ? OR e.description LIKE ?)'); params.push(like, like, like); }
+    if (track) { conditions.push('e.category LIKE ?'); params.push(`%${track}%`); }
+
+    const rows = db.prepare(`
+      SELECT 'equipment' AS result_type, e.id, e.name, e.category, e.subcategory,
+        e.barcode, e.description,
+        CASE WHEN l.id IS NOT NULL THEN 'borrowed' ELSE 'available' END AS status
+      FROM equipment e
+      LEFT JOIN loans l ON l.equipment_id = e.id AND l.actual_return IS NULL
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY e.name COLLATE NOCASE
+      LIMIT ? OFFSET ?
+    `).all(...params, perPage, offset);
+    results.push(...rows.map(r => ({ ...r, result_type: 'equipment' })));
+  }
+
+  // Teachers
+  if ((type === 'all' || type === 'teachers') && permissions.teachers?.view) {
+    const conditions = ['1=1'];
+    const params = [];
+    if (like) { conditions.push('(t.name LIKE ? OR t.subject LIKE ? OR t.specialization LIKE ? OR t.phone LIKE ?)'); params.push(like, like, like, like); }
+
+    const rows = db.prepare(`
+      SELECT 'teacher' AS result_type, t.id, t.name, t.subject, t.specialization, t.phone, t.email, t.active
+      FROM teachers t
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY t.name COLLATE NOCASE
+      LIMIT ? OFFSET ?
+    `).all(...params, perPage, offset);
+    results.push(...rows.map(r => ({ ...r, result_type: 'teacher' })));
+  }
+
+  // Exams
+  if ((type === 'all' || type === 'exams') && permissions.exams?.view) {
+    const conditions = ['1=1'];
+    const params = [];
+    if (like) { conditions.push('(e.name LIKE ? OR e.track LIKE ?)'); params.push(like, like); }
+    if (dateFrom) { conditions.push('e.exam_date >= ?'); params.push(dateFrom); }
+    if (dateTo) { conditions.push('e.exam_date <= ?'); params.push(dateTo); }
+    if (year) { conditions.push('e.year = ?'); params.push(year); }
+    if (track) { conditions.push('e.track LIKE ?'); params.push(`%${track}%`); }
+
+    const rows = db.prepare(`
+      SELECT 'exam' AS result_type, e.*,
+        COUNT(c.code) AS total_codes,
+        COUNT(g.code) AS graded_count
+      FROM exams e
+      LEFT JOIN exam_codes c ON c.exam_id = e.id
+      LEFT JOIN exam_grades g ON g.code = c.code
+      WHERE ${conditions.join(' AND ')}
+      GROUP BY e.id
+      ORDER BY e.exam_date DESC
+      LIMIT ? OFFSET ?
+    `).all(...params, perPage, offset);
+    results.push(...rows.map(r => ({ ...r, result_type: 'exam' })));
+  }
+
+  // Calendar Events
+  if ((type === 'all' || type === 'events') && permissions.calendar?.view) {
+    const conditions = ['1=1'];
+    const params = [];
+    if (like) { conditions.push('(ce.title LIKE ? OR ce.category LIKE ? OR ce.notes LIKE ?)'); params.push(like, like, like); }
+    if (dateFrom) { conditions.push('ce.event_date >= ?'); params.push(dateFrom); }
+    if (dateTo) { conditions.push('ce.event_date <= ?'); params.push(dateTo); }
+
+    const rows = db.prepare(`
+      SELECT 'event' AS result_type, ce.id, ce.title, ce.event_date, ce.category, ce.notes
+      FROM calendar_events ce
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY ce.event_date DESC
+      LIMIT ? OFFSET ?
+    `).all(...params, perPage, offset);
+    results.push(...rows.map(r => ({ ...r, result_type: 'event' })));
+  }
+
+  res.json({
+    results,
+    total: results.length,
+    page,
+    per_page: perPage,
+    type,
+    query: { q, type, date_from: dateFrom, date_to: dateTo, year, track }
+  });
 });
 
 // סיכום דרישות לכל התלמידות בקריאה אחת — לטבלת Excel
@@ -3353,6 +3556,263 @@ db.exec(`
 
 const approvalTypeCols = db.prepare("PRAGMA table_info(approval_types)").all().map(c => c.name);
 if (!approvalTypeCols.includes('type')) db.exec("ALTER TABLE approval_types ADD COLUMN type TEXT NOT NULL DEFAULT 'regular'");
+
+// Approval requests — workflow: student submits → secretary approves → (optional) principal approves → issued
+db.exec(`
+  CREATE TABLE IF NOT EXISTS approval_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    approval_type_id INTEGER NOT NULL REFERENCES approval_types(id) ON DELETE CASCADE,
+    student_id_number TEXT NOT NULL REFERENCES students(id_number) ON DELETE CASCADE,
+    requester_note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending','approved','rejected','issued')),
+    requires_principal INTEGER NOT NULL DEFAULT 0,
+    reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_at TEXT,
+    reviewer_note TEXT NOT NULL DEFAULT '',
+    principal_approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    principal_approved_at TEXT,
+    issued_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    issued_at TEXT,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS approval_requests_student_idx ON approval_requests(student_id_number, created_at DESC);
+  CREATE INDEX IF NOT EXISTS approval_requests_status_idx ON approval_requests(status, created_at DESC);
+  CREATE INDEX IF NOT EXISTS approval_requests_type_idx ON approval_requests(approval_type_id);
+`);
+
+// ── Approval Requests API ──────────────────────────────────────────────
+
+// GET /api/approval-requests — list (admin/secretary: all; others: own)
+app.get('/api/approval-requests', (req, res) => {
+  const perms = getUserPermissions(req.user.role);
+  if (!perms.approvals?.view) return res.status(403).json({ error: 'אין הרשאת צפייה באישורים' });
+
+  const statusFilter = req.query.status ? String(req.query.status) : null;
+  const studentFilter = req.query.student_id ? String(req.query.student_id) : null;
+  const typeFilter = req.query.type_id ? Number(req.query.type_id) : null;
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const perPage = Math.min(100, Number(req.query.per_page) || 30);
+  const offset = (page - 1) * perPage;
+
+  const conditions = ['1=1'];
+  const params = [];
+
+  // non-admin/secretary see only requests they can process
+  const isStaff = ['admin','secretary','laborant'].includes(req.user.role) ||
+    perms.approvals?.edit;
+  if (!isStaff) {
+    // regular user: only their own students' requests (via coordinator_track)
+    if (req.user.coordinator_track) {
+      conditions.push('s.track LIKE ?');
+      params.push(`%${req.user.coordinator_track}%`);
+    } else {
+      return res.json({ rows: [], total: 0, page, per_page: perPage });
+    }
+  }
+
+  if (statusFilter) { conditions.push('ar.status = ?'); params.push(statusFilter); }
+  if (studentFilter) { conditions.push('ar.student_id_number = ?'); params.push(studentFilter); }
+  if (typeFilter) { conditions.push('ar.approval_type_id = ?'); params.push(typeFilter); }
+
+  const total = db.prepare(`
+    SELECT COUNT(*) AS c FROM approval_requests ar
+    JOIN students s ON s.id_number = ar.student_id_number
+    WHERE ${conditions.join(' AND ')}
+  `).get(...params).c;
+
+  const rows = db.prepare(`
+    SELECT
+      ar.*,
+      s.name AS student_name, s.year AS student_year, s.track AS student_track,
+      at.name AS approval_type_name, at.type AS approval_type_kind, at.signature AS approval_signature,
+      at.template AS approval_template,
+      u_rev.name AS reviewer_name,
+      u_iss.name AS issuer_name
+    FROM approval_requests ar
+    JOIN students s ON s.id_number = ar.student_id_number
+    JOIN approval_types at ON at.id = ar.approval_type_id
+    LEFT JOIN users u_rev ON u_rev.id = ar.reviewed_by
+    LEFT JOIN users u_iss ON u_iss.id = ar.issued_by
+    WHERE ${conditions.join(' AND ')}
+    ORDER BY
+      CASE ar.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
+      ar.created_at DESC
+    LIMIT ? OFFSET ?
+  `).all(...params, perPage, offset);
+
+  res.json({ rows, total, page, per_page: perPage });
+});
+
+// GET /api/approval-requests/stats — counts per status
+app.get('/api/approval-requests/stats', (req, res) => {
+  const perms = getUserPermissions(req.user.role);
+  if (!perms.approvals?.view) return res.json({ pending: 0, approved: 0, rejected: 0, issued: 0 });
+
+  const stats = db.prepare(`
+    SELECT status, COUNT(*) AS c FROM approval_requests GROUP BY status
+  `).all();
+  const result = { pending: 0, approved: 0, rejected: 0, issued: 0 };
+  for (const row of stats) result[row.status] = row.c;
+  res.json(result);
+});
+
+// GET /api/approval-requests/:id
+app.get('/api/approval-requests/:id', (req, res) => {
+  const perms = getUserPermissions(req.user.role);
+  if (!perms.approvals?.view) return res.status(403).json({ error: 'אין הרשאת צפייה' });
+  const id = Number(req.params.id);
+  const row = db.prepare(`
+    SELECT ar.*,
+      s.name AS student_name, s.year AS student_year, s.track AS student_track,
+      s.id_number AS student_id_number, s.birth_date, s.address, s.phone,
+      at.name AS approval_type_name, at.type AS approval_type_kind,
+      at.signature AS approval_signature, at.template AS approval_template,
+      u_rev.name AS reviewer_name, u_iss.name AS issuer_name
+    FROM approval_requests ar
+    JOIN students s ON s.id_number = ar.student_id_number
+    JOIN approval_types at ON at.id = ar.approval_type_id
+    LEFT JOIN users u_rev ON u_rev.id = ar.reviewed_by
+    LEFT JOIN users u_iss ON u_iss.id = ar.issued_by
+    WHERE ar.id = ?
+  `).get(id);
+  if (!row) return res.status(404).json({ error: 'הבקשה לא נמצאה' });
+  res.json(row);
+});
+
+// POST /api/approval-requests — submit a new request
+app.post('/api/approval-requests', (req, res) => {
+  const perms = getUserPermissions(req.user.role);
+  if (!perms.approvals?.create) return res.status(403).json({ error: 'אין הרשאה להגיש בקשת אישור' });
+
+  const typeId = Number(req.body?.approval_type_id);
+  const studentId = String(req.body?.student_id_number || '').trim();
+  const note = String(req.body?.requester_note || '').trim().slice(0, 500);
+  const requiresPrincipal = req.body?.requires_principal ? 1 : 0;
+
+  if (!typeId || !studentId) return res.status(400).json({ error: 'סוג אישור ות"ז תלמידה חובה' });
+
+  const approvalType = db.prepare('SELECT id FROM approval_types WHERE id = ?').get(typeId);
+  if (!approvalType) return res.status(404).json({ error: 'סוג האישור לא נמצא' });
+
+  const student = db.prepare('SELECT id_number FROM students WHERE id_number = ?').get(studentId);
+  if (!student) return res.status(404).json({ error: 'התלמידה לא נמצאה' });
+
+  // Check for existing pending request for same type+student
+  const existing = db.prepare(`
+    SELECT id FROM approval_requests
+    WHERE approval_type_id = ? AND student_id_number = ? AND status IN ('pending','approved')
+  `).get(typeId, studentId);
+  if (existing) {
+    return res.status(409).json({ error: 'כבר קיימת בקשה פתוחה לסוג אישור זה עבור תלמידה זו' });
+  }
+
+  const result = db.prepare(`
+    INSERT INTO approval_requests
+      (approval_type_id, student_id_number, requester_note, requires_principal, created_by)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(typeId, studentId, note, requiresPrincipal, req.user.id);
+
+  // Log activity
+  db.prepare(`
+    INSERT INTO activity_log (user_id, action, item_type, item_id, details)
+    VALUES (?, 'create', 'approval_request', ?, ?)
+  `).run(req.user.id, String(result.lastInsertRowid), `בקשה לאישור "${approvalType.id}"`);
+
+  // Notify secretaries/admins about the new request
+  try {
+    const student = db.prepare('SELECT name FROM students WHERE id_number = ?').get(studentId);
+    const reviewers = db.prepare(
+      "SELECT u.id FROM users u JOIN role_permissions rp ON rp.role_key = u.role WHERE rp.permission_key = 'approvals' AND rp.action = 'edit' AND rp.enabled = 1 AND u.active = 1"
+    ).all();
+    for (const reviewer of reviewers) {
+      sendNotification(db, reviewer.id, {
+        type: 'page_access_requests',
+        title: 'בקשת אישור חדשה',
+        body: `${student?.name || studentId} ביקשה ${approvalType.name}`,
+        url: '/approvals/workflow'
+      }).catch(() => {});
+    }
+  } catch {}
+
+  res.status(201).json({ id: Number(result.lastInsertRowid) });
+});
+
+// PATCH /api/approval-requests/:id/review — approve or reject (secretary/admin)
+app.patch('/api/approval-requests/:id/review', (req, res) => {
+  const perms = getUserPermissions(req.user.role);
+  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה לסקור בקשות' });
+
+  const id = Number(req.params.id);
+  const decision = req.body?.decision; // 'approved' | 'rejected'
+  const note = String(req.body?.note || '').trim().slice(0, 500);
+
+  if (!['approved','rejected'].includes(decision)) {
+    return res.status(400).json({ error: 'decision חייב להיות "approved" או "rejected"' });
+  }
+
+  const request = db.prepare('SELECT * FROM approval_requests WHERE id = ?').get(id);
+  if (!request) return res.status(404).json({ error: 'הבקשה לא נמצאה' });
+  if (request.status !== 'pending') {
+    return res.status(409).json({ error: `לא ניתן לשנות סטטוס של בקשה במצב "${request.status}"` });
+  }
+
+  db.prepare(`
+    UPDATE approval_requests
+    SET status = ?, reviewed_by = ?, reviewed_at = datetime('now'),
+        reviewer_note = ?, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(decision, req.user.id, note, id);
+
+  // If approval requires principal and was approved by secretary — stay in 'approved' for principal to issue
+  // Activity log
+  db.prepare(`
+    INSERT INTO activity_log (user_id, action, item_type, item_id, details)
+    VALUES (?, ?, 'approval_request', ?, ?)
+  `).run(req.user.id, decision === 'approved' ? 'edit' : 'delete', String(id),
+    decision === 'approved' ? 'אישור בקשה' : 'דחיית בקשה');
+
+  res.json({ success: true, status: decision });
+});
+
+// PATCH /api/approval-requests/:id/issue — mark as issued (after printing)
+app.patch('/api/approval-requests/:id/issue', (req, res) => {
+  const perms = getUserPermissions(req.user.role);
+  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה' });
+
+  const id = Number(req.params.id);
+  const request = db.prepare('SELECT * FROM approval_requests WHERE id = ?').get(id);
+  if (!request) return res.status(404).json({ error: 'הבקשה לא נמצאה' });
+  if (request.status !== 'approved') {
+    return res.status(409).json({ error: 'ניתן לסמן כהופק רק בקשות שאושרו' });
+  }
+
+  db.prepare(`
+    UPDATE approval_requests
+    SET status = 'issued', issued_by = ?, issued_at = datetime('now'), updated_at = datetime('now')
+    WHERE id = ?
+  `).run(req.user.id, id);
+
+  db.prepare(`
+    INSERT INTO activity_log (user_id, action, item_type, item_id, details)
+    VALUES (?, 'edit', 'approval_request', ?, 'הפקה')
+  `).run(req.user.id, String(id));
+
+  res.json({ success: true });
+});
+
+// DELETE /api/approval-requests/:id — cancel/delete a request
+app.delete('/api/approval-requests/:id', (req, res) => {
+  const perms = getUserPermissions(req.user.role);
+  if (!perms.approvals?.delete) return res.status(403).json({ error: 'אין הרשאה למחוק בקשות' });
+
+  const id = Number(req.params.id);
+  const result = db.prepare('DELETE FROM approval_requests WHERE id = ?').run(id);
+  if (!result.changes) return res.status(404).json({ error: 'הבקשה לא נמצאה' });
+  res.json({ success: true });
+});
 
 // Migration: ensure אישור רווקה exists as single type
 const singleExists = db.prepare("SELECT id FROM approval_types WHERE type='single'").get();
@@ -5162,6 +5622,110 @@ app.get('/api/attendance/weekly-sheets', async (req, res) => {
   }
 });
 
+// ?? Track Weekly Sheets – attendance sheets for track (specialization) lessons ??
+// Returns JSON with all data needed to render printable sheets for track_schedule_slots
+app.get('/api/attendance/track-weekly-sheets', async (req, res) => {
+  try {
+    await ensureSchoolYearHolidays();
+    const { week } = req.query;
+    const weekStart = week || getWeekStart(new Date().toISOString().split('T')[0]);
+
+    // Check if track_schedule_slots table exists
+    const tableExists = db.prepare(
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='track_schedule_slots'"
+    ).get();
+    if (!tableExists) return res.json({ week_start: weekStart, sheets: [] });
+
+    // Get all track slots (track lessons are weekly-recurring, not week-specific)
+    const slots = db.prepare(`
+      SELECT s.*,
+        t.name AS teacher_name, t.subject AS teacher_subject,
+        tr.name AS track_name, tr.id AS track_id
+      FROM track_schedule_slots s
+      JOIN teachers t ON t.id = s.teacher_id
+      JOIN tracks tr ON tr.id = s.track_id
+      ORDER BY tr.name, s.study_year, s.day_of_week, s.start_time
+    `).all().filter(slot =>
+      !schoolHolidayForDate(addDays(weekStart, Number(slot.day_of_week)))
+    );
+
+    if (!slots.length) return res.json({ week_start: weekStart, sheets: [] });
+
+    function slotDate(slot) {
+      return addDays(weekStart, Number(slot.day_of_week));
+    }
+
+    // Build barcode for track attendance: TRK-T{teacherId}-TR{trackId}-{year}-{date}
+    function encodeTrackAttendanceCode(teacherId, trackId, studyYear, date) {
+      return `TRK-T${teacherId}-TR${trackId}-${studyYear}-${date}`;
+    }
+
+    // Group: track → study_year → (teacher, days)
+    // Each unique (track, study_year, teacher) combination becomes one sheet
+    const sheetMap = new Map();
+    for (const slot of slots) {
+      const sheetKey = `${slot.track_id}|${slot.study_year}|${slot.teacher_id}`;
+      if (!sheetMap.has(sheetKey)) {
+        sheetMap.set(sheetKey, {
+          teacher_id: slot.teacher_id,
+          teacher_name: slot.teacher_name,
+          track_id: slot.track_id,
+          track_name: slot.track_name,
+          study_year: slot.study_year,
+          week_start: weekStart,
+          days: []
+        });
+      }
+      const sheet = sheetMap.get(sheetKey);
+      sheet.days.push({
+        slot_id: slot.id,
+        day_of_week: slot.day_of_week,
+        day_name: DAYS_HE[slot.day_of_week],
+        lesson_date: slotDate(slot),
+        start_time: slot.start_time,
+        end_time: slot.end_time,
+        subject: slot.subject || slot.teacher_subject || slot.period_name || '',
+        barcode: encodeTrackAttendanceCode(slot.teacher_id, slot.track_id, slot.study_year, slotDate(slot))
+      });
+    }
+
+    // Load students for each sheet (students in this track + study_year)
+    const sheets = [];
+    for (const sheet of sheetMap.values()) {
+      // Get track aliases to match students
+      const trackRow = db.prepare('SELECT name FROM tracks WHERE id = ?').get(sheet.track_id);
+      const aliases = db.prepare('SELECT name FROM tracks WHERE merged_into = ?')
+        .all(sheet.track_id).map(r => r.name);
+      const allNames = trackRow ? [trackRow.name, ...aliases] : [];
+
+      // Fetch students in this track and study_year
+      let students = [];
+      if (allNames.length) {
+        const placeholders = allNames.map(() => '?').join(', ');
+        students = db.prepare(`
+          SELECT id_number, name FROM students
+          WHERE year = ? AND track IN (${placeholders})
+          ORDER BY name
+        `).all(sheet.study_year, ...allNames).sort(compareByLastName);
+      }
+
+      sheets.push({
+        ...sheet,
+        students: students.map(s => ({
+          id_number: s.id_number,
+          name: s.name,
+          barcode: `STU-${s.id_number}`
+        }))
+      });
+    }
+
+    res.json({ week_start: weekStart, sheets });
+  } catch (error) {
+    console.error('Track weekly sheets error:', error);
+    return res.status(500).json({ error: 'שגיאה בטעינת גיליונות ההשתתלולים' });
+  }
+});
+
 // ?? Attendance Sessions CRUD ???????????????????????????????????
 
 // Resolve or create a session from a scanned attendance barcode
@@ -5835,6 +6399,103 @@ app.get('/api/notifications', (req, res) => {
   ));
 });
 
+// ?? Push Notifications ??????????????????????????????????????
+
+// Get VAPID public key for client-side subscription
+app.get('/api/push/vapid-public-key', (req, res) => {
+  const key = process.env.VAPID_PUBLIC_KEY;
+  if (!key) return res.status(503).json({ error: 'התראות לא מופעלות' });
+  res.json({ publicKey: key });
+});
+
+// Save a push subscription
+app.post('/api/push/subscribe', (req, res) => {
+  try {
+    const userAgent = req.headers['user-agent'] || null;
+    saveSubscription(db, req.user.id, req.body, userAgent);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// Remove a push subscription
+app.post('/api/push/unsubscribe', (req, res) => {
+  const { endpoint } = req.body;
+  if (!endpoint) return res.status(400).json({ error: 'endpoint חסר' });
+  removeSubscription(db, req.user.id, endpoint);
+  res.json({ success: true });
+});
+
+// Get user's notification preferences
+app.get('/api/push/preferences', (req, res) => {
+  const prefs = getPreferences(db, req.user.id);
+  res.json(prefs);
+});
+
+// Update notification preferences
+app.put('/api/push/preferences', (req, res) => {
+  const fields = [
+    'enabled', 'tasks_due_today', 'tasks_due_soon', 'equipment_overdue',
+    'equipment_due_soon', 'new_messages', 'page_access_requests', 'exam_tomorrow'
+  ];
+  const updates = [];
+  const values = [];
+  for (const field of fields) {
+    if (req.body.hasOwnProperty(field)) {
+      updates.push(`${field} = ?`);
+      values.push(req.body[field] ? 1 : 0);
+    }
+  }
+  if (!updates.length) return res.status(400).json({ error: 'אין שדות לעדכון' });
+  
+  values.push(req.user.id);
+  db.prepare(`
+    UPDATE notification_preferences
+    SET ${updates.join(', ')}, updated_at = datetime('now')
+    WHERE user_id = ?
+  `).run(...values);
+  
+  const prefs = getPreferences(db, req.user.id);
+  res.json(prefs);
+});
+
+// Get notification log
+app.get('/api/push/log', (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 50, 200);
+  const log = getNotificationLog(db, req.user.id, limit);
+  res.json(log);
+});
+
+// Mark notification as read
+app.post('/api/push/log/:id/read', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id)) return res.status(400).json({ error: 'מזהה לא תקין' });
+  markNotificationAsRead(db, id, req.user.id);
+  res.json({ success: true });
+});
+
+// Get unread notification count
+app.get('/api/push/unread-count', (req, res) => {
+  const count = getUnreadCount(db, req.user.id);
+  res.json({ count });
+});
+
+// Send a test notification (for testing)
+app.post('/api/push/test', async (req, res) => {
+  try {
+    const result = await sendNotification(db, req.user.id, {
+      type: 'test',
+      title: 'התראת בדיקה',
+      body: 'זו התראת בדיקה מהמערכת',
+      url: '/'
+    });
+    res.json(result);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 const port = process.env.PORT || 3000;
 let backupInProgress = false;
 async function runBackup() {
@@ -5886,6 +6547,11 @@ if (process.env.NODE_ENV !== 'test') {
       console.error('[auto-copy] שגיאה בהעתקה אוטומטית של מערכת שעות:', err.message);
     }
   }, { timezone: 'Asia/Jerusalem' });
+}
+
+// Register push notification scheduled checks
+if (process.env.NODE_ENV !== 'test') {
+  registerScheduledChecks(db, cron.schedule.bind(cron), todayInIsrael);
 }
 
 const keyFile = path.join(certDirForCheck, 'key.pem');

@@ -320,6 +320,7 @@ import { filter, takeUntil } from 'rxjs/operators';
               <polyline points="22 4 12 14.01 9 11.01"/>
             </svg>
             <span>אישורים</span>
+            <span *ngIf="pendingApprovalsCount() > 0" class="sidebar-badge">{{ pendingApprovalsCount() }}</span>
           </a>
           <a *ngIf="auth.hasPermission('exams')" routerLink="/exams" [class.active]="isExamsSection()" class="sidebar-item" [title]="sidebarCollapsed ? 'מבחנים' : ''" (click)="clearSearch()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -371,6 +372,27 @@ import { filter, takeUntil } from 'rxjs/operators';
             </svg>
             <span>ניהול מערכת</span>
           </a>
+          <a routerLink="/search/advanced" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'חיפוש מתקדם' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+              <line x1="8" y1="11" x2="14" y2="11"/><line x1="11" y1="8" x2="11" y2="14"/>
+            </svg>
+            <span>חיפוש מתקדם</span>
+          </a>
+          <a *ngIf="auth.hasPermission('admin_panel')" routerLink="/backups" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'גיבויים' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+            <span>גיבויים</span>
+          </a>
+          <a routerLink="/integrations" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'אינטגרציות' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            </svg>
+            <span>אינטגרציות</span>
+          </a>
         </nav>
       </aside>
 
@@ -378,6 +400,7 @@ import { filter, takeUntil } from 'rxjs/operators';
       <div class="main-area">
         <!-- Subnav for approvals -->
         <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/kiosk' && isApprovalsSection()">
+          <a routerLink="/approvals/workflow" [class.active]="currentPath === '/approvals/workflow' || currentPath === '/approvals/request'">בקשות אישורים</a>
           <ng-container *ngFor="let t of approvalTypes">
             <a *ngIf="t.type !== 'single'" [routerLink]="['/approvals']" [queryParams]="{ type: t.id }" [class.active]="isApprovalTypeActive(t.id)" (click)="clearSearch()">{{ t.name }}</a>
             <a *ngIf="t.type === 'single'" [routerLink]="['/approvals/single']" [queryParams]="{ type: t.id }" [class.active]="isSingleApprovalActive(t.id)">{{ t.name }}</a>
@@ -864,6 +887,22 @@ import { filter, takeUntil } from 'rxjs/operators';
       box-sizing: content-box;
     }
 
+    .sidebar-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      margin-inline-start: auto;
+      border-radius: 9px;
+      background: var(--danger, #ef4444);
+      color: white;
+      font-size: 0.65rem;
+      font-weight: 800;
+      line-height: 1;
+    }
+
     .sidebar.collapsed .sidebar-item > .sidebar-badge {
       display: inline-flex;
       position: absolute;
@@ -988,6 +1027,7 @@ export class App implements OnInit {
   currentPath = '';
   currentQuery = '';
   approvalTypes: any[] = [];
+  pendingApprovalsCount = signal(0);
   logoutError = '';
   notifOpen = false;
   sidebarCollapsed = false;
@@ -1347,6 +1387,13 @@ export class App implements OnInit {
         this.api.getApprovalTypes().subscribe((t) => {
           if (this.auth.user()) this.approvalTypes = t;
         });
+        // Load pending approvals count for badge
+        if (this.auth.hasPermission('approvals', 'edit')) {
+          this.api.getApprovalRequestStats().subscribe({
+            next: stats => this.pendingApprovalsCount.set(stats.pending),
+            error: () => {}
+          });
+        }
         this.refreshAccessRequests();
         interval(30000).pipe(takeUntil(this.destroy$)).subscribe(() => {
           if (this.auth.user()) this.refreshAccessRequests(true);
@@ -1358,6 +1405,7 @@ export class App implements OnInit {
       } else {
         this.messages.unreadCount.set(0);
         this.approvalTypes = [];
+        this.pendingApprovalsCount.set(0);
         this.accessRequests.set([]);
       }
     });

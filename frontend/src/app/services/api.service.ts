@@ -126,7 +126,7 @@ export interface ScopedStudentReport {
 export class ApiService {
   private base = '/api';
 
-  constructor(private http: HttpClient) {}
+  constructor(public http: HttpClient) {}
 
   private requestContext(background: boolean) {
     return background ? backgroundLoadingContext() : undefined;
@@ -275,6 +275,27 @@ export class ApiService {
     return this.http.put<{ success: boolean }>(`${this.base}/approval-types/${id}`, data);
   }
   deleteApprovalType(id: number) { return this.http.delete(`${this.base}/approval-types/${id}`); }
+
+  // ── Approval Requests (Workflow) ──
+  getApprovalRequests(params: { status?: string; student_id?: string; type_id?: number; page?: number; per_page?: number } = {}) {
+    const p = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') p.set(k, String(v)); });
+    return this.http.get<{ rows: any[]; total: number; page: number; per_page: number }>(`${this.base}/approval-requests?${p}`);
+  }
+  getApprovalRequestStats() {
+    return this.http.get<{ pending: number; approved: number; rejected: number; issued: number }>(`${this.base}/approval-requests/stats`);
+  }
+  getApprovalRequest(id: number) { return this.http.get<any>(`${this.base}/approval-requests/${id}`); }
+  createApprovalRequest(data: { approval_type_id: number; student_id_number: string; requester_note?: string; requires_principal?: boolean }) {
+    return this.http.post<{ id: number }>(`${this.base}/approval-requests`, data);
+  }
+  reviewApprovalRequest(id: number, decision: 'approved' | 'rejected', note = '') {
+    return this.http.patch<{ success: boolean; status: string }>(`${this.base}/approval-requests/${id}/review`, { decision, note });
+  }
+  issueApprovalRequest(id: number) {
+    return this.http.patch<{ success: boolean }>(`${this.base}/approval-requests/${id}/issue`, {});
+  }
+  deleteApprovalRequest(id: number) { return this.http.delete(`${this.base}/approval-requests/${id}`); }
 
   getTracks() { return this.http.get<TracksOverview>(`${this.base}/tracks`); }
   createTrack(name: string) { return this.http.post<{ id: number; name: string }>(`${this.base}/tracks`, { name }); }
@@ -490,6 +511,7 @@ export class ApiService {
 
   // ── Attendance Sheets ──
   getWeeklySheets(week?: string) { return this.http.get<{week_start:string; sheets:any[]; changes:any[]}>(`${this.base}/attendance/weekly-sheets${week ? '?week=' + week : ''}`); }
+  getTrackWeeklySheets(week?: string) { return this.http.get<{week_start:string; sheets:any[]}>(`${this.base}/attendance/track-weekly-sheets${week ? '?week=' + week : ''}`); }
   getAttendanceBarcodeUrl(code: string) { return `${this.base}/attendance/barcode?code=${encodeURIComponent(code)}`; }
   getStudentAttendanceBarcodeUrl(id_number: string) { return `${this.base}/attendance/student-barcode/${encodeURIComponent(id_number)}`; }
 
@@ -533,4 +555,31 @@ export class ApiService {
   patchColorPrint(id: number, data: { quota?: number; used?: number }) {
     return this.http.patch<{ success: boolean; id: number; quota: number; used: number; remaining: number }>(`${this.base}/color-prints/${id}`, data);
   }
+
+  // ── Advanced Search ──
+  advancedSearch(params: { q?: string; type?: string; date_from?: string; date_to?: string; year?: string; track?: string; page?: number; per_page?: number }) {
+    const p = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') p.set(k, String(v)); });
+    return this.http.get<{ results: any[]; total: number; page: number; per_page: number; type: string; query: any }>(`${this.base}/search/advanced?${p}`);
+  }
+
+  // ── Activity Log ──
+  getActivity(params: { limit?: number; page?: number; user_id?: number; item_type?: string; action?: string; date_from?: string; date_to?: string } = {}) {
+    const p = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') p.set(k, String(v)); });
+    return this.http.get<{ rows: any[]; total: number; page: number; limit: number; users: any[] }>(`${this.base}/activity?${p}`);
+  }
+
+  // ── Integrations / iCal ──
+  getIntegrations() { return this.http.get<any[]>(`${this.base}/integrations`); }
+  getICalUrl(type: 'calendar' | 'exams' | 'loans', params?: Record<string, string>) {
+    const p = params ? '?' + new URLSearchParams(params).toString() : '';
+    return `${this.base}/integrations/${type}.ics${p}`;
+  }
+
+  // ── Backups ──
+  getBackups() { return this.http.get<any[]>(`${this.base}/backups`); }
+  createBackupNow() { return this.http.post<any>(`${this.base}/backups/create`, {}); }
+  restoreBackup(name: string) { return this.http.post<any>(`${this.base}/backups/${name}/restore`, { confirm: 'restore' }); }
+  deleteBackup(name: string) { return this.http.delete(`${this.base}/backups/${name}`); }
 }

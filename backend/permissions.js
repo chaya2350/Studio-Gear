@@ -34,6 +34,7 @@ const apiRoutes = [
   [/^\/tracks(?:\/|$)/, 'tracks'],
   [/^\/track-schedules(?:\/|$)/, 'schedule'],
   [/^\/approval-types(?:\/|$)/, 'approvals'],
+  [/^\/approval-requests(?:\/|$)/, 'approvals'],
   [/^\/teachers(?:\/|$)/, 'teachers'],
   [/^\/schedule(?:\/|$)/, 'schedule'],
   [/^\/attendance(?:\/|$)/, 'attendance'],

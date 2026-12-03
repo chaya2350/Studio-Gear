@@ -1,0 +1,500 @@
+import { Component, OnInit, signal, computed } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
+import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../auth.service';
+import { formatHebrewDate } from './hebrew-date';
+import { toStudyYear } from './study-year';
+import { printApprovalDocument } from './print-document';
+
+type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
+
+@Component({
+  selector: 'app-approval-requests',
+  imports: [CommonModule, FormsModule, RouterModule],
+  template: `
+<div class="page-header">
+  <div>
+    <h1>בקשות אישורים</h1>
+    <p class="subtitle">זרימת עבודה: הגשה → אישור → הפקה</p>
+  </div>
+  <div class="header-actions">
+    <a *ngIf="canSubmit()" routerLink="/approvals/request" class="btn btn-primary">
+      ➕ בקשת אישור חדשה
+    </a>
+  </div>
+</div>
+
+<!-- Stats -->
+<div class="stats-row" *ngIf="stats()">
+  <button class="stat-card" [class.active]="tab() === 'pending'" (click)="setTab('pending')">
+    <span class="stat-num pending">{{ stats()!.pending }}</span>
+    <span class="stat-label">ממתינות</span>
+  </button>
+  <button class="stat-card" [class.active]="tab() === 'approved'" (click)="setTab('approved')">
+    <span class="stat-num approved">{{ stats()!.approved }}</span>
+    <span class="stat-label">אושרו</span>
+  </button>
+  <button class="stat-card" [class.active]="tab() === 'rejected'" (click)="setTab('rejected')">
+    <span class="stat-num rejected">{{ stats()!.rejected }}</span>
+    <span class="stat-label">נדחו</span>
+  </button>
+  <button class="stat-card" [class.active]="tab() === 'issued'" (click)="setTab('issued')">
+    <span class="stat-num issued">{{ stats()!.issued }}</span>
+    <span class="stat-label">הופקו</span>
+  </button>
+  <button class="stat-card" [class.active]="tab() === 'all'" (click)="setTab('all')">
+    <span class="stat-num all">{{ (stats()!.pending + stats()!.approved + stats()!.rejected + stats()!.issued) }}</span>
+    <span class="stat-label">הכל</span>
+  </button>
+</div>
+
+<!-- Filters -->
+<div class="filters card" *ngIf="canReview()">
+  <div class="filter-row">
+    <label class="field">
+      <span>סוג אישור</span>
+      <select [(ngModel)]="filterTypeId" (change)="load()">
+        <option value="">כל הסוגים</option>
+        <option *ngFor="let t of approvalTypes()" [value]="t.id">{{ t.name }}</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>חיפוש תלמידה</span>
+      <input type="text" [(ngModel)]="filterStudent" placeholder="שם או ת.ז..." (input)="onSearchInput()">
+    </label>
+  </div>
+</div>
+
+<!-- Loading -->
+<div *ngIf="loading()" class="loading-state">
+  <span class="loading-dots"><i></i><i></i><i></i></span>
+</div>
+
+<!-- Empty state -->
+<div *ngIf="!loading() && !requests().length" class="empty-state card">
+  <div class="empty-icon">📋</div>
+  <p>
+    @switch (tab()) {
+      @case ('pending') { אין בקשות ממתינות }
+      @case ('approved') { אין בקשות מאושרות }
+      @case ('rejected') { אין בקשות שנדחו }
+      @case ('issued') { אין אישורים שהופקו }
+      @default { אין בקשות }
+    }
+  </p>
+  <a *ngIf="canSubmit()" routerLink="/approvals/request" class="btn btn-primary">הגש בקשה ראשונה</a>
+</div>
+
+<!-- Requests List -->
+<div class="requests-list" *ngIf="!loading() && requests().length">
+  <div *ngFor="let req of requests()" class="request-card card">
+    <div class="request-header">
+      <div class="request-info">
+        <span class="status-badge" [class]="'status-' + req.status">
+          {{ statusLabel(req.status) }}
+        </span>
+        <strong class="student-name">{{ req.student_name }}</strong>
+        <span class="student-meta">{{ req.student_id_number }} · {{ req.student_track }}{{ toStudyYear(req.student_year) ? ' ' + toStudyYear(req.student_year) : '' }}</span>
+      </div>
+      <div class="request-type-badge">
+        <span>{{ req.approval_type_name }}</span>
+        <span class="request-date">{{ formatDate(req.created_at) }}</span>
+      </div>
+    </div>
+
+    <div class="request-body" *ngIf="req.requester_note">
+      <span class="note-label">הערת מגישה:</span>
+      <span class="note-text">{{ req.requester_note }}</span>
+    </div>
+
+    <div class="reviewer-note" *ngIf="req.reviewer_note">
+      <span class="note-label">הערת בודקת:</span>
+      <span class="note-text">{{ req.reviewer_note }}</span>
+      <span class="reviewer-name">— {{ req.reviewer_name }}</span>
+    </div>
+
+    <div class="request-actions">
+      <!-- Staff actions: review pending -->
+      <ng-container *ngIf="canReview() && req.status === 'pending'">
+        <button class="btn btn-primary btn-sm" (click)="openReview(req, 'approved')">
+          ✓ אשר
+        </button>
+        <button class="btn btn-secondary btn-sm" (click)="openReview(req, 'rejected')">
+          ✗ דחה
+        </button>
+      </ng-container>
+
+      <!-- Staff actions: issue approved -->
+      <ng-container *ngIf="canReview() && req.status === 'approved'">
+        <button class="btn btn-primary btn-sm" (click)="printAndIssue(req)">
+          🖨️ הפק ונדפס
+        </button>
+      </ng-container>
+
+      <!-- View detail -->
+      <button class="btn btn-secondary btn-sm" (click)="toggleDetail(req.id)">
+        {{ expandedId() === req.id ? '▲ סגור' : '▼ פרטים' }}
+      </button>
+
+      <!-- Delete (admin only) -->
+      <button *ngIf="isAdmin()" class="btn btn-danger btn-sm" (click)="deleteRequest(req.id)">
+        🗑️
+      </button>
+    </div>
+
+    <!-- Expanded detail -->
+    <div *ngIf="expandedId() === req.id" class="request-detail">
+      <div class="detail-preview" [innerHTML]="renderTemplate(req)"></div>
+      <div class="detail-timeline">
+        <div class="timeline-item">
+          <span class="tl-dot created"></span>
+          <span>הוגשה {{ formatDate(req.created_at) }}</span>
+        </div>
+        <div *ngIf="req.reviewed_at" class="timeline-item">
+          <span class="tl-dot" [class.approved]="req.status !== 'rejected'" [class.rejected]="req.status === 'rejected'"></span>
+          <span>{{ req.status === 'rejected' ? 'נדחתה' : 'אושרה' }} ע"י {{ req.reviewer_name }} · {{ formatDate(req.reviewed_at) }}</span>
+        </div>
+        <div *ngIf="req.issued_at" class="timeline-item">
+          <span class="tl-dot issued"></span>
+          <span>הופקה ע"י {{ req.issuer_name }} · {{ formatDate(req.issued_at) }}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Pagination -->
+<div class="pagination" *ngIf="totalPages() > 1">
+  <button class="btn btn-secondary btn-sm" [disabled]="currentPage() === 1" (click)="goPage(currentPage() - 1)">→</button>
+  <span>עמוד {{ currentPage() }} מתוך {{ totalPages() }}</span>
+  <button class="btn btn-secondary btn-sm" [disabled]="currentPage() === totalPages()" (click)="goPage(currentPage() + 1)">←</button>
+</div>
+
+<!-- Review Modal -->
+<div *ngIf="reviewModal()" class="modal-backdrop" (click)="closeReview()">
+  <div class="modal card" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h3>{{ reviewDecision() === 'approved' ? '✓ אישור בקשה' : '✗ דחיית בקשה' }}</h3>
+    </div>
+    <div class="modal-body">
+      <p><strong>{{ reviewModal()!.student_name }}</strong> — {{ reviewModal()!.approval_type_name }}</p>
+      <label class="field">
+        <span>הערה (אופציונלי)</span>
+        <textarea [(ngModel)]="reviewNote" rows="3" placeholder="הוסיפי הערה לבודקת/תלמידה..."></textarea>
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" (click)="closeReview()">ביטול</button>
+      <button class="btn" [class.btn-primary]="reviewDecision() === 'approved'" [class.btn-danger]="reviewDecision() === 'rejected'"
+        [disabled]="reviewing()" (click)="submitReview()">
+        @if (reviewing()) { מעבד... }
+        @else { {{ reviewDecision() === 'approved' ? 'אשר בקשה' : 'דחה בקשה' }} }
+      </button>
+    </div>
+  </div>
+</div>
+  `,
+  styles: [`
+.page-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
+.page-header h1 { font-size: 1.8rem; margin: 0 0 4px; }
+.subtitle { color: var(--text-muted); font-size: 0.9rem; margin: 0; }
+.header-actions { display: flex; gap: 10px; }
+
+.stats-row { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+.stat-card {
+  flex: 1; min-width: 90px; padding: 14px 10px; border: 1.5px solid var(--border);
+  border-radius: 10px; background: var(--surface); cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  transition: all 0.15s; font: inherit;
+}
+.stat-card:hover, .stat-card.active { border-color: var(--primary); background: var(--primary-light); }
+.stat-num { font-size: 1.8rem; font-weight: 800; line-height: 1; }
+.stat-num.pending { color: #f59e0b; }
+.stat-num.approved { color: #10b981; }
+.stat-num.rejected { color: #ef4444; }
+.stat-num.issued { color: var(--primary); }
+.stat-num.all { color: var(--text-muted); }
+.stat-label { font-size: 0.75rem; color: var(--text-muted); font-weight: 600; }
+
+.filters { padding: 14px 16px; margin-bottom: 16px; }
+.filter-row { display: flex; gap: 16px; flex-wrap: wrap; }
+.field { display: grid; gap: 5px; min-width: 160px; flex: 1; }
+.field span { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); }
+.field input, .field select, .field textarea {
+  border: 1.5px solid var(--border); border-radius: 8px; padding: 8px 12px;
+  font: inherit; font-size: 0.9rem; background: var(--surface-2);
+}
+
+.loading-state { text-align: center; padding: 48px; color: var(--text-muted); }
+.empty-state { padding: 48px; text-align: center; }
+.empty-icon { font-size: 3rem; margin-bottom: 12px; }
+.empty-state p { color: var(--text-muted); margin-bottom: 16px; }
+
+.requests-list { display: flex; flex-direction: column; gap: 12px; }
+.request-card { padding: 0; overflow: hidden; }
+.request-header {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  padding: 14px 16px; gap: 12px; flex-wrap: wrap;
+}
+.request-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.student-name { font-size: 1rem; font-weight: 700; }
+.student-meta { font-size: 0.8rem; color: var(--text-muted); }
+.request-type-badge { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.request-type-badge span { font-size: 0.85rem; }
+.request-date { font-size: 0.75rem; color: var(--text-muted); }
+
+.status-badge { padding: 3px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; }
+.status-pending { background: #fef3c7; color: #92400e; }
+.status-approved { background: #d1fae5; color: #065f46; }
+.status-rejected { background: #fee2e2; color: #991b1b; }
+.status-issued { background: var(--primary-light); color: var(--primary); }
+
+.request-body, .reviewer-note {
+  padding: 8px 16px 0;
+  display: flex; gap: 8px; align-items: flex-start; font-size: 0.85rem;
+}
+.reviewer-note { background: #f0fdf4; padding: 8px 16px; }
+.note-label { font-weight: 700; color: var(--text-muted); white-space: nowrap; }
+.note-text { color: var(--text); flex: 1; }
+.reviewer-name { color: var(--text-muted); font-style: italic; }
+
+.request-actions {
+  display: flex; gap: 8px; padding: 10px 16px 14px; flex-wrap: wrap;
+}
+.btn-sm { padding: 6px 12px; font-size: 0.8rem; }
+.btn-danger { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+.btn-danger:hover { background: #fecaca; }
+
+.request-detail { border-top: 1px solid var(--border); padding: 16px; display: grid; grid-template-columns: 1fr auto; gap: 20px; }
+.detail-preview {
+  font-size: 0.82rem; line-height: 1.6; color: var(--text);
+  max-height: 200px; overflow-y: auto; padding: 10px;
+  background: var(--surface-2); border-radius: 6px;
+}
+.detail-timeline { display: flex; flex-direction: column; gap: 10px; min-width: 220px; }
+.timeline-item { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; color: var(--text-muted); }
+.tl-dot {
+  width: 10px; height: 10px; border-radius: 50%; background: #ccc; flex-shrink: 0;
+}
+.tl-dot.created { background: var(--text-muted); }
+.tl-dot.approved { background: #10b981; }
+.tl-dot.rejected { background: #ef4444; }
+.tl-dot.issued { background: var(--primary); }
+
+.pagination { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 20px; }
+
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+.modal { max-width: 440px; width: 90%; }
+.modal-header { padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.modal-header h3 { margin: 0; }
+.modal-body { padding: 20px; display: grid; gap: 14px; }
+.modal-body p { margin: 0; }
+.modal-footer { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; gap: 10px; justify-content: flex-end; }
+  `]
+})
+export class ApprovalRequestsComponent implements OnInit {
+  readonly toStudyYear = toStudyYear;
+
+  tab = signal<TabType>('pending');
+  loading = signal(false);
+  requests = signal<any[]>([]);
+  stats = signal<{ pending: number; approved: number; rejected: number; issued: number } | null>(null);
+  approvalTypes = signal<any[]>([]);
+  total = signal(0);
+  currentPage = signal(1);
+  totalPages = computed(() => Math.max(1, Math.ceil(this.total() / 30)));
+
+  expandedId = signal<number | null>(null);
+  filterTypeId = '';
+  filterStudent = '';
+  private searchTimer: any;
+
+  reviewModal = signal<any | null>(null);
+  reviewDecision = signal<'approved' | 'rejected'>('approved');
+  reviewNote = '';
+  reviewing = signal(false);
+
+  constructor(private api: ApiService, public auth: AuthService) {}
+
+  ngOnInit() {
+    this.api.getApprovalTypes().subscribe(t => this.approvalTypes.set(t));
+    this.loadStats();
+    this.load();
+  }
+
+  loadStats() {
+    this.api.getApprovalRequestStats().subscribe({ next: s => this.stats.set(s), error: () => {} });
+  }
+
+  setTab(t: TabType) {
+    this.tab.set(t);
+    this.currentPage.set(1);
+    this.load();
+  }
+
+  load() {
+    this.loading.set(true);
+    const status = this.tab() === 'all' ? undefined : this.tab();
+    this.api.getApprovalRequests({
+      status,
+      type_id: this.filterTypeId ? Number(this.filterTypeId) : undefined,
+      page: this.currentPage(),
+      per_page: 30
+    }).subscribe({
+      next: data => {
+        this.requests.set(data.rows);
+        this.total.set(data.total);
+        this.loading.set(false);
+      },
+      error: () => this.loading.set(false)
+    });
+  }
+
+  onSearchInput() {
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.load(), 400);
+  }
+
+  goPage(p: number) {
+    this.currentPage.set(p);
+    this.load();
+  }
+
+  toggleDetail(id: number) {
+    this.expandedId.set(this.expandedId() === id ? null : id);
+  }
+
+  renderTemplate(req: any): string {
+    const esc = (v: any) => String(v ?? '').replace(/[&<>"']/g, c =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
+    );
+    const studyYear = toStudyYear(req.student_year);
+    const track = `${req.student_track || ''}${studyYear ? ' ' + studyYear : ''}`;
+    return esc(req.approval_template || '')
+      .replace(/\{\{שם\}\}/g, `<strong>${esc(req.student_name)}</strong>`)
+      .replace(/\{\{תז\}\}/g, `<strong>${esc(req.student_id_number)}</strong>`)
+      .replace(/\{\{שנה\}\}/g, esc(new Date().getFullYear()))
+      .replace(/\{\{מסלול\}\}/g, esc(track))
+      .replace(/\{\{תאריך לידה\}\}/g, esc(req.birth_date || '___'))
+      .replace(/\{\{כתובת\}\}/g, esc(req.address || '___'))
+      .split('\n')
+      .map(l => l.trim() ? `<p>${l}</p>` : '<p class="ap-spacer"></p>')
+      .join('');
+  }
+
+  statusLabel(s: string) {
+    return ({ pending: 'ממתינה', approved: 'מאושרת', rejected: 'נדחתה', issued: 'הופקה' })[s] ?? s;
+  }
+
+  formatDate(d: string) {
+    if (!d) return '';
+    return new Date(d).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  canReview() { return this.auth.hasPermission('approvals', 'edit'); }
+  canSubmit() { return this.auth.hasPermission('approvals', 'create'); }
+  isAdmin() { return this.auth.user()?.role === 'admin'; }
+
+  openReview(req: any, decision: 'approved' | 'rejected') {
+    this.reviewModal.set(req);
+    this.reviewDecision.set(decision);
+    this.reviewNote = '';
+  }
+
+  closeReview() { this.reviewModal.set(null); }
+
+  submitReview() {
+    const req = this.reviewModal();
+    if (!req) return;
+    this.reviewing.set(true);
+    this.api.reviewApprovalRequest(req.id, this.reviewDecision(), this.reviewNote).subscribe({
+      next: () => {
+        this.reviewing.set(false);
+        this.reviewModal.set(null);
+        this.loadStats();
+        this.load();
+      },
+      error: err => {
+        this.reviewing.set(false);
+        alert(err.error?.error || 'שגיאה בביצוע הפעולה');
+      }
+    });
+  }
+
+  printAndIssue(req: any) {
+    this.printRequest(req);
+    this.api.issueApprovalRequest(req.id).subscribe({
+      next: () => { this.loadStats(); this.load(); },
+      error: err => alert(err.error?.error || 'שגיאה בסימון כהופק')
+    });
+  }
+
+  private printRequest(req: any) {
+    const today = new Date();
+    const dateHe = today.toLocaleDateString('he-IL');
+    const hebrewDate = formatHebrewDate(today);
+    const assetUrl = (p: string) => new URL(p, window.location.origin).href;
+    const sig = req.approval_signature === 'principal' ? '/sig-principal.png' : '/sig-secretary.png';
+    const sigName = req.approval_signature === 'principal' ? 'המנהלת' : 'המזכירות';
+    const bodyHtml = this.renderTemplate(req);
+
+    const win = window.open('', '_blank', 'width=800,height=900');
+    if (!win) { alert('חלון ההדפסה נחסם. אפשרי חלונות קופצים לאתר ונסי שוב.'); return; }
+
+    win.document.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8">
+<title>${req.approval_type_name} - ${req.student_name}</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;900&display=swap');
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:'Heebo',Arial,sans-serif;background:white;direction:rtl}
+html,body{width:148mm;height:210mm;margin:0}
+.ap{width:148mm;height:210mm;padding:10mm 12mm;display:flex;flex-direction:column;position:relative;overflow:hidden;isolation:isolate}
+.ap-bg{position:absolute;inset:0;z-index:0;width:100%;height:100%;object-fit:fill}
+.ap-c{position:relative;z-index:1;display:flex;flex-direction:column;flex:1;min-height:0}
+.ap-top{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8mm}
+.ap-tl{display:flex;flex-direction:column;gap:3px;text-align:right}
+.ap-bsd{font-size:.8rem;color:#333;font-weight:700}
+.ap-date{font-size:.78rem;color:#444}
+.ap-date-he{direction:rtl;font-size:.75rem;color:#555}
+.ap-title{font-size:1.45rem;font-weight:900;text-align:center;margin-bottom:5mm;color:#1a1a1a}
+.ap-body{font-size:.95rem;line-height:1.7;text-align:right;color:#1a1a1a;padding-right:3mm}
+.ap-body p{margin:0 0 2.5mm}.ap-body p.ap-spacer{height:2mm;font-size:0;line-height:0;margin:0}
+.ap-footer{margin-top:14mm;display:flex;justify-content:flex-end;align-items:flex-end;gap:8mm;padding-left:28mm}
+.ap-sig{display:flex;flex-direction:column;align-items:center}
+.ap-sig-img{height:46px;width:auto}.ap-sig-name{font-size:.68rem;color:#555;margin-top:3px}
+@media print{@page{size:A5 portrait;margin:0}html,body,ap{width:148mm;height:210mm;margin:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<div class="ap">
+<img src="${assetUrl('/blank-background.png')}" class="ap-bg" alt="">
+<div class="ap-c">
+<div class="ap-top">
+<div class="ap-tl">
+<div class="ap-bsd">בס"ד</div>
+<div class="ap-date">${dateHe}</div>
+<div class="ap-date-he">${hebrewDate}</div>
+</div>
+</div>
+<div class="ap-title">${req.approval_type_name}</div>
+<div class="ap-body">${bodyHtml}</div>
+<div class="ap-footer">
+<div class="ap-sig">
+<img src="${assetUrl(sig)}" class="ap-sig-img">
+<div class="ap-sig-name">${sigName}</div>
+</div>
+</div>
+</div>
+</div>
+</body></html>`);
+    win.document.close();
+    printApprovalDocument(win);
+  }
+
+  deleteRequest(id: number) {
+    if (!confirm('למחוק בקשה זו?')) return;
+    this.api.deleteApprovalRequest(id).subscribe({
+      next: () => { this.loadStats(); this.load(); },
+      error: err => alert(err.error?.error || 'שגיאה במחיקה')
+    });
+  }
+}

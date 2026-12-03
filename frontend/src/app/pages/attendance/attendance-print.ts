@@ -37,10 +37,11 @@ function addDays(dateStr: string, days: number): string {
   </div>
 
   <div class="sheet-mode" role="group" aria-label="סוג דפי נוכחות">
-    <button type="button" [class.active]="viewMode === 'week'" (click)="setViewMode('week')">דפי השבוע</button>
+    <button type="button" [class.active]="viewMode === 'week'" (click)="setViewMode('week')">דפי השבוע (קודש)</button>
     <button type="button" [class.active]="viewMode === 'changes'" (click)="setViewMode('changes')">
       שינויים השבוע <span *ngIf="changes().length">{{ changes().length }}</span>
     </button>
+    <button type="button" [class.active]="viewMode === 'track'" (click)="setViewMode('track')">שיעורי מסלול</button>
   </div>
 
   <!-- Filter -->
@@ -56,8 +57,8 @@ function addDays(dateStr: string, days: number): string {
       <label class="field">
         <span>סנן לפי כיתה</span>
         <select [(ngModel)]="filterClass" (change)="applyFilter()">
-          <option value="">כל הכיתות</option>
-          <option *ngFor="let c of uniqueClasses()" [value]="c">כיתה {{ c }}</option>
+          <option value="">{{ viewMode === 'track' ? 'כל המסלולים' : 'כל הכיתות' }}</option>
+          <option *ngFor="let c of uniqueClasses()" [value]="c">{{ viewMode === 'track' ? c : 'כיתה ' + c }}</option>
         </select>
       </label>
       <div class="filter-summary">
@@ -72,13 +73,29 @@ function addDays(dateStr: string, days: number): string {
 
   <div *ngIf="!loading() && !currentSheets().length" class="empty-state">
     <div class="empty-icon">📄</div>
-    <p>{{ viewMode === 'changes' ? 'אין שינויים לשבוע זה' : 'אין שיעורים לשבוע זה' }}</p>
+    <p>
+      @if (viewMode === 'changes') {
+        אין שינויים לשבוע זה
+      } @else if (viewMode === 'track') {
+        אין שיעורי מסלול לשבוע זה
+      } @else {
+        אין שיעורים לשבוע זה
+      }
+    </p>
     <a href="/schedule" class="btn btn-primary">לניהול מערכת השעות</a>
   </div>
 
   <div *ngIf="!loading() && filteredSheets().length" class="action-bar">
     <button class="btn btn-primary btn-large" (click)="printAll()">
-      🖨️ {{ viewMode === 'changes' ? 'הדפסת השינויים' : 'הדפסת כל דפי השבוע' }} ({{ filteredSheets().length }})
+      🖨️
+      @if (viewMode === 'changes') {
+        הדפסת השינויים
+      } @else if (viewMode === 'track') {
+        הדפסת דפי מסלול
+      } @else {
+        הדפסת כל דפי השבוע
+      }
+      ({{ filteredSheets().length }})
     </button>
     <button class="btn btn-secondary" (click)="expandAll()">פתח הכל</button>
     <button class="btn btn-secondary" (click)="collapseAll()">סגור הכל</button>
@@ -89,7 +106,13 @@ function addDays(dateStr: string, days: number): string {
     <div *ngFor="let sheet of filteredSheets(); let i = index" class="sheet-preview-card card">
       <div class="sheet-header-row" (click)="toggleExpand(i)">
         <div class="sheet-title">
-          <span class="class-badge">כיתה {{ sheet.class_name }}</span>
+          <span class="class-badge">
+            @if (sheet.track_name) {
+              {{ sheet.track_name }} {{ sheet.study_year }}
+            } @else {
+              כיתה {{ sheet.class_name }}
+            }
+          </span>
           <strong>{{ sheet.teacher_name }}</strong>
           <span class="sheet-days-count">{{ sheet.days.length }} ימים · {{ sheet.students.length }} תלמידות</span>
         </div>
@@ -127,11 +150,22 @@ function addDays(dateStr: string, days: number): string {
       <div class="print-header">
         <div class="print-header-right">
           <div class="print-school-name">סמינר גור ירושלים</div>
-          <div class="print-sheet-title">{{ sheet.change_reason ? 'דף נוכחות לשיעור ששונה' : 'דף נוכחות שבועי' }}</div>
+          <div class="print-sheet-title">
+            @if (sheet.change_reason) {
+              דף נוכחות לשיעור ששונה
+            } @else if (sheet.track_name) {
+              דף נוכחות שבועי - שיעור מסלול
+            } @else {
+              דף נוכחות שבועי
+            }
+          </div>
         </div>
         <div class="print-header-left">
           <div class="print-info-line"><span class="print-label">מורה:</span> {{ sheet.teacher_name }}</div>
-          <div class="print-info-line"><span class="print-label">כיתה:</span> {{ sheet.class_name }}</div>
+          <div class="print-info-line">
+            <span class="print-label">{{ sheet.track_name ? 'מסלול:' : 'כיתה:' }}</span>
+            {{ sheet.track_name ? (sheet.track_name + ' ' + sheet.study_year) : sheet.class_name }}
+          </div>
           <div class="print-info-line"><span class="print-label">שבוע:</span> {{ sheet.week_start }} · {{ formatHebrewDate(sheet.week_start) }}</div>
           <div *ngIf="sheet.change_from_teacher_name" class="print-info-line"><span class="print-label">מורה מתוכננת:</span> {{ sheet.change_from_teacher_name }}</div>
         </div>
@@ -342,9 +376,10 @@ export class AttendancePrintComponent implements OnInit {
   loading = signal(false);
   sheets = signal<any[]>([]);
   changes = signal<any[]>([]);
+  trackSheets = signal<any[]>([]);
   filteredSheets = signal<any[]>([]);
   printQueue = signal<any[]>([]);
-  viewMode: 'week' | 'changes' = 'week';
+  viewMode: 'week' | 'changes' | 'track' = 'week';
   changedSlotId: number | null = null;
   selectedWeek = getWeekStart(new Date());
   filterTeacher = '';
@@ -369,20 +404,39 @@ export class AttendancePrintComponent implements OnInit {
   loadSheets() {
     this.loading.set(true);
     this.expandedSheets.clear();
+    
+    // Load regular class lessons
     this.api.getWeeklySheets(this.selectedWeek).subscribe({
       next: r => {
         this.sheets.set(r.sheets);
         this.changes.set(r.changes || []);
-        const selected = this.changedSlotId
-          ? (r.changes || []).filter(sheet => sheet.changed_slot_id === this.changedSlotId)
-          : this.viewMode === 'changes' ? (r.changes || []) : r.sheets;
-        this.filteredSheets.set(selected);
-        this.printQueue.set(selected);
+        this.updateFilteredSheets();
         this.loading.set(false);
-        if (this.changedSlotId && selected.length) setTimeout(() => window.print(), 300);
+        if (this.changedSlotId && this.filteredSheets().length) {
+          setTimeout(() => window.print(), 300);
+        }
       },
       error: () => this.loading.set(false)
     });
+    
+    // Load track (specialization) lessons
+    this.api.getTrackWeeklySheets(this.selectedWeek).subscribe({
+      next: r => {
+        this.trackSheets.set(r.sheets || []);
+        this.updateFilteredSheets();
+      },
+      error: () => {}
+    });
+  }
+
+  private updateFilteredSheets() {
+    const selected = this.changedSlotId
+      ? (this.changes() || []).filter(sheet => sheet.changed_slot_id === this.changedSlotId)
+      : this.viewMode === 'changes' ? (this.changes() || [])
+      : this.viewMode === 'track' ? this.trackSheets()
+      : this.sheets();
+    this.filteredSheets.set(selected);
+    this.printQueue.set(selected);
   }
 
   prevWeek() {
@@ -404,20 +458,33 @@ export class AttendancePrintComponent implements OnInit {
     this.loadSheets();
   }
 
-  currentSheets() { return this.viewMode === 'changes' ? this.changes() : this.sheets(); }
+  currentSheets() {
+    return this.viewMode === 'changes' ? this.changes()
+      : this.viewMode === 'track' ? this.trackSheets()
+      : this.sheets();
+  }
   uniqueTeachers() { return [...new Set(this.currentSheets().map(s => s.teacher_name))].sort(); }
-  uniqueClasses() { return [...new Set(this.currentSheets().map(s => s.class_name))].sort(); }
+  uniqueClasses() {
+    return [...new Set(this.currentSheets().map(s =>
+      (s as any).track_name ? `${(s as any).track_name} ${s.study_year || ''}`.trim() : s.class_name
+    ))].sort();
+  }
 
-  setViewMode(mode: 'week' | 'changes') {
+  setViewMode(mode: 'week' | 'changes' | 'track') {
     this.viewMode = mode;
     this.applyFilter();
   }
 
   applyFilter() {
-    const filtered = this.currentSheets().filter(s =>
-      (!this.filterTeacher || s.teacher_name === this.filterTeacher) &&
-      (!this.filterClass || s.class_name === this.filterClass)
-    );
+    const filtered = this.currentSheets().filter(s => {
+      const teacherMatch = !this.filterTeacher || s.teacher_name === this.filterTeacher;
+      const classMatch = !this.filterClass || (
+        (s as any).track_name
+          ? `${(s as any).track_name} ${s.study_year || ''}`.trim() === this.filterClass
+          : s.class_name === this.filterClass
+      );
+      return teacherMatch && classMatch;
+    });
     this.filteredSheets.set(filtered);
     this.printQueue.set(filtered);
   }

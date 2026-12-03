@@ -27,6 +27,16 @@ export const routes: Routes = [
           import('./pages/approvals/single-approval').then((m) => m.SingleApprovalComponent),
       },
       {
+        path: 'approvals/workflow',
+        loadComponent: () =>
+          import('./pages/approvals/approval-requests').then((m) => m.ApprovalRequestsComponent),
+      },
+      {
+        path: 'approvals/request',
+        loadComponent: () =>
+          import('./pages/approvals/approval-request-form').then((m) => m.ApprovalRequestFormComponent),
+      },
+      {
         path: 'equipment',
         loadComponent: () =>
           import('./pages/equipment-list/equipment-list').then((m) => m.EquipmentListComponent),
@@ -178,6 +188,22 @@ export const routes: Routes = [
       {
         path: 'kiosk',
         loadComponent: () => import('./pages/kiosk/kiosk').then((m) => m.KioskComponent),
+      },
+      {
+        path: 'notification-settings',
+        loadComponent: () => import('./pages/notification-settings/notification-settings').then(m => m.NotificationSettingsComponent),
+      },
+      {
+        path: 'backups',
+        loadComponent: () => import('./pages/backups/backups').then(m => m.BackupsComponent),
+      },
+      {
+        path: 'search/advanced',
+        loadComponent: () => import('./pages/advanced-search/advanced-search').then(m => m.AdvancedSearchComponent),
+      },
+      {
+        path: 'integrations',
+        loadComponent: () => import('./pages/integrations/integrations').then(m => m.IntegrationsComponent),
       },
       { path: '**', redirectTo: '' },
     ],
