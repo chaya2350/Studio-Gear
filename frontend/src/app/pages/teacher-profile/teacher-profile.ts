@@ -3,12 +3,13 @@ import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { SpecializationPickerComponent } from '../../components/specialization-picker/specialization-picker';
 import { AuthService } from '../../services/auth.service';
 import { formatHebrewDate } from '../../hebrew-date';
 
 @Component({
   selector: 'app-teacher-profile',
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, SpecializationPickerComponent],
   template: `
     <div *ngIf="loading()" class="loading-state" role="status" aria-label="טעינת פרטי המורה">
       <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -120,9 +121,14 @@ import { formatHebrewDate } from '../../hebrew-date';
           <form *ngIf="editingDetails(); else teacherInfo" class="teacher-edit-form" (ngSubmit)="saveTeacherDetails(t)">
             <label>שם מלא<input name="name" [(ngModel)]="teacherDraft.name" required maxlength="120"></label>
             <label>מקצוע<input name="subject" [(ngModel)]="teacherDraft.subject"></label>
-            <label>תחומים והתמחויות<input name="specialization" [(ngModel)]="teacherDraft.specialization" placeholder="אפשר להפריד כמה תחומים בפסיק"></label>
+            <div class="spec-field">תחומים והתמחויות
+              <app-specialization-picker [options]="specializationOptions()" [(value)]="teacherDraft.specialization"></app-specialization-picker>
+            </div>
             <label>טלפון<input name="phone" [(ngModel)]="teacherDraft.phone" type="tel"></label>
             <label>מייל<input name="email" [(ngModel)]="teacherDraft.email" type="email"></label>
+            <label>שם משתמש (מחשב)<input name="cred-username" [(ngModel)]="credDraft.username" autocomplete="off"></label>
+            <label>סיסמא (מחשב)<input name="cred-password" [(ngModel)]="credDraft.password" autocomplete="off"></label>
+            <label>ת"ז<input name="cred-id" [(ngModel)]="credDraft.id_number" autocomplete="off"></label>
             <p *ngIf="detailsError()" class="edit-error" role="alert">{{ detailsError() }}</p>
             <div class="edit-actions no-print">
               <button class="btn btn-primary" type="submit" [disabled]="savingDetails() || !teacherDraft.name.trim()">
@@ -155,6 +161,25 @@ import { formatHebrewDate } from '../../hebrew-date';
               </div>
             </div>
           </ng-template>
+        </div>
+
+        <!-- פרטי מחשב -->
+        <div class="card computer-creds-card" *ngIf="credentials()">
+          <div class="section-title">🖥️ פרטי מחשב</div>
+          <div class="info-grid">
+            <div class="info-row" *ngIf="credentials()!.username">
+              <span class="info-label">שם משתמש</span>
+              <span class="info-value cred-val">{{ credentials()!.username }}</span>
+            </div>
+            <div class="info-row" *ngIf="credentials()!.password">
+              <span class="info-label">סיסמא</span>
+              <span class="info-value cred-val">{{ credentials()!.password }}</span>
+            </div>
+            <div class="info-row" *ngIf="credentials()!.id_number">
+              <span class="info-label">ת"ז</span>
+              <span class="info-value">{{ credentials()!.id_number }}</span>
+            </div>
+          </div>
         </div>
 
         <!-- Lessons by Day -->
@@ -292,7 +317,7 @@ import { formatHebrewDate } from '../../hebrew-date';
     .details-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
     .details-heading .section-title { margin-bottom: 0; }
     .teacher-edit-form { display: grid; gap: 10px; }
-    .teacher-edit-form label { display: grid; gap: 5px; color: var(--text-muted); font-size: .82rem; font-weight: 700; }
+    .teacher-edit-form label, .teacher-edit-form .spec-field { display: grid; gap: 5px; color: var(--text-muted); font-size: .82rem; font-weight: 700; }
     .teacher-edit-form input { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
     .edit-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .edit-error { color: var(--danger); font-size: .85rem; }
@@ -361,6 +386,8 @@ import { formatHebrewDate } from '../../hebrew-date';
     @media (max-width: 640px) {
       .lesson-row { grid-template-columns: 1fr; }
     }
+    .computer-creds-card { margin-top: 16px; }
+    .cred-val { font-family: monospace; font-size: 1rem; letter-spacing: 0.03em; font-weight: 700; color: var(--primary); user-select: all; }
   `,
 })
 export class TeacherProfileComponent implements OnInit, OnDestroy {
@@ -407,8 +434,13 @@ export class TeacherProfileComponent implements OnInit, OnDestroy {
   readonly savingDetails = signal(false);
   readonly detailsError = signal('');
   teacherDraft = { name: '', subject: '', specialization: '', phone: '', email: '' };
+  credentials = signal<any | null>(null);
+  specializationOptions = signal<string[]>([]);
+  credDraft = { username: '', password: '', id_number: '' };
 
   startEditingDetails(teacher: any) {
+    const c = this.credentials();
+    this.credDraft = { username: c?.username || '', password: c?.password || '', id_number: c?.id_number || '' };
     this.teacherDraft = {
       name: teacher.name || '',
       subject: teacher.subject || '',
@@ -445,8 +477,17 @@ export class TeacherProfileComponent implements OnInit, OnDestroy {
           specialization: this.teacherDraft.specialization.trim() || null,
           phone: this.teacherDraft.phone.trim() || null, email: this.teacherDraft.email.trim() || null
         } : current);
-        this.savingDetails.set(false);
-        this.editingDetails.set(false);
+        this.api.updateTeacherCredentials(teacher.id, this.credDraft).subscribe({
+          next: c => {
+            this.credentials.set(c);
+            this.savingDetails.set(false);
+            this.editingDetails.set(false);
+          },
+          error: error => {
+            this.savingDetails.set(false);
+            this.detailsError.set(error.error?.error || 'שמירת פרטי המחשב נכשלה');
+          }
+        });
       },
       error: error => {
         this.savingDetails.set(false);
@@ -456,6 +497,10 @@ export class TeacherProfileComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.api.getTeacherSpecializationOptions().subscribe({
+      next: r => this.specializationOptions.set(r.options),
+      error: () => {}
+    });
     this.clockInterval = setInterval(() => this.currentTime.set(new Date()), 30_000);
     this.route.paramMap.subscribe((params) => {
       const id = Number(params.get('id'));
@@ -469,6 +514,12 @@ export class TeacherProfileComponent implements OnInit, OnDestroy {
           this.lessons.set(res.lessons || []);
           this.weekStart.set(res.week_start || '');
           this.loading.set(false);
+          if (res.teacher?.id) {
+            this.api.getTeacherCredentials(res.teacher.id).subscribe({
+              next: c => this.credentials.set(c),
+              error: () => {}
+            });
+          }
         },
         error: () => {
           this.teacher.set(null);

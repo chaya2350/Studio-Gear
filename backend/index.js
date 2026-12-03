@@ -34,6 +34,11 @@ const { initializeRoomMap, registerRoomMapRoutes, getRoomDefault } = require('./
 const { initializeRoomBookings, registerRoomBookingRoutes, assignLesson, copyLessonRoom } = require('./room-bookings');
 const { initializeTrackSchedule, registerTrackScheduleRoutes } = require('./track-schedule');
 const { registerTrackScheduleImportRoutes } = require('./track-schedule-import');
+const {
+  loadContext: loadSpecializationContext, resolveSpecializationField, collectUnknown: collectUnknownSpecializations,
+  validateMappings: validateSpecializationMappings, saveAliases: saveSpecializationAliases,
+  registerTeacherSpecializationRoutes, validateSpecializationInput
+} = require('./teacher-specializations');
 const { initializeWeddings, updateDueWeddings, registerWedding } = require('./student-weddings');
 const {
   initializeStudentPromotionSchema,
@@ -4105,7 +4110,106 @@ function compareByLastName(a, b) {
   return String(a.name || a).localeCompare(String(b.name || b), 'he', { numeric: true });
 }
 
-// ?? Teachers CRUD ??????????????????????????????????????????????
+// ── פרטי מחשב למורות ───────────────────────────────────
+db.exec(`
+  CREATE TABLE IF NOT EXISTS teacher_computer_credentials (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    teacher_id INTEGER NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+    username TEXT,
+    password TEXT,
+    id_number TEXT,
+    phone TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(teacher_id)
+  );
+`);
+
+// ייבוא פרטי מחשב מ-Excel
+app.post('/api/teachers/import-credentials', xlsxUpload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'לא נשלח קובץ' });
+  let workbook;
+  try { workbook = XLSX.read(req.file.buffer, { type: 'buffer' }); }
+  catch { return res.status(400).json({ error: 'הקובץ אינו קובץ Excel תקין' }); }
+
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const raw = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+  // מצא שורת כותרות (מכילה "שם משתמש" או "סיסמא")
+  let headerIdx = -1;
+  for (let i = 0; i < raw.length; i++) {
+    const cells = raw[i].map(c => String(c).trim());
+    if (cells.some(c => c.includes('שם משתמש') || c.includes('סיסמא'))) { headerIdx = i; break; }
+  }
+  if (headerIdx === -1) return res.status(400).json({ error: 'לא נמצאה שורת כותרות בקובץ' });
+
+  const headers = raw[headerIdx].map(c => String(c).trim());
+  const ci = name => headers.findIndex(h => h.includes(name));
+  let iName = headers.findIndex(h => h === 'שם' || h.startsWith('שם ') && !h.includes('משתמש'));
+  if (iName === -1) iName = headers.findIndex(h => h.includes('שם') && !h.includes('משתמש'));
+  const iUser = ci('שם משתמש'), iPass = ci('סיסמא'), iId = ci('תז'), iPhone = ci('פלאפון');
+
+  const upsert = db.prepare(`
+    INSERT INTO teacher_computer_credentials (teacher_id, username, password, id_number, phone, updated_at)
+    VALUES (?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(teacher_id) DO UPDATE SET
+      username=excluded.username, password=excluded.password,
+      id_number=excluded.id_number, phone=excluded.phone, updated_at=datetime('now')
+  `);
+
+  const allTeachers = db.prepare('SELECT id, name FROM teachers').all();
+  let imported = 0, skipped = 0;
+  for (let i = headerIdx + 1; i < raw.length; i++) {
+    const r = raw[i];
+    const nameVal = String(r[iName] ?? '').trim();
+    if (!nameVal || nameVal.endsWith(':')) continue; // שורת מחלקה או ריקה
+    const username = iUser >= 0 ? String(r[iUser] ?? '').trim() : null;
+    const password = iPass >= 0 ? String(r[iPass] ?? '').trim() : null;
+    const idNumber = iId   >= 0 ? String(r[iId]   ?? '').trim() : null;
+    const phone    = iPhone >= 0 ? String(r[iPhone] ?? '').trim() : null;
+    if (!username && !password) continue; // אין מידע שימושי
+
+    // התאמה לפי שם (fuzzy — מכיל את השם)
+    const key = s => String(s).replace(/["'״׳.,]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
+    const wanted = key(nameVal);
+    const teacher = allTeachers.find(t => key(t.name) === wanted)
+      || db.prepare("SELECT id FROM teachers WHERE name LIKE ? LIMIT 1").get(`%${nameVal}%`);
+    if (!teacher) { skipped++; continue; }
+    upsert.run(teacher.id, username || null, password || null, idNumber || null, phone || null);
+    imported++;
+  }
+  res.json({ imported, skipped });
+});
+
+// קבלת פרטי מחשב למורה
+app.get('/api/teachers/:id/credentials', (req, res) => {
+  const row = db.prepare('SELECT * FROM teacher_computer_credentials WHERE teacher_id = ?').get(req.params.id);
+  res.json(row || null);
+});
+
+// עדכון פרטי מחשב למורה (ריק לגמרי = מחיקה)
+app.put('/api/teachers/:id/credentials', (req, res) => {
+  const teacher = db.prepare('SELECT id FROM teachers WHERE id = ?').get(req.params.id);
+  if (!teacher) return res.status(404).json({ error: 'מורה לא נמצאה' });
+  const clean = v => String(v ?? '').trim() || null;
+  const username = clean(req.body?.username);
+  const password = clean(req.body?.password);
+  const idNumber = clean(req.body?.id_number);
+  if (!username && !password && !idNumber) {
+    db.prepare('DELETE FROM teacher_computer_credentials WHERE teacher_id = ?').run(teacher.id);
+    return res.json(null);
+  }
+  db.prepare(`
+    INSERT INTO teacher_computer_credentials (teacher_id, username, password, id_number, updated_at)
+    VALUES (?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(teacher_id) DO UPDATE SET
+      username=excluded.username, password=excluded.password,
+      id_number=excluded.id_number, updated_at=datetime('now')
+  `).run(teacher.id, username, password, idNumber);
+  res.json(db.prepare('SELECT * FROM teacher_computer_credentials WHERE teacher_id = ?').get(teacher.id));
+});
+
+// ── Teachers CRUD ──────────────────────────────────────────────
+registerTeacherSpecializationRoutes(app, db);
 app.get('/api/teachers', (req, res) => {
   const q = String(req.query.q || '').trim();
   const byName = nameSearchCondition('name', q);
@@ -4200,7 +4304,9 @@ app.post('/api/teachers', (req, res) => {
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'שם המורה הוא שדה חובה' });
   const subject = String(req.body?.subject || '').trim() || null;
-  const specialization = String(req.body?.specialization || '').trim() || null;
+  const checkedSpecialization = validateSpecializationInput(db, req.body?.specialization);
+  if (checkedSpecialization.error) return res.status(400).json({ error: checkedSpecialization.error });
+  const specialization = checkedSpecialization.value;
   const phone = String(req.body?.phone || '').trim() || null;
   const email = String(req.body?.email || '').trim() || null;
   try {
@@ -4216,7 +4322,11 @@ app.put('/api/teachers/:id', (req, res) => {
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'שם המורה הוא שדה חובה' });
   const subject = String(req.body?.subject || '').trim() || null;
-  const specialization = String(req.body?.specialization || '').trim() || null;
+  const current = db.prepare('SELECT specialization FROM teachers WHERE id = ?').get(req.params.id);
+  if (!current) return res.status(404).json({ error: 'מורה לא נמצאה' });
+  const checkedSpecialization = validateSpecializationInput(db, req.body?.specialization, current.specialization);
+  if (checkedSpecialization.error) return res.status(400).json({ error: checkedSpecialization.error });
+  const specialization = checkedSpecialization.value;
   const phone = String(req.body?.phone || '').trim() || null;
   const email = String(req.body?.email || '').trim() || null;
   const idNumber = String(req.body?.id_number || '').trim() || null;
@@ -5339,8 +5449,9 @@ app.post('/api/teachers/import', xlsxUpload.single('file'), (req, res) => {
         })] || wb.Sheets[wb.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(ws, { defval: '' });
 
-    const insert = db.prepare('INSERT OR IGNORE INTO teachers (name, subject, phone, email, active) VALUES (?, ?, ?, ?, 1)');
-    const update = db.prepare('UPDATE teachers SET subject=?, phone=?, email=? WHERE name=?');
+    const insert = db.prepare('INSERT OR IGNORE INTO teachers (name, subject, phone, email, id_number, teacher_code, specialization, active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)');
+    const update = db.prepare(`UPDATE teachers SET subject=COALESCE(?, subject), phone=COALESCE(?, phone), email=COALESCE(?, email),
+      id_number=COALESCE(?, id_number), teacher_code=COALESCE(?, teacher_code), specialization=COALESCE(?, specialization) WHERE name=?`);
 
     const normalizeHeaderKey = (key) => String(key ?? '')
       .trim()
@@ -5369,28 +5480,47 @@ app.post('/api/teachers/import', xlsxUpload.single('file'), (req, res) => {
     };
 
     let imported = 0, skipped = 0;
+    const entries = [];
+    for (const row of rows) {
+      const fullName = String(getValue(row, ['שם מלא', 'מורה', 'teacher', 'full name', 'fullname'])).trim().replace(/\s+/g, ' ');
+      const firstName = String(getValue(row, ['שם פרטי', 'first name', 'firstname', 'first_name', 'שם', 'name'])).trim().replace(/\s+/g, ' ');
+      const lastName = String(getValue(row, ['משפחה','שם משפחה', 'last name', 'lastname', 'last_name', 'שם משפחה מורה', 'family name'])).trim().replace(/\s+/g, ' ');
+      const explicitFullName = fullName && /\s+/.test(fullName) ? fullName : '';
+      const reconstructedName = [lastName, firstName].filter(Boolean).join(' ').trim();
+      const name = explicitFullName || reconstructedName || fullName;
+
+      if (!name) { skipped++; continue; }
+      entries.push({
+        name,
+        subject: String(getValue(row, ['תפקיד', 'מקצוע', 'subject', 'role', 'תפקיד מורה'])).trim().replace(/\s+/g, ' ') || null,
+        phone: String(getValue(row, ['טלפון', 'phone', 'מספר טלפון'])).trim() || null,
+        email: String(getValue(row, ['מייל', 'email', 'אימייל', 'mail'])).trim() || null,
+        idNumber: String(getValue(row, ['ת.ז.', 'ת.ז', 'תז', 'תעודת זהות', 'מספר זהות', 'מספר תעודת זהות', 'id number', 'id_number'])).trim() || null,
+        teacherCode: String(getValue(row, ['קוד מורה', 'קוד של מורה', 'קוד', 'קודים', 'teacher code', 'teacher_code', 'code'])).trim() || null,
+        specialization: String(getValue(row, ['התמחות', 'specialization', 'מגמה', 'תחום', 'מסלול'])).trim() || null
+      });
+    }
+
+    const specializationContext = loadSpecializationContext(db);
+    const checkedMappings = validateSpecializationMappings(req.body?.mappings, specializationContext);
+    if (checkedMappings.error) return res.status(400).json({ error: checkedMappings.error });
+    const { mappings } = checkedMappings;
+    const unknown = collectUnknownSpecializations(entries, specializationContext, mappings);
+    if (unknown.length) {
+      return res.json({ needs_mapping: true, unknown, options: specializationContext.options });
+    }
+
     const tx = db.transaction(() => {
-      for (const row of rows) {
-        const fullName = String(getValue(row, ['שם מלא', 'מורה', 'teacher', 'full name', 'fullname'])).trim().replace(/\s+/g, ' ');
-        const firstName = String(getValue(row, ['שם פרטי', 'first name', 'firstname', 'first_name', 'שם', 'name'])).trim().replace(/\s+/g, ' ');
-        const lastName = String(getValue(row, ['משפחה','שם משפחה', 'last name', 'lastname', 'last_name', 'שם משפחה מורה', 'family name'])).trim().replace(/\s+/g, ' ');
-        const explicitFullName = fullName && /\s+/.test(fullName) ? fullName : '';
-        const reconstructedName = [lastName, firstName].filter(Boolean).join(' ').trim();
-        const name = explicitFullName || reconstructedName || fullName;
-
-        if (!name) { skipped++; continue; }
-        const subject = String(getValue(row, ['תפקיד', 'מקצוע', 'subject', 'role', 'תפקיד מורה'])).trim().replace(/\s+/g, ' ') || null;
-        const phone = String(getValue(row, ['טלפון', 'phone', 'מספר טלפון'])).trim() || null;
-        const email = String(getValue(row, ['מייל', 'email', 'אימייל', 'mail'])).trim() || null;
-        const idNumber = String(getValue(row, ['ת.ז.', 'ת.ז', 'תז', 'תעודת זהות', 'מספר זהות', 'מספר תעודת זהות', 'id number', 'id_number'])).trim() || null;
-        const teacherCode = String(getValue(row, ['קוד מורה', 'קוד של מורה', 'קוד', 'קודים', 'teacher code', 'teacher_code', 'code'])).trim() || null;
-
+      saveSpecializationAliases(db, mappings);
+      for (const entry of entries) {
+        const { name, subject, phone, email, idNumber, teacherCode } = entry;
+        const { value: specialization } = resolveSpecializationField(entry.specialization, specializationContext, mappings);
         const existing = db.prepare('SELECT id FROM teachers WHERE name=?').get(name);
         if (existing) {
-          if (subject || phone || email || idNumber || teacherCode) update.run(subject, phone, email, idNumber, teacherCode, name);
+          update.run(subject, phone, email, idNumber, teacherCode, specialization, name);
           skipped++;
         } else {
-          insert.run(name, subject, phone, email, idNumber, teacherCode);
+          insert.run(name, subject, phone, email, idNumber, teacherCode, specialization);
           imported++;
         }
       }
