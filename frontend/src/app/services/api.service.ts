@@ -3,6 +3,17 @@ import { HttpClient } from '@angular/common/http';
 import { Equipment, EquipmentMaintenanceRecord, Loan, Category, Student } from '../models';
 import { backgroundLoadingContext } from './loading.interceptor';
 
+export interface UnknownSpecializationItem {
+  value: string;
+  count: number;
+  teachers: string[];
+  suggestion: string | null;
+}
+
+export type TeacherImportResponse =
+  | { imported: number; skipped: number; needs_mapping?: undefined }
+  | { needs_mapping: true; unknown: UnknownSpecializationItem[]; options: string[] };
+
 export interface CalendarEvent {
   id: number;
   title: string;
@@ -187,10 +198,20 @@ export class ApiService {
     formData.append('file', file);
     return this.http.post<CalendarImportResult>(`${this.base}/calendar-events/import`, formData);
   }
-  importTeachersExcel(file: File) {
+  importTeachersExcel(file: File, mappings?: Record<string, string>) {
     const formData = new FormData();
     formData.append('file', file);
-    return this.http.post<{ imported: number; skipped: number }>(`${this.base}/teachers/import`, formData);
+    if (mappings) formData.append('mappings', JSON.stringify(mappings));
+    return this.http.post<TeacherImportResponse>(`${this.base}/teachers/import`, formData);
+  }
+  getTeacherSpecializationOptions() {
+    return this.http.get<{ tracks: string[]; extras: string[]; options: string[] }>(`${this.base}/teachers/specialization-options`);
+  }
+  checkTeacherSpecializations() {
+    return this.http.get<{ unknown: UnknownSpecializationItem[]; options: string[] }>(`${this.base}/teachers/specialization-check`);
+  }
+  fixTeacherSpecializations(mappings: Record<string, string>) {
+    return this.http.put<{ updated: number }>(`${this.base}/teachers/specialization-fix`, { mappings });
   }
   importScheduleExcel(file: File, weekStart: string) {
     const formData = new FormData();
