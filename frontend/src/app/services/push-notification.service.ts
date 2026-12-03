@@ -66,7 +66,7 @@ export class PushNotificationService {
       const registration = await navigator.serviceWorker.ready;
       const subscription = await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: this.urlBase64ToUint8Array(publicKey)
+        applicationServerKey: this.urlBase64ToUint8Array(publicKey).buffer as ArrayBuffer
       });
 
       // Send subscription to server
