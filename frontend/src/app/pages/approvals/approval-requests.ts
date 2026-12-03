@@ -436,7 +436,7 @@ export class ApprovalRequestsComponent implements OnInit {
     const dateHe = today.toLocaleDateString('he-IL');
     const hebrewDate = formatHebrewDate(today);
     const assetUrl = (p: string) => new URL(p, window.location.origin).href;
-    const sig = req.approval_signature === 'principal' ? '/sig-principal.png' : '/sig-secretary.png';
+    const sig = req.approval_signature === 'principal' ? '/api/signatures/principal' : '/api/signatures/secretary';
     const sigName = req.approval_signature === 'principal' ? 'המנהלת' : 'המזכירות';
     const bodyHtml = this.renderTemplate(req);
 

@@ -73,7 +73,7 @@ template: `
 <div class="doc-body" [innerHTML]="previewHtml()"></div>
 <div class="doc-footer">
 <div class="doc-sig-block">
-<img [src]="approvalType?.signature === 'principal' ? '/sig-principal.png' : '/sig-secretary.png'" class="doc-sig-img">
+<img [src]="approvalType?.signature === 'principal' ? '/api/signatures/principal' : '/api/signatures/secretary'" class="doc-sig-img">
 <div class="doc-sig-name">{{ approvalType?.signature === 'principal' ? 'המנהלת' : 'המזכירות' }}</div>
 </div>
 <img src="/logo.png" class="doc-footer-logo">
@@ -249,7 +249,7 @@ const today = new Date();
 const dateHe = today.toLocaleDateString('he-IL');
 const hebrewDate = formatHebrewDate(today);
 
-const sig = this.approvalType.signature === 'principal' ? '/sig-principal.png' : '/sig-secretary.png';
+const sig = this.approvalType.signature === 'principal' ? '/api/signatures/principal' : '/api/signatures/secretary';
 const sigName = this.approvalType.signature === 'principal' ? 'המנהלת' : 'המזכירות';
 const assetUrl = (path: string) => new URL(path, window.location.origin).href;
 const bodyHtml = this.fillTemplate(this.approvalText)

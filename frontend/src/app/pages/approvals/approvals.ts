@@ -90,7 +90,7 @@ template: `
 <div class="doc-body" [innerHTML]="previewText()"></div>
 <div class="doc-footer">
 <div class="doc-sig-block">
-<img [src]="selectedType()?.signature === 'principal' ? '/sig-principal.png' : '/sig-secretary.png'" class="doc-sig-img">
+<img [src]="selectedType()?.signature === 'principal' ? '/api/signatures/principal' : '/api/signatures/secretary'" class="doc-sig-img">
 <div class="doc-sig-name">{{ selectedType()?.signature === 'principal' ? 'המנהלת' : 'המזכירות' }}</div>
 </div>
 <img src="/logo.png" class="doc-footer-logo">
@@ -244,7 +244,7 @@ const text = this.fillTemplate(this.approvalText, s)
 : '<p class="ap-spacer"></p>')
 .join('');
 
-const sig = type.signature === 'principal' ? '/sig-principal.png' : '/sig-secretary.png';
+const sig = type.signature === 'principal' ? '/api/signatures/principal' : '/api/signatures/secretary';
 const sigName = type.signature === 'principal' ? 'המנהלת' : 'המזכירות';
 
 return `

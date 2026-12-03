@@ -329,6 +329,22 @@ app.post('/api/auth/logout', (req, res) => {
 app.use('/api', authenticate, authorizeApi, authorizePermission);
 app.use('/uploads', express.static(uploadsDir));
 
+// חתימות המנהלת והמזכירות לאישורים — קבצים רגישים, לכן הם נשמרים בתיקיית הנתונים
+// (לא בקוד ולא ב-git) ומוגשים רק למשתמשת מחוברת עם הרשאת אישורים.
+// מיקום: <STUDIO_DATA_DIR>/signatures/principal.png ו-secretary.png
+const signaturesDir = path.join(dataDir, 'signatures');
+const SIGNATURE_ROLES = new Set(['principal', 'secretary']);
+app.get('/api/signatures/:role', (req, res) => {
+  const role = req.params.role;
+  if (!SIGNATURE_ROLES.has(role)) return res.status(404).json({ error: 'חתימה לא קיימת' });
+  const file = path.join(signaturesDir, `${role}.png`);
+  if (!fs.existsSync(file)) {
+    return res.status(404).json({ error: `קובץ החתימה לא הוגדר בשרת (signatures/${role}.png)` });
+  }
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.sendFile(file);
+});
+
 // יומן פעילויות: כל פעולת שינוי נרשמת למשתמשת בביצוע אחרי הסגירה
 app.use('/api', (req, res, next) => {
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.startsWith('/presence/')) {

@@ -43,7 +43,7 @@ async function createBackup({ db, dataDir, now = new Date() }) {
 
   try {
     await db.backup(path.join(temporaryPath, 'studio.db'));
-    for (const directory of ['uploads', 'requirement-files']) {
+    for (const directory of ['uploads', 'requirement-files', 'signatures']) {
       const source = path.join(dataDir, directory);
       const destination = path.join(temporaryPath, directory);
       try {

@@ -23,3 +23,6 @@ backend/studio.db
 
 # קבצי מדיה גדולים (סרטוני תדמית וכו')
 /artifacts/
+
+# חתימות המנהלת והמזכירות — נשמרות רק בשרת, לעולם לא ב-git
+/backend/signatures/

@@ -58,3 +58,23 @@
 
 > ⚠️ המתאם של PeleCard ([backend/payments.js](../backend/payments.js), `createPeleCardProvider`) נכתב לפי תיעוד ציבורי, והמקומות שיש לאמת מסומנים ב-`TODO(PeleCard)`. לפני הפעלה אמיתית צריך לאמת את שמות השדות מול התיעוד הרשמי, ולבדוק במסוף הבדיקות שמירת כרטיס, חיוב, דחייה וביטול.
 
+
+## חתימות לאישורים
+
+חתימות המנהלת והמזכירות לא נשמרות בקוד ולא ב-git. השרת מגיש אותן דרך `/api/signatures/principal` ו-`/api/signatures/secretary`, ורק למשתמשת מחוברת עם הרשאת **אישורים**.
+
+יש לשים את הקבצים בתיקיית הנתונים של השרת:
+
+| קובץ | הרצה מקומית | Docker |
+|---|---|---|
+| חתימת המנהלת | `backend/signatures/principal.png` | `/data/signatures/principal.png` |
+| חתימת המזכירות | `backend/signatures/secretary.png` | `/data/signatures/secretary.png` |
+
+```bash
+# Docker — העתקת החתימות לקונטיינר שרץ
+docker exec studio-gear mkdir -p /data/signatures
+docker cp principal.png studio-gear:/data/signatures/principal.png
+docker cp secretary.png studio-gear:/data/signatures/secretary.png
+```
+
+אם קובץ חסר, האישור יודפס בלי חתימה. הקבצים נכללים בגיבוי היומי (תיקיית `signatures` בתוך הגיבוי). שחזור מגיבוי מחזיר רק את מסד הנתונים, ולכן אם צריך לשחזר את החתימות יש להעתיק אותן ידנית.
