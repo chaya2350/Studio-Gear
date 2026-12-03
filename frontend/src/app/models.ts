@@ -54,6 +54,8 @@ export interface Loan {
   card_last4?: string;
   card_expiry?: string;
   card_holder?: string;
+  /** כרטיס שנשמר כטוקן בעמוד התשלום של חברת האשראי */
+  payment_method_id?: number | null;
   payment_status?: string;
   track?: string;
   location?: string;

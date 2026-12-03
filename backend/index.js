@@ -63,6 +63,14 @@ const {
   getUnreadCount
 } = require('./notifications-push');
 const { registerScheduledChecks } = require('./notifications-scheduler');
+const { countStudentsToReorder, normalizeStudentNameOrder, nameSearchCondition } = require('./student-name-order');
+const { initializeStudentFees, registerStudentFeeRoutes } = require('./student-fees');
+const { initializePaymentSchema, paymentConfigFromEnv, computeLoanCharge, createPaymentProvider, createPaymentService, registerPublicPaymentPages } = require('./payments');
+const {
+  buildPrintData, smtpConfigFromEnv, emailTeacherSchedules,
+  weekStartOf: schedulePrintWeekStart, isValidDate: isValidPrintDate
+} = require('./schedule-print');
+const { initializeUserActivity, createPresenceTracker, israelToday } = require('./user-presence');
 const {
   initializeEquipmentMaintenance, getEquipmentMaintenanceSummary,
   registerEquipmentMaintenanceRoutes
@@ -213,6 +221,7 @@ function createUserSession(user, res, remember) {
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
     .run(createHash('sha256').update(token).digest('hex'), user.id, expiresAt);
   appendSessionCookie(res, token, remember);
+  presence.recordLogin(user.id);
   return {
     id: user.id,
     name: user.name,
@@ -302,8 +311,16 @@ app.post('/api/auth/logout', (req, res) => {
   if (!isAllowedOrigin(req)) return res.status(403).json({ error: 'מקור הבקשה אינו מורשה' });
   const token = getSessionToken(req);
   if (token) {
-    db.prepare('DELETE FROM sessions WHERE token_hash = ?')
-      .run(createHash('sha256').update(token).digest('hex'));
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const session = db.prepare('SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?')
+      .get(tokenHash, new Date().toISOString());
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+    if (session) {
+      presence.recordLogout(session.user_id);
+      const stillLoggedIn = db.prepare('SELECT 1 FROM sessions WHERE user_id = ? AND expires_at > ?')
+        .get(session.user_id, new Date().toISOString());
+      if (!stillLoggedIn) presence.forgetUser(session.user_id);
+    }
   }
   appendSessionCookie(res, '', false, true);
   res.json({ success: true });
@@ -311,6 +328,60 @@ app.post('/api/auth/logout', (req, res) => {
 
 app.use('/api', authenticate, authorizeApi, authorizePermission);
 app.use('/uploads', express.static(uploadsDir));
+
+// יומן פעילויות: כל פעולת שינוי נרשמת למשתמשת בביצוע אחרי הסגירה
+app.use('/api', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.startsWith('/presence/')) {
+    const { method, path: apiPath } = req;
+    const userId = req.user.id;
+    res.on('finish', () => {
+      if (res.statusCode >= 400) return;
+      try {
+        const feature = getApiPermission(apiPath, method)?.feature;
+        presence.recordAction(userId, method, apiPath, feature);
+      } catch (error) {
+        console.error('Could not record user activity:', error.message);
+      }
+    });
+  }
+  next();
+});
+
+app.post('/api/presence/heartbeat', (req, res) => {
+  if (!presence.heartbeat(req.user.id, req.body)) return res.status(400).json({ error: 'פרטי פעילות לא תקינים' });
+  res.status(204).end();
+});
+
+app.post('/api/presence/leave', (req, res) => {
+  presence.leave(req.user.id, String(req.body?.tabId || ''));
+  res.status(204).end();
+});
+
+// מי במערכת עכשיו — מנהלת בלבד (authorizeApi חוסם /users למי שאינה מנהלת)
+app.get('/api/users/presence', (req, res) => {
+  const users = db.prepare(`
+    SELECT u.id, u.name, u.email, u.role, r.name AS role_name, u.active
+    FROM users u LEFT JOIN system_roles r ON r.role_key = u.role
+    WHERE u.active = 1
+  `).all();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ now: new Date().toISOString(), users: presence.snapshot(users) });
+});
+
+// מה המשתמשת עשתה ביום מסוים (ברירת מחדל: היום) — מנהלת בלבד
+app.get('/api/users/:id/activity', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'מזהה משתמשת לא תקין' });
+  const user = db.prepare('SELECT id, name FROM users WHERE id = ?').get(id);
+  if (!user) return res.status(404).json({ error: 'המשתמשת לא נמצאה' });
+  const date = req.query.date === undefined ? israelToday(Date.now()) : String(req.query.date);
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+  if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
+    return res.status(400).json({ error: 'תאריך לא תקין' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ user, ...presence.statusOf(id), ...presence.dayActivity(id, date) });
+});
 
 app.get('/api/permissions', (req, res) => {
   const roles = db.prepare('SELECT role_key, name, is_system FROM system_roles ORDER BY is_system DESC, name COLLATE NOCASE').all();
@@ -1011,7 +1082,8 @@ app.get('/api/activity', (req, res) => {
     schedule: 'schedule',
     calendar: 'calendar',
     page: 'pages',
-    message: 'messages'
+    message: 'messages',
+    fees: 'fees'
   };
   const filtered = rows.filter(row => {
     const feature = itemPermissions[row.item_type];
@@ -1801,6 +1873,38 @@ initializeStudentPromotionSchema(db);
 
 initializeWeddings(db);
 initializePushNotifications(db);
+initializeStudentFees(db);
+initializePaymentSchema(db);
+initializeUserActivity(db);
+
+const paymentConfig = paymentConfigFromEnv();
+const payments = createPaymentService(db, createPaymentProvider(paymentConfig));
+registerPublicPaymentPages(app, payments);
+console.log(`Payments: ${paymentConfig.provider}${paymentConfig.provider === 'mock' ? ' (test mode - no real charges)' : ''}`);
+function paymentPublicBase(req) {
+  return paymentConfig.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
+}
+
+const presence = createPresenceTracker(db, {
+  featureLabels: Object.fromEntries(PERMISSION_CATALOG.map(({ key, label }) => [key, label]))
+});
+presence.purgeOld();
+
+// סדר שמות תלמידות ל"שם משפחה ראשי". רץ בכל הפעלה ולא מחדש כלום אם הכול כבר מסודר;
+// לפני ניסוי ראשון נשמר עותק של המסד בתיקיית backups.
+function reorderStudentNames() {
+  const pending = countStudentsToReorder(db);
+  if (!pending) return 0;
+  const backupsDir = path.join(dataDir, 'backups');
+  fs.mkdirSync(backupsDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupFile = path.join(backupsDir, `before-family-name-order-${stamp}.db`);
+  db.prepare('VACUUM INTO ?').run(backupFile);
+  const changed = normalizeStudentNameOrder(db);
+  console.log(`Student names reordered to family-first: ${changed} (backup: ${backupFile})`);
+  return changed;
+}
+reorderStudentNames();
 
 function refreshWeddingStatuses() {
   updateDueWeddings(db, todayInIsrael());
@@ -1875,8 +1979,10 @@ app.get('/api/students', (req, res) => {
     ? req.user.coordinator_track : null;
 
   if (q) {
-    let rows = db.prepare(`SELECT * FROM students WHERE id_number LIKE ? OR name LIKE ? LIMIT 20`)
-      .all(`%${q}%`, `%${q}%`);
+    const query = String(q);
+    const byName = nameSearchCondition('name', query);
+    let rows = db.prepare(`SELECT * FROM students WHERE id_number LIKE ? OR ${byName.sql} ORDER BY name LIMIT 20`)
+      .all(`%${query}%`, ...byName.params);
     if (coordinatorTrack) rows = rows.filter(s => (s.track || '').includes(coordinatorTrack));
     return res.json(rows.map(mapStudentRow));
   }
@@ -1895,7 +2001,8 @@ app.get('/api/search', (req, res) => {
     ? req.user.coordinator_track : null;
   const students = permissions.students?.view
     ? (() => {
-        let rows = db.prepare('SELECT id_number, name, track, year FROM students WHERE name LIKE ? OR id_number LIKE ? LIMIT 5').all(like, like).map(mapStudentRow);
+        const byName = nameSearchCondition('name', q);
+        let rows = db.prepare(`SELECT id_number, name, track, year FROM students WHERE ${byName.sql} OR id_number LIKE ? ORDER BY name LIMIT 5`).all(...byName.params, like).map(mapStudentRow);
         if (coordinatorTrack) rows = rows.filter(s => (s.track || '').includes(coordinatorTrack));
         return rows;
       })()
@@ -1909,7 +2016,10 @@ app.get('/api/search', (req, res) => {
     WHERE c.code LIKE ? LIMIT 5
   `).all(like) : [];
   const teachers = permissions.teachers?.view
-    ? db.prepare('SELECT * FROM teachers WHERE name LIKE ? OR subject LIKE ? ORDER BY name LIMIT 5').all(like, like)
+    ? (() => {
+        const byName = nameSearchCondition('name', q);
+        return db.prepare(`SELECT * FROM teachers WHERE ${byName.sql} OR subject LIKE ? ORDER BY name LIMIT 5`).all(...byName.params, like);
+      })()
     : [];
   // חיפוש בדפים אישיים — רק דפים שהמשתמשת רשאית לראות
   const pages = permissions.pages?.view ? db.prepare(`
@@ -3327,6 +3437,28 @@ app.get('/api/loans', (req, res) => {
   res.json(rows);
 });
 
+app.get('/api/loans/payment-config', (_req, res) => {
+  res.json({ provider: paymentConfig.provider, enabled: paymentConfig.provider !== 'disabled', isTest: paymentConfig.provider === 'mock' });
+});
+
+app.post('/api/loans/payment-sessions', async (req, res) => {
+  try {
+    res.json(await payments.startTokenizeSession({ userId: req.user.id, publicBaseUrl: paymentPublicBase(req) }));
+  } catch (error) {
+    if (error.cause) console.error('Payment session failed:', error.cause);
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'שגיאה בפתיחת עמוד התשלום' });
+  }
+});
+
+app.post('/api/loans/payment-sessions/:id/confirm', async (req, res) => {
+  try {
+    res.json(await payments.confirmTokenizeSession(req.params.id, req.user.id));
+  } catch (error) {
+    if (error.cause) console.error('Payment confirm failed:', error.cause);
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'שגיאה באימות הכרטיס' });
+  }
+});
+
 app.get('/api/loans/overdue', (req, res) => {
   const today = new Date().toISOString().split('T')[0];
   const rows = db.prepare(`
@@ -3428,15 +3560,29 @@ app.post('/api/loans', (req, res) => {
   if (overlap) return res.status(400).json({ error: 'הציוד כבר תפוס בתאריכים אלו' });
 
   // קביעת סטטוס תשלום: רק השכרות וציוד עם קנס איחור מקבלים 'pending'
-  const hasPotentialCharge = (loan_type || 'loan') === 'rental' || Number(eq?.overdue_price_per_day || overdue_price_per_day || 0) > 0;
+  const hasPotentialCharge = (loan_type || 'loan') === 'rental' || Number(eq?.overdue_price_per_day || 0) > 0;
   const initialPaymentStatus = hasPotentialCharge ? 'pending' : 'none';
+
+  // כרטיס: אם יש payment_method_id חדש נשמור אותו; אחרת נפול חזרה לנתוני כרטיס ידניים
+  const { payment_method_id } = req.body;
+  let paymentMethod = null;
+  if (hasPotentialCharge && payments.provider) {
+    paymentMethod = payment_method_id != null ? payments.getPaymentMethod(payment_method_id) : null;
+    if (!paymentMethod || paymentMethod.provider !== payments.provider.name) {
+      return res.status(400).json({ error: 'נדרש לסמן כרטיס אמצעי בעמוד התשלום לפני אישור ההשאלה', needsCard: true });
+    }
+  }
 
   const result = db.prepare(
     `INSERT INTO loans (equipment_id, borrower_name, borrower_phone, borrower_id_number, loan_date, expected_return, notes,
-      loan_type, price_per_day, card_last4, card_expiry, card_holder, payment_status, track, location)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(equipment_id, borrower_name, normalizedPhone, borrower_id_number || null, loan_date, expected_return, notes,
-        loan_type || 'loan', price_per_day || 0, card_last4, card_expiry, card_holder, initialPaymentStatus, track || null, location || null);
+      loan_type, price_per_day, card_last4, card_expiry, card_holder, payment_method_id, payment_status, track, location)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(equipment_id, borrower_name, borrower_phone, borrower_id_number || null, loan_date, expected_return, notes,
+        loan_type || 'loan', price_per_day || 0,
+        paymentMethod?.last4 || card_last4 || null,
+        paymentMethod?.expiry || card_expiry || null,
+        paymentMethod?.holder || card_holder || null,
+        paymentMethod?.id ?? null, initialPaymentStatus, track || null, location || null);
   logActivity(req.user.id, 'יצרה השאלת ציוד', 'equipment', equipment_id, borrower_name);
   res.json({ id: result.lastInsertRowid });
 });
@@ -3450,22 +3596,14 @@ app.put('/api/loans/:id/return', (req, res) => {
   if (!loan) return res.status(404).json({ error: 'השאלה לא נמצאה' });
   if (loan.loan_date > today) return res.status(400).json({ error: 'לא ניתן להחזיר לפני תאריך ההשאלה' });
 
-  const isOverdue = today > loan.expected_return;
-  let chargeAmount = 0;
+  const { amount: chargeAmount, isOverdue } = computeLoanCharge(loan, today);
 
-  if (loan.loan_type === 'rental') {
-    const start = new Date(loan.loan_date), end = new Date(today);
-    const days = Math.max(1, Math.round((end - start) / (1000*60*60*24)));
-    chargeAmount = days * (loan.price_per_day || loan.rental_price_per_day || 0);
-  } else if (isOverdue) {
-    const end = new Date(today), expected = new Date(loan.expected_return);
-    const overdueDays = Math.round((end - expected) / (1000*60*60*24));
-    chargeAmount = overdueDays * (loan.overdue_price_per_day || 0);
-  }
-
-  // Block return if there's a charge and payment not yet done
+  // הקפאת ההחזרה עד לתשלום: סכום חיוב אינו נדרש אחרי תשלום
   if (chargeAmount > 0 && loan.payment_status !== 'charged') {
-    return res.status(402).json({ error: 'נדרש תשלום לפני החזרה', chargeAmount, isOverdue });
+    return res.status(402).json({
+      error: 'נדרש תשלום לפני החזרה', chargeAmount, isOverdue,
+      hasCard: Boolean(loan.payment_method_id), card_last4: loan.card_last4 || null,
+    });
   }
 
   const paymentStatus = chargeAmount > 0 ? 'charged' : 'none';
@@ -3474,16 +3612,46 @@ app.put('/api/loans/:id/return', (req, res) => {
   res.json({ success: true, chargeAmount, isOverdue });
 });
 
-app.put('/api/loans/:id/charge', (req, res) => {
+app.put('/api/loans/:id/charge', async (req, res) => {
   if (!getUserPermissions(req.user.role).loans?.change) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בהשאלות' });
   }
-  const { amount } = req.body;
-  const loan = db.prepare('SELECT * FROM loans WHERE id=?').get(req.params.id);
+  const today = new Date().toISOString().split('T')[0];
+  const loan = db.prepare('SELECT l.*, e.rental_price_per_day, e.overdue_price_per_day FROM loans l JOIN equipment e ON e.id = l.equipment_id WHERE l.id=?').get(req.params.id);
   if (!loan) return res.status(404).json({ error: 'השאלה לא נמצאה' });
-  // Simulate charge — replace with real payment gateway call
-  db.prepare('UPDATE loans SET payment_status=? WHERE id=?').run('charged', req.params.id);
-  res.json({ success: true, amount, card_last4: loan.card_last4, message: `חוייב סך של ${amount} שקל לכרטיס *${loan.card_last4}` });
+  if (loan.actual_return) return res.status(400).json({ error: 'הציוד כבר הוחזר' });
+  if (loan.payment_status === 'charged') return res.json({ success: true, alreadyCharged: true, message: 'ההשאלה כבר חויבה' });
+
+  const { amount } = computeLoanCharge(loan, today);
+  if (!(amount > 0)) return res.status(400).json({ error: 'אין סכום לחיוב בהשאלה זו' });
+
+  if (!payments.provider) {
+    // אין ספק תשלום (PAYMENT_PROVIDER=disabled): רישום תשלום ידני בקופה
+    const stamp = new Date().toISOString();
+    db.transaction(() => {
+      db.prepare(`INSERT INTO payment_transactions (loan_id, provider, amount, status, created_by, created_at, completed_at)
+        VALUES (?, 'manual', ?, 'approved', ?, ?, ?)`).run(loan.id, amount, req.user.id, stamp, stamp);
+      db.prepare("UPDATE loans SET payment_status='charged' WHERE id=?").run(loan.id);
+    })();
+    return res.json({ success: true, amount, manual: true, message: `נרשם תשלום ידני של ${amount} ₪` });
+  }
+
+  try {
+    const methodId = req.body?.payment_method_id != null ? Number(req.body.payment_method_id) : undefined;
+    const result = await payments.chargeLoan({ loanId: loan.id, amount, paymentMethodId: methodId, userId: req.user.id });
+    if (result.alreadyCharged) return res.json({ success: true, alreadyCharged: true, message: 'ההשאלה כבר חויבה' });
+    if (!result.ok) {
+      return res.status(402).json({ error: `החיוב נדחה: ${result.message}`, declined: true, amount, card_last4: result.last4 || null });
+    }
+    logActivity(req.user.id, `חיוב ${amount} ₪ על השאלת ציוד`, 'equipment', loan.equipment_id, loan.borrower_name);
+    const { last4, approvalNumber } = result.transaction;
+    res.json({
+      success: true, amount, card_last4: last4, approval_number: approvalNumber, isTest: payments.provider.isTest,
+      message: `חויב סך של ${amount} ₪ לכרטיס *${last4}${approvalNumber ? ` (אישור ${approvalNumber})` : ''}`,
+    });
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message || 'שגיאה בחיוב', needsCard: Boolean(error.needsCard) });
+  }
 });
 
 app.delete('/api/loans/:id', (req, res) => {
@@ -4812,6 +4980,7 @@ registerTrackScheduleRoutes(app, db, {
   getRoomDefault
 });
 registerTrackScheduleImportRoutes(app, db, { upload: xlsxUpload });
+registerStudentFeeRoutes(app, db, { payments, paymentPublicBase });
 
 // Seed default lesson periods if the table is empty
 {
@@ -6510,9 +6679,7 @@ async function runBackup() {
     backupInProgress = false;
   }
 }
-if (process.env.NODE_ENV !== 'test') {
-  cron.schedule('0 2 * * *', runBackup, { timezone: 'Asia/Jerusalem' });
-}
+cron.schedule('0 2 * * *', runBackup, { timezone: 'Asia/Jerusalem' });
 
 // העתקה אוטומטית של מערכת שעות — כל ראשון בשעה 03:00
 // אם השבוע הנוכחי ריק, מעתיק מהשבוע הקודם (ומהשבועות שלפניו עד שמוצא מקור)

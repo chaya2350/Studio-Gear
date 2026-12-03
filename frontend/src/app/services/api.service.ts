@@ -3,6 +3,10 @@ import { HttpClient } from '@angular/common/http';
 import { Equipment, EquipmentMaintenanceRecord, Loan, Category, Student } from '../models';
 import { backgroundLoadingContext } from './loading.interceptor';
 
+export interface PaymentConfig { provider: 'mock' | 'pelecard' | 'disabled'; enabled: boolean; isTest: boolean; }
+export interface PaymentSession { sessionId: string; url: string; returnOrigin: string; isTest: boolean; }
+export interface SavedPaymentCard { paymentMethodId: number; last4: string; expiry: string; holder: string; }
+
 export interface UnknownSpecializationItem {
   value: string;
   count: number;
@@ -172,7 +176,14 @@ export class ApiService {
   getLoansByEquipment(id: number) { return this.http.get<Loan[]>(`${this.base}/loans/equipment/${id}`); }
   createLoan(data: Partial<Loan>) { return this.http.post<{id: number}>(`${this.base}/loans`, data); }
   returnLoan(id: number) { return this.http.put<{success:boolean; chargeAmount:number; isOverdue:boolean}>(`${this.base}/loans/${id}/return`, {}); }
-  chargeLoan(id: number, amount: number) { return this.http.put<{success:boolean; message:string}>(`${this.base}/loans/${id}/charge`, { amount }); }
+  /** הסכום מחושב בשרת; paymentMethodId — כרטיס חדש שנשמר אחרי דחייה */
+  chargeLoan(id: number, paymentMethodId?: number) {
+    return this.http.put<{ success: boolean; message: string; amount?: number; card_last4?: string; isTest?: boolean }>(
+      `${this.base}/loans/${id}/charge`, paymentMethodId != null ? { payment_method_id: paymentMethodId } : {});
+  }
+  getPaymentConfig() { return this.http.get<PaymentConfig>(`${this.base}/loans/payment-config`); }
+  createPaymentSession() { return this.http.post<PaymentSession>(`${this.base}/loans/payment-sessions`, {}); }
+  confirmPaymentSession(sessionId: string) { return this.http.post<SavedPaymentCard>(`${this.base}/loans/payment-sessions/${encodeURIComponent(sessionId)}/confirm`, {}); }
   cancelLoan(id: number) { return this.http.delete(`${this.base}/loans/${id}`); }
   getCalendarEvents(background = false) { return this.http.get<CalendarEvent[]>(`${this.base}/calendar-events`, { context: this.requestContext(background) }); }
   getCalendarEventById(id: number) { return this.http.get<CalendarEvent>(`${this.base}/calendar-events/${id}`); }
@@ -240,7 +251,7 @@ export class ApiService {
   addStudentWedding(id: string, date: string, venue: string) {
     return this.http.post<{ success: boolean }>(`${this.base}/students/${encodeURIComponent(id)}/wedding`, { date, venue });
   }
-  createStudent(data: { id_number: string; name: string; phone?: string; track?: string; year?: string; parallel?: string; address?: string; birth_date?: string; birth_date_hebrew?: string }) {
+  createStudent(data: { id_number: string; name: string; first_name?: string; family_name?: string; phone?: string; track?: string; year?: string; parallel?: string; address?: string; birth_date?: string; birth_date_hebrew?: string }) {
     return this.http.post<{ id_number: string; name: string }>(`${this.base}/students`, data);
   }
   getStudentClasses() { return this.http.get<{ parallel: string; label: string; count: number }[]>(`${this.base}/students/classes`); }

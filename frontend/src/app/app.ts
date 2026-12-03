@@ -9,6 +9,7 @@ import { MessagesService } from './services/messages.service';
 import { NotificationsService } from './services/notifications.service';
 import { LoadingService } from './services/loading.service';
 import { BeepService } from './services/beep.service';
+import { PresenceService } from './services/presence.service';
 import { NotificationDrawerComponent } from './components/notifications/notification-drawer';
 import { Subject, forkJoin, interval } from 'rxjs';
 import { filter, takeUntil } from 'rxjs/operators';
@@ -235,6 +236,14 @@ import { filter, takeUntil } from 'rxjs/operators';
             </svg>
             <span>בוגרות</span>
           </a>
+          <a *ngIf="auth.hasPermission('fees')" routerLink="/fees" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'תשלומים' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="5" width="20" height="14" rx="2"/>
+              <line x1="2" y1="10" x2="22" y2="10"/>
+              <line x1="6" y1="15" x2="10" y2="15"/>
+            </svg>
+            <span>תשלומים</span>
+          </a>
           <a *ngIf="auth.hasPermission('teachers')" routerLink="/teachers/search" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'מורות' : ''" (click)="clearSearch()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 14c-4 0-6 2-6 4v1h12v-1c0-2-2-4-6-4z"/>
@@ -262,6 +271,14 @@ import { filter, takeUntil } from 'rxjs/operators';
               <path d="M12 3v18M3 12h18"/>
             </svg>
             <span>מפת חדרים</span>
+          </a>
+          <a *ngIf="auth.hasPermission('schedule')" routerLink="/schedule/print-sheets" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'הדפסת מערכות' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 6 2 18 2 18 9"/>
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
+              <rect x="6" y="14" width="12" height="8"/>
+            </svg>
+            <span>הדפסת מערכות</span>
           </a>
 
           <!-- ── ציוד ── -->
@@ -1363,6 +1380,7 @@ export class App implements OnInit {
     public notifs: NotificationsService,
     public loading: LoadingService,
     private beep: BeepService,
+    private presence: PresenceService,
   ) {
     this.currentPath = this.router.url.split('?')[0];
     this.currentQuery = this.router.url;
@@ -1382,6 +1400,7 @@ export class App implements OnInit {
     effect(() => {
       const user = this.auth.user();
       if (user) {
+        this.presence.start();
         this.restoreAccent(user.id);
         this.refreshUnreadMessages();
         this.api.getApprovalTypes().subscribe((t) => {
@@ -1403,6 +1422,7 @@ export class App implements OnInit {
           if (this.auth.user()) this.notifs.refresh(true).subscribe();
         });
       } else {
+        this.presence.stop();
         this.messages.unreadCount.set(0);
         this.approvalTypes = [];
         this.pendingApprovalsCount.set(0);

@@ -158,6 +158,14 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/students-table/students-table').then((m) => m.StudentsTableComponent),
       },
       {
+        path: 'fees',
+        loadComponent: () => import('./pages/fees/fees').then((m) => m.FeesComponent),
+      },
+      {
+        path: 'fees/:id',
+        loadComponent: () => import('./pages/fees/fee-detail').then((m) => m.FeeDetailComponent),
+      },
+      {
         path: 'students/:id',
         loadComponent: () => import('./pages/student/student').then((m) => m.StudentComponent),
       },
@@ -168,6 +176,10 @@ export const routes: Routes = [
       {
         path: 'schedule',
         loadComponent: () => import('./pages/schedule/schedule').then((m) => m.ScheduleComponent),
+      },
+      {
+        path: 'schedule/print-sheets',
+        loadComponent: () => import('./pages/schedule/schedule-print-sheets').then((m) => m.SchedulePrintSheetsComponent),
       },
       {
         path: 'schedule/rooms',

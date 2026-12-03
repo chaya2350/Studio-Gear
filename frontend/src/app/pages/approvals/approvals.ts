@@ -7,6 +7,7 @@ import { combineLatest } from 'rxjs';
 import { formatHebrewDate } from './hebrew-date';
 import { toStudyYear } from './study-year';
 import { printApprovalDocument } from './print-document';
+import { nameMatches } from '../../utils/name-search';
 
 @Component({
 selector: 'app-approvals',
@@ -184,7 +185,7 @@ this.selectedType.set(found);
 
 onSearch() {
 const q = this.searchQ.trim().toLowerCase();
-this.filtered.set(q ? this.all().filter(s => s.name.includes(q) || s.id_number.includes(q)) : this.all());
+this.filtered.set(q ? this.all().filter(s => nameMatches(s.name, q) || s.id_number.includes(q)) : this.all());
 }
 
 toggle(id: string) {

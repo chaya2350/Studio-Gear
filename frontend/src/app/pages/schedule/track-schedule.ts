@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { ApiService } from '../../services/api.service';
 import { getPeriodAvailability, ScheduleAvailabilityMap } from '../../utils/schedule-availability';
+import { nameMatches } from '../../utils/name-search';
 
 interface TrackScheduleSlot {
   id: number;
@@ -431,7 +432,7 @@ export class TrackScheduleComponent implements OnInit {
 
   filteredTeachers(name: string) {
     const term = (this.teacherSearch[name] || '').trim().toLocaleLowerCase('he');
-    return this.teachers().filter(teacher => !term || teacher.name.toLocaleLowerCase('he').includes(term));
+    return this.teachers().filter(teacher => !term || nameMatches(teacher.name, term));
   }
 
   choicesComplete(result: { unresolved_tracks: string[]; unresolved_teachers: string[] }) {

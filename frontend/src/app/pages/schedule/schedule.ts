@@ -72,6 +72,7 @@ function formatHebrewDayHeading(dateStr: string): string {
     <button *ngIf="activeTab() === 'grid'" type="button" class="btn btn-secondary" (click)="activeTab.set('manage')">ניהול שיעורים</button>
     <button *ngIf="activeTab() === 'manage'" type="button" class="btn btn-secondary" (click)="activeTab.set('grid')">חזרה למערכת</button>
     <a routerLink="/schedule/rooms" class="btn btn-secondary">מפת חדרים</a>
+    <a routerLink="/schedule/print-sheets" class="btn btn-secondary">🖨 הדפסת מערכות</a>
     <a routerLink="/schedule/print" class="btn btn-secondary">הדפסת דפי נוכחות</a>
   </div>
 </div>

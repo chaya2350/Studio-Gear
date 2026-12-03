@@ -3,6 +3,9 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
+import { ApiService, SavedPaymentCard } from '../../services/api.service';
+import { PaymentCardDialogComponent } from '../../components/payment-card-dialog/payment-card-dialog';
+import { loanMayCharge } from '../../utils/payment-message';
 
 type KioskStep = 'id' | 'student' | 'select-equipment' | 'confirm' | 'success';
 
@@ -14,11 +17,12 @@ interface KioskEquipment {
   barcode: string;
   is_loaned: number;
   is_reserved: number;
+  overdue_price_per_day?: number | null;
 }
 
 @Component({
   selector: 'app-kiosk',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, PaymentCardDialogComponent],
   template: `
     <div class="kiosk" (click)="resetIdleTimer()">
 
@@ -194,6 +198,20 @@ interface KioskEquipment {
                 <input type="date" [(ngModel)]="returnDate" [min]="loanStartDate()" [max]="loanMaxReturn()" class="kiosk-input kiosk-input--sm">
               </label>
             </div>
+
+            @if (needsCard()) {
+              <div class="confirm-dates">
+                <p class="step-sub">לחלק מהציוד יש קנס איחור. יש לשמור כרטיס אשראי — הוא יחויב רק אם ההחזרה תתאחר.</p>
+                @if (savedCard(); as card) {
+                  <p class="step-sub">כרטיס ****{{ card.last4 }} נשמר ✓</p>
+                } @else {
+                  <button type="button" class="kiosk-btn kiosk-btn--ghost" (click)="showCardDialog.set(true)">שמירת כרטיס אשראי</button>
+                }
+              </div>
+            }
+            @if (showCardDialog()) {
+              <app-payment-card-dialog (saved)="onCardSaved($event)" (cancelled)="showCardDialog.set(false)" />
+            }
 
             @if (confirmError()) {
               <p class="step-error">{{ confirmError() }}</p>
@@ -823,6 +841,9 @@ export class KioskComponent implements OnInit, OnDestroy {
   }
 
   private idleTimer: any;
+  paymentEnabled = signal(true);
+  savedCard = signal<SavedPaymentCard | null>(null);
+  showCardDialog = signal(false);
 
   categories: string[] = ['הכל'];
 
@@ -834,11 +855,12 @@ export class KioskComponent implements OnInit, OnDestroy {
     return this.equipment().filter(e => e.category === cat);
   });
 
-  constructor(private http: HttpClient, private router: Router) {
+  constructor(private http: HttpClient, private router: Router, private api: ApiService) {
     this.availabilityDate.set(this.todayStr);
   }
 
   ngOnInit() {
+    this.api.getPaymentConfig().subscribe({ next: (c) => this.paymentEnabled.set(c.enabled), error: () => {} });
     // Request fullscreen
     document.documentElement.requestFullscreen?.().catch(() => {});
     this.loadEquipment();
@@ -855,7 +877,24 @@ export class KioskComponent implements OnInit, OnDestroy {
   resetIdleTimer() {
     this.isIdle.set(false);
     clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => this.isIdle.set(true), 120_000); // 2 min idle
+    this.idleTimer = setTimeout(() => this.goIdle(), 120_000); // 2 min idle
+  }
+
+  /** לחיצות בתוך עמוד התשלום (iframe) לא מגיעות לקיוסק — לא נכנסים למסך המנוחה באמצע שמירת כרטיס */
+  private goIdle() {
+    if (this.showCardDialog()) { this.resetIdleTimer(); return; }
+    this.isIdle.set(true);
+  }
+
+  needsCard(): boolean {
+    return this.paymentEnabled() && loanMayCharge('loan', this.cartItems());
+  }
+
+  onCardSaved(card: SavedPaymentCard) {
+    this.savedCard.set(card);
+    this.showCardDialog.set(false);
+    this.confirmError.set('');
+    this.resetIdleTimer();
   }
 
   startIdleTimer() {
@@ -930,6 +969,8 @@ export class KioskComponent implements OnInit, OnDestroy {
     if (!this.returnDate || this.submitting()) return;
     const student = this.student();
     if (!student) return;
+    const card = this.needsCard() ? this.savedCard() : null;
+    if (this.needsCard() && !card) { this.confirmError.set('יש לשמור כרטיס אשראי לפני האישור'); return; }
     this.submitting.set(true);
     this.confirmError.set('');
 
@@ -945,9 +986,7 @@ export class KioskComponent implements OnInit, OnDestroy {
       expected_return: this.returnDate,
       loan_type: 'loan',
       notes: 'קיוסק עצמאי',
-      card_last4: '0000',
-      card_expiry: '00/00',
-      card_holder: student.name,
+      payment_method_id: card?.paymentMethodId ?? null,
     }));
 
     // Submit all in parallel
@@ -976,6 +1015,8 @@ export class KioskComponent implements OnInit, OnDestroy {
     this.idInput = '';
     this.student.set(null);
     this.cartItems.set([]);
+    this.savedCard.set(null);
+    this.showCardDialog.set(false);
     this.lookupError.set('');
     this.confirmError.set('');
     this.returnDate = '';

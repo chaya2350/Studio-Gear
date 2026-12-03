@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { nameMatches } from '../../utils/name-search';
 
 @Component({
   selector: 'app-teacher-search',
@@ -149,7 +150,7 @@ export class TeacherSearchComponent implements OnInit {
     const q = this.query().trim().toLowerCase();
     if (!q) return this.allTeachers();
     return this.allTeachers().filter(t =>
-      (t.name || '').toLowerCase().includes(q) ||
+      nameMatches(t.name, q) ||
       (t.subject || '').toLowerCase().includes(q) ||
       (t.specialization || '').toLowerCase().includes(q) ||
       (t.email || '').toLowerCase().includes(q) ||
@@ -173,7 +174,7 @@ export class TeacherSearchComponent implements OnInit {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'teachers.xlsx';
+        a.download = 'רשימת מורות.xlsx';
         a.click();
         URL.revokeObjectURL(url);
         this.exporting.set(false);
