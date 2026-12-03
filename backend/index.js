@@ -815,6 +815,9 @@ app.put('/api/calendar-events/:id', async (req, res) => {
 // יצירת אירוע ידני מלוח השנה
 app.post('/api/calendar-events', async (req, res) => {
   try {
+    if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+      return res.status(403).json({ error: 'הרשאה נדרשת' });
+    }
     const title = String(req.body?.title || '').trim();
     const startDate = String(req.body?.event_date || '');
     const endDate = String(req.body?.end_date || startDate);
@@ -876,12 +879,19 @@ app.post('/api/calendar-events', async (req, res) => {
 
 // מחיקת אירוע ידני
 app.delete('/api/calendar-events/:id', (req, res) => {
+  const event = db.prepare('SELECT id FROM calendar_events WHERE id = ? AND source_sheet = ?')
+    .get(Number(req.params.id), 'ידני');
+  if (!event) return res.status(404).json({ error: 'אירוע לא נמצא' });
+  
   db.prepare('DELETE FROM calendar_events WHERE id = ? AND source_sheet = ?')
     .run(Number(req.params.id), 'ידני');
   res.json({ success: true });
 });
 
 app.post('/api/calendar-events/import', xlsxUpload.single('file'), async (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   if (!req.file) return res.status(400).json({ error: 'לא נבחר קובץ אקסל' });
   if (path.extname(req.file.originalname).toLowerCase() !== '.xlsx') {
     return res.status(400).json({ error: 'יש לבחור קובץ Excel מסוג xlsx' });
@@ -1418,6 +1428,7 @@ app.get('/api/auth/me', (req, res) => {
 });
 
 app.get('/api/users', (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'מנהלת מערכת בלבד' });
   res.json(db.prepare(`
     SELECT u.id, u.name, u.email, u.role, r.name AS role_name, u.active, u.created_at, u.coordinator_track
     FROM users u LEFT JOIN system_roles r ON r.role_key = u.role ORDER BY u.name
@@ -1522,6 +1533,7 @@ app.delete('/api/users/:id', (req, res) => {
 });
 
 app.post('/api/users/:id/password', (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'מנהלת מערכת בלבד' });
   const id = Number(req.params.id);
   const password = req.body?.password;
   if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'מזהה משתמשת לא תקין' });
@@ -1556,6 +1568,9 @@ app.post('/api/users/:id/reset-password', (req, res) => {
 });
 
 app.post('/api/upload', upload.single('image'), (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   if (!req.file) return res.status(400).json({ error: 'לא נבחר קובץ' });
   registerUploadedFile(req.file, 'equipment');
   res.json({ url: `/uploads/${req.file.filename}` });
@@ -1892,6 +1907,9 @@ app.get('/api/students/missing-requirements', (req, res) => {
 
 // רשימת כיתות (מקבילות) ייחודיות — חייב להיות לפני /:id_number
 app.post('/api/students/promote-year', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   if (req.body?.confirmation !== 'אני מאשרת לעלות שנה') {
     return res.status(400).json({ error: 'יש להקליד בדיוק: אני מאשרת לעלות שנה' });
   }
@@ -1904,6 +1922,9 @@ app.get('/api/students/promotion-status', (_req, res) => {
 });
 
 app.post('/api/students/undo-promotion', (_req, res) => {
+  if (_req.user.role !== 'admin' && _req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const result = undoStudentYearPromotion(db);
   if (!result.undone) return res.status(409).json({ error: 'אין העלאת שנה אחרונה שניתן לבטל' });
   res.json({ success: true, ...result });
@@ -1911,6 +1932,9 @@ app.post('/api/students/undo-promotion', (_req, res) => {
 
 // יצירת תלמידה חדשה ידנית
 app.post('/api/students', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const id_number = String(req.body?.id_number || '').trim();
   const name      = String(req.body?.name      || '').trim();
   const phone     = String(req.body?.phone     || '').trim() || null;
@@ -2718,6 +2742,9 @@ app.get('/api/tracks/:id/stats', (req, res) => {
 });
 
 app.post('/api/students/import', xlsxUpload.single('file'), (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   if (!req.file) return res.status(400).json({ error: 'לא נבחר קובץ' });
   try {
     const rows = parseStudentWorkbook(req.file.buffer);
@@ -2858,31 +2885,56 @@ app.delete('/api/categories/:id', (req, res) => {
 
 // ?? Equipment ??????????????????????????????????????????????
 // Helper: build equipment status for a given date
-function equipmentQuery(whereClause = '', date = null) {
-  const d = date || "date('now')";
-  return `
-    SELECT e.*,
-      CASE WHEN e.category = 'מצלמות אישיות' THEN 'ציוד צילום' ELSE e.category END as category,
-      CASE WHEN e.category = 'מצלמות אישיות' THEN 'מצלמות אישיות' ELSE e.subcategory END as subcategory,
-      CASE WHEN active.id IS NOT NULL THEN 1 ELSE 0 END as is_loaned,
-      active.borrower_name, active.expected_return, active.loan_date, active.id as loan_id, active.borrower_phone, active.notes, active.track, active.location,
-      CASE WHEN future.cnt > 0 THEN 1 ELSE 0 END as is_reserved,
-      CASE WHEN EXISTS (
-        SELECT 1 FROM equipment_maintenance m
-        WHERE m.equipment_id = e.id AND m.status != 'resolved'
-      ) THEN 1 ELSE 0 END AS is_under_maintenance
-    FROM equipment e
-    LEFT JOIN loans active ON active.equipment_id = e.id AND active.actual_return IS NULL
-      AND active.loan_date <= ${d}
-    LEFT JOIN (SELECT equipment_id, COUNT(*) as cnt FROM loans WHERE actual_return IS NULL AND loan_date > ${d} GROUP BY equipment_id) future
-      ON future.equipment_id = e.id
-    ${whereClause}
-  `;
+function equipmentQuery(whereClause = '', dateParam = null) {
+  // Always use parameterized queries - build query with placeholders
+  if (dateParam) {
+    return `
+      SELECT e.*,
+        CASE WHEN e.category = 'מצלמות אישיות' THEN 'ציוד צילום' ELSE e.category END as category,
+        CASE WHEN e.category = 'מצלמות אישיות' THEN 'מצלמות אישיות' ELSE e.subcategory END as subcategory,
+        CASE WHEN active.id IS NOT NULL THEN 1 ELSE 0 END as is_loaned,
+        active.borrower_name, active.expected_return, active.loan_date, active.id as loan_id, active.borrower_phone, active.notes, active.track, active.location,
+        CASE WHEN future.cnt > 0 THEN 1 ELSE 0 END as is_reserved,
+        CASE WHEN EXISTS (
+          SELECT 1 FROM equipment_maintenance m
+          WHERE m.equipment_id = e.id AND m.status != 'resolved'
+        ) THEN 1 ELSE 0 END AS is_under_maintenance
+      FROM equipment e
+      LEFT JOIN loans active ON active.equipment_id = e.id AND active.actual_return IS NULL
+        AND active.loan_date <= ?
+      LEFT JOIN (SELECT equipment_id, COUNT(*) as cnt FROM loans WHERE actual_return IS NULL AND loan_date > ? GROUP BY equipment_id) future
+        ON future.equipment_id = e.id
+      ${whereClause}
+    `;
+  } else {
+    return `
+      SELECT e.*,
+        CASE WHEN e.category = 'מצלמות אישיות' THEN 'ציוד צילום' ELSE e.category END as category,
+        CASE WHEN e.category = 'מצלמות אישיות' THEN 'מצלמות אישיות' ELSE e.subcategory END as subcategory,
+        CASE WHEN active.id IS NOT NULL THEN 1 ELSE 0 END as is_loaned,
+        active.borrower_name, active.expected_return, active.loan_date, active.id as loan_id, active.borrower_phone, active.notes, active.track, active.location,
+        CASE WHEN future.cnt > 0 THEN 1 ELSE 0 END as is_reserved,
+        CASE WHEN EXISTS (
+          SELECT 1 FROM equipment_maintenance m
+          WHERE m.equipment_id = e.id AND m.status != 'resolved'
+        ) THEN 1 ELSE 0 END AS is_under_maintenance
+      FROM equipment e
+      LEFT JOIN loans active ON active.equipment_id = e.id AND active.actual_return IS NULL
+        AND active.loan_date <= date('now')
+      LEFT JOIN (SELECT equipment_id, COUNT(*) as cnt FROM loans WHERE actual_return IS NULL AND loan_date > date('now') GROUP BY equipment_id) future
+        ON future.equipment_id = e.id
+      ${whereClause}
+    `;
+  }
 }
 
 app.get('/api/equipment', (req, res) => {
-  const date = req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date)) ? `'${req.query.date}'` : null;
-  res.json(db.prepare(equipmentQuery('', date)).all());
+  const dateStr = req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date)) ? String(req.query.date) : null;
+  if (dateStr) {
+    res.json(db.prepare(equipmentQuery('', dateStr)).all(dateStr, dateStr));
+  } else {
+    res.json(db.prepare(equipmentQuery('', null)).all());
+  }
 });
 
 // Generate a new unique barcode number
@@ -2893,7 +2945,7 @@ app.get('/api/equipment/new-barcode', (req, res) => {
 });
 
 app.get('/api/equipment/barcode/:barcode', (req, res) => {
-  const row = db.prepare(equipmentQuery('WHERE e.barcode = ?')).get(req.params.barcode);
+  const row = db.prepare(equipmentQuery('WHERE e.barcode = ?', null)).get(req.params.barcode);
   if (!row) return res.status(404).json({ error: 'Equipment not found' });
   res.json(row);
 });
@@ -2918,6 +2970,9 @@ function ensureUniqueEquipmentName(name, excludeId = null) {
 }
 
 app.post('/api/equipment', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const { barcode, name, category, subcategory, description, image_url, rental_price_per_day, overdue_price_per_day } = req.body;
   const normalizedName = normalizeEquipmentName(name);
   if (!normalizedName) return res.status(400).json({ error: 'שם הציוד הוא שדה חובה' });
@@ -2938,6 +2993,9 @@ app.post('/api/equipment', (req, res) => {
 });
 
 app.put('/api/equipment/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const { barcode, name, category, subcategory, description, image_url, rental_price_per_day, overdue_price_per_day } = req.body;
   const normalizedName = normalizeEquipmentName(name);
   if (!normalizedName) return res.status(400).json({ error: 'שם הציוד הוא שדה חובה' });
@@ -2955,6 +3013,9 @@ app.put('/api/equipment/:id', (req, res) => {
 });
 
 app.delete('/api/equipment/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const id = Number(req.params.id);
   if (!Number.isFinite(id)) return res.status(400).json({ error: 'מזהה ציוד לא תקין' });
 
@@ -3267,6 +3328,9 @@ app.get('/api/approval-types', (req, res) => {
 });
 
 app.post('/api/approval-types', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const { name, template, signature, type } = req.body;
   if (!name || !template) return res.status(400).json({ error: 'שם ותבנית חובה' });
   const approvalType = type === 'single' ? 'single' : 'regular';
@@ -3277,6 +3341,9 @@ app.post('/api/approval-types', (req, res) => {
 });
 
 app.put('/api/approval-types/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const { name, template, signature, type } = req.body;
   if (!name || !template) return res.status(400).json({ error: 'שם ותבנית חובה' });
   const result = db.prepare('UPDATE approval_types SET name=?, template=?, signature=?, type=? WHERE id=?')
@@ -3286,6 +3353,9 @@ app.put('/api/approval-types/:id', (req, res) => {
 });
 
 app.delete('/api/approval-types/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   db.prepare('DELETE FROM approval_types WHERE id=?').run(req.params.id);
   res.json({ success: true });
 });
@@ -3306,6 +3376,9 @@ db.exec(`
 `);
 
 app.post('/api/color-prints/import', xlsxUpload.single('file'), (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   if (!req.file) return res.status(400).json({ error: 'לא נשלח קובץ' });
   let workbook;
   try { workbook = XLSX.read(req.file.buffer, { type: 'buffer' }); }
@@ -3904,6 +3977,9 @@ db.exec(`
 
 // ייבוא פרטי מחשב מ-Excel
 app.post('/api/teachers/import-credentials', xlsxUpload.single('file'), (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   if (!req.file) return res.status(400).json({ error: 'לא נשלח קובץ' });
   let workbook;
   try { workbook = XLSX.read(req.file.buffer, { type: 'buffer' }); }
@@ -3966,6 +4042,9 @@ app.get('/api/teachers/:id/credentials', (req, res) => {
 
 // עדכון פרטי מחשב למורה (ריק לגמרי = מחיקה)
 app.put('/api/teachers/:id/credentials', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const teacher = db.prepare('SELECT id FROM teachers WHERE id = ?').get(req.params.id);
   if (!teacher) return res.status(404).json({ error: 'מורה לא נמצאה' });
   const clean = v => String(v ?? '').trim() || null;
@@ -4078,6 +4157,9 @@ app.get('/api/teachers/:id/profile', async (req, res) => {
 });
 
 app.post('/api/teachers', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'שם המורה הוא שדה חובה' });
   const subject = String(req.body?.subject || '').trim() || null;
@@ -4096,6 +4178,9 @@ app.post('/api/teachers', (req, res) => {
 });
 
 app.put('/api/teachers/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'שם המורה הוא שדה חובה' });
   const subject = String(req.body?.subject || '').trim() || null;
@@ -4115,6 +4200,9 @@ app.put('/api/teachers/:id', (req, res) => {
 });
 
 app.delete('/api/teachers', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   try {
     const tx = db.transaction(() => {
       const attendanceSessionIds = db.prepare('SELECT id FROM attendance_sessions WHERE teacher_id IN (SELECT id FROM teachers)').all().map(r => r.id);
@@ -4217,6 +4305,9 @@ app.get('/api/schedule/periods', (req, res) => {
 });
 
 app.post('/api/schedule/periods', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const { value, error } = readPeriodBody(req.body);
   if (error) return res.status(400).json({ error });
   const r = db.prepare('INSERT INTO lesson_periods (name, start_time, end_time, is_break) VALUES (?, ?, ?, ?)').run(...value);
@@ -4224,6 +4315,9 @@ app.post('/api/schedule/periods', (req, res) => {
 });
 
 app.put('/api/schedule/periods/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const { value, error } = readPeriodBody(req.body);
   if (error) return res.status(400).json({ error });
   const r = db.prepare('UPDATE lesson_periods SET name=?, start_time=?, end_time=?, is_break=? WHERE id=?').run(...value, req.params.id);
@@ -4232,6 +4326,9 @@ app.put('/api/schedule/periods/:id', (req, res) => {
 });
 
 app.delete('/api/schedule/periods/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   db.prepare('DELETE FROM lesson_periods WHERE id=?').run(req.params.id);
   res.json({ success: true });
 });
@@ -4246,6 +4343,9 @@ app.get('/api/schedule/school-year-end', (req, res) => {
 });
 
 app.put('/api/schedule/school-year-end', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const throughDate = String(req.body?.through_date || '');
   const parsedDate = new Date(`${throughDate}T00:00:00Z`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(throughDate) || Number.isNaN(parsedDate.getTime()) ||
@@ -4261,28 +4361,33 @@ app.put('/api/schedule/school-year-end', (req, res) => {
 });
 
 app.get('/api/schedule', async (req, res) => {
-  await ensureSchoolYearHolidays();
-  const { week } = req.query;
-  const weekStart = week || getWeekStart(new Date().toISOString().split('T')[0]);
-  const slots = db.prepare(`
-    SELECT s.*, t.name AS teacher_name, t.subject AS teacher_subject,
-      b.room_number, r.name AS room_name
-    FROM schedule_slots s
-    JOIN teachers t ON t.id = s.teacher_id
-    LEFT JOIN room_lesson_bookings b ON b.slot_id = s.id
-    LEFT JOIN rooms r ON r.number = b.room_number
-    WHERE s.week_start = ?
-    ORDER BY s.class_year, s.class_parallel, s.day_of_week, s.start_time
-  `).all(weekStart).filter(slot =>
-    !schoolHolidayForDate(addDays(weekStart, Number(slot.day_of_week)))
-  );
-  const events = db.prepare(`
-    SELECT id, title, event_date, category, all_day, start_time, end_time, class_scope, class_year, class_parallel,
-      is_school_holiday
-    FROM calendar_events
-    WHERE event_date >= ? AND event_date <= ?
-  `).all(weekStart, addDays(weekStart, 4));
-  res.json({ week_start: weekStart, slots, events });
+  try {
+    await ensureSchoolYearHolidays();
+    const { week } = req.query;
+    const weekStart = week || getWeekStart(new Date().toISOString().split('T')[0]);
+    const slots = db.prepare(`
+      SELECT s.*, t.name AS teacher_name, t.subject AS teacher_subject,
+        b.room_number, r.name AS room_name
+      FROM schedule_slots s
+      JOIN teachers t ON t.id = s.teacher_id
+      LEFT JOIN room_lesson_bookings b ON b.slot_id = s.id
+      LEFT JOIN rooms r ON r.number = b.room_number
+      WHERE s.week_start = ?
+      ORDER BY s.class_year, s.class_parallel, s.day_of_week, s.start_time
+    `).all(weekStart).filter(slot =>
+      !schoolHolidayForDate(addDays(weekStart, Number(slot.day_of_week)))
+    );
+    const events = db.prepare(`
+      SELECT id, title, event_date, category, all_day, start_time, end_time, class_scope, class_year, class_parallel,
+        is_school_holiday
+      FROM calendar_events
+      WHERE event_date >= ? AND event_date <= ?
+    `).all(weekStart, addDays(weekStart, 4));
+    res.json({ week_start: weekStart, slots, events });
+  } catch (error) {
+    console.error('Schedule GET error:', error);
+    return res.status(500).json({ error: 'שגיאה בטעינת מערכת השעות' });
+  }
 });
 
 function validateConfiguredKodeshSlot(slot) {
@@ -4392,17 +4497,21 @@ function recordScheduleChange({ slot, action, change, fromTeacherId, toTeacherId
 }
 
 app.post('/api/schedule', async (req, res) => {
-  await ensureSchoolYearHolidays();
-  const { teacher_id, day_of_week, start_time, end_time, subject, week_start, room_number, allow_conflicts } = req.body || {};
-  const classes = Array.isArray(req.body?.classes) ? req.body.classes : [{
-    class_year: req.body?.class_year,
-    class_parallel: req.body?.class_parallel,
-    ...(Object.prototype.hasOwnProperty.call(req.body || {}, 'room_number') ? { room_number } : {})
-  }];
-  if (!teacher_id || day_of_week == null || !start_time || !week_start ||
-      !classes.length || classes.some(c => !c?.class_year || !c?.class_parallel)) {
-    return res.status(400).json({ error: 'שדות חסרים: מורה, כיתה, יום, שעה, שבוע' });
-  }
+  try {
+    if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+      return res.status(403).json({ error: 'הרשאה נדרשת' });
+    }
+    await ensureSchoolYearHolidays();
+    const { teacher_id, day_of_week, start_time, end_time, subject, week_start, room_number, allow_conflicts } = req.body || {};
+    const classes = Array.isArray(req.body?.classes) ? req.body.classes : [{
+      class_year: req.body?.class_year,
+      class_parallel: req.body?.class_parallel,
+      ...(Object.prototype.hasOwnProperty.call(req.body || {}, 'room_number') ? { room_number } : {})
+    }];
+    if (!teacher_id || day_of_week == null || !start_time || !week_start ||
+        !classes.length || classes.some(c => !c?.class_year || !c?.class_parallel)) {
+      return res.status(400).json({ error: 'שדות חסרים: מורה, כיתה, יום, שעה, שבוע' });
+    }
   const changeScope = req.body?.change_scope;
   if (!['once', 'permanent'].includes(changeScope)) {
     return res.status(400).json({ error: 'יש לבחור אם השיעור הוא רק לשבוע זה או קבוע' });
@@ -4509,6 +4618,9 @@ app.post('/api/schedule', async (req, res) => {
 // מילוי שבועות ריקים — ממלא כל שבוע ריק מהשבוע הנוכחי עד סוף השנה על פי הקרוב שלפניו
 app.post('/api/schedule/fill-empty-weeks', async (req, res) => {
   try {
+    if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+      return res.status(403).json({ error: 'הרשאה נדרשת' });
+    }
     await ensureSchoolYearHolidays();
     const today = todayInIsrael();
     const throughDate = getSchoolYearEnd();
@@ -4552,6 +4664,9 @@ app.post('/api/schedule/fill-empty-weeks', async (req, res) => {
 });
 
 app.post('/api/schedule/copy-school-year', async (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const sourceDate = String(req.body?.source_week || '');
   const throughDate = String(req.body?.through_date || getSchoolYearEnd());
   if (!/^\d{4}-\d{2}-\d{2}$/.test(sourceDate)) {
@@ -4601,6 +4716,9 @@ app.post('/api/schedule/copy-school-year', async (req, res) => {
 
 // Copy previous week's schedule to a new week
 app.post('/api/schedule/copy-week', async (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   await ensureSchoolYearHolidays();
   const { from_week, to_week } = req.body || {};
   if (!from_week || !to_week) return res.status(400).json({ error: 'חסרים פרמטרים: from_week, to_week' });
@@ -4636,6 +4754,9 @@ app.post('/api/schedule/copy-week', async (req, res) => {
 });
 
 app.put('/api/schedule/:id', async (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   await ensureSchoolYearHolidays();
   const { teacher_id, start_time, end_time, subject, allow_conflicts } = req.body || {};
   const change = scheduleChangeInput(req.body);
@@ -4770,6 +4891,9 @@ app.put('/api/schedule/:id', async (req, res) => {
 });
 
 app.delete('/api/schedule/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const current = db.prepare('SELECT * FROM schedule_slots WHERE id=?').get(req.params.id);
   if (!current) return res.status(404).json({ error: 'שיעור לא נמצא' });
   const change = scheduleChangeInput(req.body);
@@ -4794,6 +4918,9 @@ app.delete('/api/schedule/:id', (req, res) => {
 
 // Delete entire week
 app.delete('/api/schedule/week/:week_start', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   const change = scheduleChangeInput({ ...req.body, change_scope: 'once' });
   if (change.error) return res.status(400).json({ error: change.error });
   const slots = db.prepare('SELECT * FROM schedule_slots WHERE week_start=?').all(req.params.week_start);
@@ -4807,22 +4934,23 @@ app.delete('/api/schedule/week/:week_start', (req, res) => {
 // ?? Weekly Sheets – PDF Data ???????????????????????????????????
 // Returns JSON with all data needed to render the printable sheets
 app.get('/api/attendance/weekly-sheets', async (req, res) => {
-  await ensureSchoolYearHolidays();
-  const { week } = req.query;
-  const weekStart = week || getWeekStart(new Date().toISOString().split('T')[0]);
+  try {
+    await ensureSchoolYearHolidays();
+    const { week } = req.query;
+    const weekStart = week || getWeekStart(new Date().toISOString().split('T')[0]);
 
-  // Get all slots for this week grouped by teacher then by class
-  const slots = db.prepare(`
-    SELECT s.*, t.name AS teacher_name, t.subject AS teacher_subject
-    FROM schedule_slots s
-    JOIN teachers t ON t.id = s.teacher_id
-    WHERE s.week_start = ?
-    ORDER BY t.name, s.class_year, s.class_parallel, s.day_of_week
-  `).all(weekStart).filter(slot =>
-    !schoolHolidayForDate(addDays(weekStart, Number(slot.day_of_week)))
-  );
+    // Get all slots for this week grouped by teacher then by class
+    const slots = db.prepare(`
+      SELECT s.*, t.name AS teacher_name, t.subject AS teacher_subject
+      FROM schedule_slots s
+      JOIN teachers t ON t.id = s.teacher_id
+      WHERE s.week_start = ?
+      ORDER BY t.name, s.class_year, s.class_parallel, s.day_of_week
+    `).all(weekStart).filter(slot =>
+      !schoolHolidayForDate(addDays(weekStart, Number(slot.day_of_week)))
+    );
 
-  if (!slots.length) return res.json({ week_start: weekStart, sheets: [], changes: [] });
+    if (!slots.length) return res.json({ week_start: weekStart, sheets: [], changes: [] });
 
   // Build date for each day: weekStart + day_of_week
   function slotDate(slot) {
@@ -4937,7 +5065,11 @@ app.get('/api/attendance/weekly-sheets', async (req, res) => {
       students
     };
   });
-  res.json({ week_start: weekStart, sheets, changes });
+    res.json({ week_start: weekStart, sheets, changes });
+  } catch (error) {
+    console.error('Weekly sheets error:', error);
+    return res.status(500).json({ error: 'שגיאה בטעינת גיליונות ההשתתפות' });
+  }
 });
 
 // ?? Attendance Sessions CRUD ???????????????????????????????????
@@ -4945,15 +5077,16 @@ app.get('/api/attendance/weekly-sheets', async (req, res) => {
 // Resolve or create a session from a scanned attendance barcode
 // barcode format: ATT-T{teacherId}-{year}{parallel}-{date}
 app.post('/api/attendance/scan-session', async (req, res) => {
-  await ensureSchoolYearHolidays();
-  const { barcode } = req.body || {};
-  if (!barcode) return res.status(400).json({ error: 'ברקוד חסר' });
+  try {
+    await ensureSchoolYearHolidays();
+    const { barcode } = req.body || {};
+    if (!barcode) return res.status(400).json({ error: 'ברקוד חסר' });
 
-  const match = String(barcode).match(/^ATT-T(\d+)-([^-]+)-(\d{4}-\d{2}-\d{2})$/);
-  if (!match) return res.status(400).json({ error: 'ברקוד לא מוכר — פורמט שגוי' });
+    const match = String(barcode).match(/^ATT-T(\d+)-([^-]+)-(\d{4}-\d{2}-\d{2})$/);
+    if (!match) return res.status(400).json({ error: 'ברקוד לא מוכר — פורמט שגוי' });
 
-  const [, teacherIdStr, classFull, lessonDate] = match;
-  const teacherId = Number(teacherIdStr);
+    const [, teacherIdStr, classFull, lessonDate] = match;
+    const teacherId = Number(teacherIdStr);
 
   // Split class into year + parallel (year = 'ה'/'ו', parallel = digits)
   const classMatch = classFull.match(/^([\u05d0-\u05ea]+)(\d+)$/);
@@ -4998,29 +5131,33 @@ app.post('/api/attendance/scan-session', async (req, res) => {
            slot?.subject || teacher.subject || null,
            slot?.start_time || null, req.user?.id || null);
     session = db.prepare('SELECT * FROM attendance_sessions WHERE id=?').get(result.lastInsertRowid);
+    }
+
+    // Count students in class
+    const studentCount = db.prepare(`SELECT COUNT(*) AS c FROM students WHERE year=? AND parallel=?`).get(classYear, classParallel).c;
+
+    // Existing records
+    const records = db.prepare(`
+      SELECT r.id_number, r.status, s.name
+      FROM attendance_records r
+      JOIN students s ON s.id_number = r.id_number
+      WHERE r.session_id=?
+    `).all(session.id);
+
+    res.json({
+      session,
+      teacher,
+      class_name: `${classYear}${classParallel}`,
+      lesson_date: lessonDate,
+      student_count: studentCount,
+      records,
+      subject: session.subject || '',
+      start_time: session.start_time || ''
+    });
+  } catch (error) {
+    console.error('Attendance scan-session error:', error);
+    return res.status(500).json({ error: 'שגיאה בהוצאת או יצירת סשן הנוכחות' });
   }
-
-  // Count students in class
-  const studentCount = db.prepare(`SELECT COUNT(*) AS c FROM students WHERE year=? AND parallel=?`).get(classYear, classParallel).c;
-
-  // Existing records
-  const records = db.prepare(`
-    SELECT r.id_number, r.status, s.name
-    FROM attendance_records r
-    JOIN students s ON s.id_number = r.id_number
-    WHERE r.session_id=?
-  `).all(session.id);
-
-  res.json({
-    session,
-    teacher,
-    class_name: `${classYear}${classParallel}`,
-    lesson_date: lessonDate,
-    student_count: studentCount,
-    records,
-    subject: session.subject || '',
-    start_time: session.start_time || ''
-  });
 });
 
 // Get session details with full student list
@@ -5204,6 +5341,9 @@ app.put('/api/students/:id_number/parallel', (req, res) => {
 
 // ?? Import teachers from Excel ?????????????????????????????????
 app.post('/api/teachers/import', xlsxUpload.single('file'), (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   if (!req.file) return res.status(400).json({ error: 'קובץ חסר' });
   try {
     const wb = XLSX.read(req.file.buffer, { type: 'buffer' });
@@ -5320,6 +5460,9 @@ if (!teacherCols.includes('teacher_code')) db.exec('ALTER TABLE teachers ADD COL
 // Expected columns: מורה/teacher, שנה/year, מקבילה/parallel, יום/day, שעה_התחלה/start_time, שעה_סיום/end_time, מקצוע/subject
 // day values: ראשון/1, שני/2 etc. or number 0-4
 app.post('/api/schedule/import', xlsxUpload.single('file'), async (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
   await ensureSchoolYearHolidays();
   if (!req.file) return res.status(400).json({ error: 'קובץ חסר' });
   const weekStart = String(req.body?.week_start || '').trim();
@@ -5638,6 +5781,16 @@ cron.schedule('0 3 * * 0', async () => {
 
 const keyFile = path.join(certDirForCheck, 'key.pem');
 const certFile = path.join(certDirForCheck, 'cert.pem');
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+});
+
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught Exception:', error);
+  process.exit(1);
+});
+
 if (useHttps) {
   const httpsServer = require('https')
     .createServer({ key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile) }, app);
