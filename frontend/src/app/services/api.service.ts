@@ -354,6 +354,14 @@ export class ApiService {
   updateTeacher(id: number, data: { name: string; subject?: string; phone?: string; email?: string; specialization?: string; active?: number }) { return this.http.put<{success:boolean}>(`${this.base}/teachers/${id}`, data); }
   deleteTeacher(id: number) { return this.http.delete(`${this.base}/teachers/${id}`); }
   deleteAllTeachers() { return this.http.delete<{ success: boolean; deleted: number }>(`${this.base}/teachers`); }
+  getTeacherCredentials(id: number) { return this.http.get<any>(`${this.base}/teachers/${id}/credentials`); }
+  updateTeacherCredentials(id: number, data: { username: string; password: string; id_number: string }) {
+    return this.http.put<any>(`${this.base}/teachers/${id}/credentials`, data);
+  }
+  importTeacherCredentials(file: File) {
+    const fd = new FormData(); fd.append('file', file);
+    return this.http.post<{ imported: number; skipped: number }>(`${this.base}/teachers/import-credentials`, fd);
+  }
 
   // ── Schedule ──
   getKodeshAvailability() {

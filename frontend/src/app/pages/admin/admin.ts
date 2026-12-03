@@ -609,6 +609,15 @@ class="section-tab"
       <label class="field-label">טלפון
         <input [(ngModel)]="newTeacherPhone" placeholder="טלפון (אופציונלי)" class="admin-input">
       </label>
+      <label class="field-label">שם משתמש (מחשב)
+        <input [(ngModel)]="newTeacherUsername" placeholder="אופציונלי" class="admin-input" autocomplete="off">
+      </label>
+      <label class="field-label">סיסמא (מחשב)
+        <input [(ngModel)]="newTeacherPassword" placeholder="אופציונלי" class="admin-input" autocomplete="off">
+      </label>
+      <label class="field-label">ת"ז
+        <input [(ngModel)]="newTeacherIdNumber" placeholder="אופציונלי" class="admin-input" autocomplete="off">
+      </label>
       <button class="btn btn-primary" [disabled]="savingTeacher()"
               [attr.aria-label]="savingTeacher() ? 'שומרת מורה' : 'הוסף מורה'" (click)="createTeacher()">
         <span *ngIf="savingTeacher()" class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -645,6 +654,29 @@ class="section-tab"
       ✓ יובאו {{ teacherImportResult()!.imported }} מורות חדשות
       <span *ngIf="teacherImportResult()!.skipped">({{ teacherImportResult()!.skipped }} קיימות / דולגו)</span>
     </div>
+  </div>
+
+  <!-- ייבוא פרטי מחשב למורות -->
+  <div class="card" style="max-width:640px; margin-bottom:16px;">
+    <div class="section-title">🖥️ ייבוא פרטי מחשב למורות</div>
+    <p class="import-hint">
+      הקובץ צריך לכלול עמודות: <strong>שם</strong>, <strong>שם משתמש</strong>, <strong>סיסמא</strong>, <strong>תז</strong>, <strong>פלאפון</strong>.<br>
+      ניתן להוסיף שורות מחלקה (כגון "אדריכלות:") — הן יידלגו אוטומטית.
+    </p>
+    <div class="upload-area" (click)="credFileInput.click()" style="cursor:pointer;">
+      <div class="upload-icon">🖥️</div>
+      <div class="upload-text">לחץ לבחירת קובץ Excel</div>
+      <div class="upload-hint">.xlsx / .xls</div>
+      <input #credFileInput type="file" accept=".xlsx,.xls" style="display:none" (change)="importTeacherCredentials($event)">
+    </div>
+    <div *ngIf="importingCreds()" class="import-status importing">
+      <span class="loading-dots" role="status"><i></i><i></i><i></i></span>
+    </div>
+    <div *ngIf="credImportResult()" class="import-status success">
+      ✓ יובאו פרטי מחשב ל-{{ credImportResult()!.imported }} מורות
+      <span *ngIf="credImportResult()!.skipped"> ({{ credImportResult()!.skipped }} לא זוהו)</span>
+    </div>
+    <div *ngIf="credImportError()" class="import-status error">{{ credImportError() }}</div>
   </div>
 
     <div *ngIf="canDeleteAllTeachers()" class="card admin-card admin-danger-card">
@@ -1984,6 +2016,9 @@ newTeacherSpecialization = '';
 newTeacherSpecializationText = '';
 newTeacherEmail = '';
 newTeacherPhone = '';
+newTeacherUsername = '';
+newTeacherPassword = '';
+newTeacherIdNumber = '';
 savingTeacher = signal(false);
 teacherMsg = signal<string | null>(null);
 editingTeacherId = signal(0);
@@ -1992,6 +2027,9 @@ editTeacherSpecializationText = '';
 draggingTeachers = signal(false);
 importingTeachers = signal(false);
 teacherImportResult = signal<{ imported: number; skipped: number } | null>(null);
+importingCreds = signal(false);
+credImportResult = signal<{ imported: number; skipped: number } | null>(null);
+credImportError = signal('');
 draggingSchedule = signal(false);
 importingSchedule = signal(false);
 scheduleImportResult = signal<any>(null);
@@ -2075,12 +2113,29 @@ createTeacher() {
     email: this.newTeacherEmail.trim() || undefined,
     phone: this.newTeacherPhone.trim() || undefined,
   }).subscribe({
-    next: () => {
-      this.savingTeacher.set(false);
-      this.teacherMsg.set(`✓ המורה "${this.newTeacherName}" נוספה`);
-      this.newTeacherName = ''; this.newTeacherSubject = ''; this.newTeacherSpecialization = '';
-      this.newTeacherEmail = ''; this.newTeacherPhone = '';
-      this.loadTeachers();
+    next: created => {
+      const name = this.newTeacherName;
+      const creds = {
+        username: this.newTeacherUsername.trim(),
+        password: this.newTeacherPassword.trim(),
+        id_number: this.newTeacherIdNumber.trim()
+      };
+      const finish = (msg: string) => {
+        this.savingTeacher.set(false);
+        this.teacherMsg.set(msg);
+        this.newTeacherName = ''; this.newTeacherSubject = ''; this.newTeacherSpecialization = '';
+        this.newTeacherEmail = ''; this.newTeacherPhone = '';
+        this.newTeacherUsername = ''; this.newTeacherPassword = ''; this.newTeacherIdNumber = '';
+        this.loadTeachers();
+      };
+      if (!creds.username && !creds.password && !creds.id_number) {
+        finish(`✓ המורה "${name}" נוספה`);
+        return;
+      }
+      this.api.updateTeacherCredentials(created.id, creds).subscribe({
+        next: () => finish(`✓ המורה "${name}" נוספה`),
+        error: () => finish(`שגיאה: המורה "${name}" נוספה, אך שמירת פרטי המחשב נכשלה`)
+      });
     },
     error: e => { this.savingTeacher.set(false); this.teacherMsg.set('שגיאה: ' + (e.error?.error || 'לא ניתן להוסיף')); }
   });
@@ -2151,6 +2206,26 @@ importColorPrints(e: Event) {
     error: err => {
       this.colorPrintImporting.set(false);
       this.colorPrintError.set(err.error?.error || 'ייבוא נכשל');
+      (e.target as HTMLInputElement).value = '';
+    }
+  });
+}
+
+importTeacherCredentials(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  this.importingCreds.set(true);
+  this.credImportResult.set(null);
+  this.credImportError.set('');
+  this.api.importTeacherCredentials(file).subscribe({
+    next: res => {
+      this.importingCreds.set(false);
+      this.credImportResult.set(res);
+      (e.target as HTMLInputElement).value = '';
+    },
+    error: err => {
+      this.importingCreds.set(false);
+      this.credImportError.set(err.error?.error || 'ייבוא נכשל');
       (e.target as HTMLInputElement).value = '';
     }
   });

@@ -3882,7 +3882,105 @@ function compareByLastName(a, b) {
   return String(a.name || a).localeCompare(String(b.name || b), 'he', { numeric: true });
 }
 
-// ?? Teachers CRUD ??????????????????????????????????????????????
+// ── פרטי מחשב למורות ───────────────────────────────────
+db.exec(`
+  CREATE TABLE IF NOT EXISTS teacher_computer_credentials (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    teacher_id INTEGER NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+    username TEXT,
+    password TEXT,
+    id_number TEXT,
+    phone TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(teacher_id)
+  );
+`);
+
+// ייבוא פרטי מחשב מ-Excel
+app.post('/api/teachers/import-credentials', xlsxUpload.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'לא נשלח קובץ' });
+  let workbook;
+  try { workbook = XLSX.read(req.file.buffer, { type: 'buffer' }); }
+  catch { return res.status(400).json({ error: 'הקובץ אינו קובץ Excel תקין' }); }
+
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const raw = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+  // מצא שורת כותרות (מכילה "שם משתמש" או "סיסמא")
+  let headerIdx = -1;
+  for (let i = 0; i < raw.length; i++) {
+    const cells = raw[i].map(c => String(c).trim());
+    if (cells.some(c => c.includes('שם משתמש') || c.includes('סיסמא'))) { headerIdx = i; break; }
+  }
+  if (headerIdx === -1) return res.status(400).json({ error: 'לא נמצאה שורת כותרות בקובץ' });
+
+  const headers = raw[headerIdx].map(c => String(c).trim());
+  const ci = name => headers.findIndex(h => h.includes(name));
+  let iName = headers.findIndex(h => h === 'שם' || h.startsWith('שם ') && !h.includes('משתמש'));
+  if (iName === -1) iName = headers.findIndex(h => h.includes('שם') && !h.includes('משתמש'));
+  const iUser = ci('שם משתמש'), iPass = ci('סיסמא'), iId = ci('תז'), iPhone = ci('פלאפון');
+
+  const upsert = db.prepare(`
+    INSERT INTO teacher_computer_credentials (teacher_id, username, password, id_number, phone, updated_at)
+    VALUES (?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(teacher_id) DO UPDATE SET
+      username=excluded.username, password=excluded.password,
+      id_number=excluded.id_number, phone=excluded.phone, updated_at=datetime('now')
+  `);
+
+  const allTeachers = db.prepare('SELECT id, name FROM teachers').all();
+  let imported = 0, skipped = 0;
+  for (let i = headerIdx + 1; i < raw.length; i++) {
+    const r = raw[i];
+    const nameVal = String(r[iName] ?? '').trim();
+    if (!nameVal || nameVal.endsWith(':')) continue; // שורת מחלקה או ריקה
+    const username = iUser >= 0 ? String(r[iUser] ?? '').trim() : null;
+    const password = iPass >= 0 ? String(r[iPass] ?? '').trim() : null;
+    const idNumber = iId   >= 0 ? String(r[iId]   ?? '').trim() : null;
+    const phone    = iPhone >= 0 ? String(r[iPhone] ?? '').trim() : null;
+    if (!username && !password) continue; // אין מידע שימושי
+
+    // התאמה לפי שם (fuzzy — מכיל את השם)
+    const key = s => String(s).replace(/["'״׳.,]/g, ' ').split(/\s+/).filter(Boolean).sort().join(' ');
+    const wanted = key(nameVal);
+    const teacher = allTeachers.find(t => key(t.name) === wanted)
+      || db.prepare("SELECT id FROM teachers WHERE name LIKE ? LIMIT 1").get(`%${nameVal}%`);
+    if (!teacher) { skipped++; continue; }
+    upsert.run(teacher.id, username || null, password || null, idNumber || null, phone || null);
+    imported++;
+  }
+  res.json({ imported, skipped });
+});
+
+// קבלת פרטי מחשב למורה
+app.get('/api/teachers/:id/credentials', (req, res) => {
+  const row = db.prepare('SELECT * FROM teacher_computer_credentials WHERE teacher_id = ?').get(req.params.id);
+  res.json(row || null);
+});
+
+// עדכון פרטי מחשב למורה (ריק לגמרי = מחיקה)
+app.put('/api/teachers/:id/credentials', (req, res) => {
+  const teacher = db.prepare('SELECT id FROM teachers WHERE id = ?').get(req.params.id);
+  if (!teacher) return res.status(404).json({ error: 'מורה לא נמצאה' });
+  const clean = v => String(v ?? '').trim() || null;
+  const username = clean(req.body?.username);
+  const password = clean(req.body?.password);
+  const idNumber = clean(req.body?.id_number);
+  if (!username && !password && !idNumber) {
+    db.prepare('DELETE FROM teacher_computer_credentials WHERE teacher_id = ?').run(teacher.id);
+    return res.json(null);
+  }
+  db.prepare(`
+    INSERT INTO teacher_computer_credentials (teacher_id, username, password, id_number, updated_at)
+    VALUES (?, ?, ?, ?, datetime('now'))
+    ON CONFLICT(teacher_id) DO UPDATE SET
+      username=excluded.username, password=excluded.password,
+      id_number=excluded.id_number, updated_at=datetime('now')
+  `).run(teacher.id, username, password, idNumber);
+  res.json(db.prepare('SELECT * FROM teacher_computer_credentials WHERE teacher_id = ?').get(teacher.id));
+});
+
+// ── Teachers CRUD ──────────────────────────────────────────────
 app.get('/api/teachers', (req, res) => {
   const q = String(req.query.q || '').trim();
   const sql = q
