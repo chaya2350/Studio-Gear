@@ -96,51 +96,116 @@ async function restoreBackup({ db, dataDir, backupName }) {
   await fs.promises.mkdir(beforeRestoreDir, { recursive: true });
   await db.backup(path.join(beforeRestoreDir, 'studio.db'));
 
-  // Restore the database
-  // We need to close and re-open, but since we can't do that easily with better-sqlite3,
-  // we restore tables one by one using SQLite's ATTACH/restore mechanism
   const sqlitePath = path.join(backupPath, 'studio.db');
-  
-  // Use SQLite VACUUM INTO to get a copy, then swap
-  // For now we'll copy the file bytes approach via attaching
-  db.exec(`PRAGMA wal_checkpoint(TRUNCATE)`);
-  
-  // Load backup db
-  const restoreDb = require('better-sqlite3')(sqlitePath, { readonly: true });
-  
-  // Get list of tables from backup
-  const tables = restoreDb.prepare(`
-    SELECT name, sql FROM sqlite_master
-    WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
-    ORDER BY name
-  `).all();
+  return restoreDatabaseFrom(db, sqlitePath);
+}
 
-  db.exec('BEGIN');
+const quoteIdent = name => `"${String(name).replace(/"/g, '""')}"`;
+const LEGACY_PERMISSION_ACTIONS = `
+  SELECT role_key, permission_key, 'create' AS action, enabled FROM backup_db.role_permissions WHERE action = 'change'
+  UNION ALL SELECT role_key, permission_key, 'edit', enabled FROM backup_db.role_permissions WHERE action = 'change'
+  UNION ALL SELECT role_key, permission_key, 'delete', enabled FROM backup_db.role_permissions WHERE action = 'change'
+  UNION ALL SELECT role_key, permission_key, 'edit', enabled FROM backup_db.role_permissions WHERE action = 'update'
+  UNION ALL SELECT role_key, permission_key, action, enabled FROM backup_db.role_permissions
+    WHERE action IN ('view', 'create', 'edit', 'delete')`;
+
+/**
+ * משחזר את כל הטבלאות מקובץ גיבוי — הכול או כלום.
+ *
+ * - כל השחזור רץ בטרנזקציה אחת: אם טבלה אחת נכשלת, שום דבר לא משתנה.
+ * - גיבוי מגרסה ישנה: מעתיקים לפי שמות העמודות המשותפות; עמודה חדשה מקבלת ברירת מחדל.
+ * - הרשאות בפורמט הישן ('change'/'update') מומרות לפורמט הנוכחי, כמו בעליית השרת.
+ * - מפתחות זרים כבויים בזמן ההעתקה (סדר המחיקה לא משנה) ונבדקים בסוף.
+ * - ATTACH/DETACH נעשים מחוץ לטרנזקציה (SQLite לא מאפשר DETACH בתוכה).
+ */
+function restoreDatabaseFrom(db, sqlitePath) {
+  const backupDb = require('better-sqlite3')(sqlitePath, { readonly: true, fileMustExist: true });
+  let tables;
   try {
-    // Attach backup db
-    db.exec(`ATTACH DATABASE '${sqlitePath.replace(/'/g, "''")}' AS backup_db`);
+    tables = backupDb.prepare(`
+      SELECT name, sql FROM sqlite_master
+      WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
+      ORDER BY name
+    `).all();
+  } finally {
+    backupDb.close();
+  }
+  if (!tables.length) throw new Error('קובץ הגיבוי ריק — אין בו טבלאות');
 
-    for (const table of tables) {
-      try {
-        // Recreate table if it doesn't exist
-        db.exec(table.sql.replace('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS'));
-        // Clear and repopulate
-        db.exec(`DELETE FROM "${table.name}"`);
-        db.exec(`INSERT INTO "${table.name}" SELECT * FROM backup_db."${table.name}"`);
-      } catch (err) {
-        console.warn(`Skipping table ${table.name}:`, err.message);
+  const foreignKeysWereOn = db.pragma('foreign_keys', { simple: true }) === 1;
+  db.exec(`ATTACH DATABASE '${sqlitePath.replace(/'/g, "''")}' AS backup_db`);
+  try {
+    db.pragma('foreign_keys = OFF');
+    const columnsOf = (schema, table) =>
+      db.prepare(`PRAGMA ${schema}.table_info(${quoteIdent(table)})`).all().map(c => c.name);
+    const countOf = (schema, table) =>
+      db.prepare(`SELECT COUNT(*) AS n FROM ${schema}.${quoteIdent(table)}`).get().n;
+
+    const details = db.transaction(() => {
+      const result = [];
+      for (const table of tables) {
+        const name = table.name;
+        const q = quoteIdent(name);
+        try {
+          db.exec(table.sql.replace(/^CREATE TABLE\s+(?:IF NOT EXISTS\s+)?/i, 'CREATE TABLE IF NOT EXISTS main.'));
+          const currentColumns = columnsOf('main', name);
+          const backupColumns = columnsOf('backup_db', name);
+          const common = backupColumns.filter(c => currentColumns.includes(c));
+          if (!common.length) throw new Error('אין עמודות משותפות בין הגיבוי למערכת');
+          const expected = countOf('backup_db', name);
+
+          db.exec(`DELETE FROM main.${q}`);
+          if (name === 'role_permissions') {
+            db.exec(`INSERT OR IGNORE INTO main.role_permissions (role_key, permission_key, action, enabled) ${LEGACY_PERMISSION_ACTIONS}`);
+          } else {
+            const cols = common.map(quoteIdent).join(', ');
+            db.exec(`INSERT INTO main.${q} (${cols}) SELECT ${cols} FROM backup_db.${q}`);
+            const restored = countOf('main', name);
+            if (restored !== expected) throw new Error(`שוחזרו ${restored} שורות מתוך ${expected}`);
+          }
+          result.push({
+            table: name,
+            rows: countOf('main', name),
+            new_columns_with_defaults: currentColumns.filter(c => !backupColumns.includes(c))
+          });
+        } catch (error) {
+          throw new Error(`שחזור הטבלה "${name}" נכשל: ${error.message}. שום נתון לא שונה.`);
+        }
       }
-    }
 
+      const restoredNames = new Set(tables.map(t => t.name));
+      const violations = db.pragma('foreign_key_check');
+      const broken = violations.filter(v => restoredNames.has(v.table));
+      if (broken.length) {
+        const sample = broken.slice(0, 3).map(v => `${v.table}→${v.parent}`).join(', ');
+        throw new Error(`הגיבוי מכיל ${broken.length} קישורים שבורים בין טבלאות (${sample}). שום נתון לא שונה.`);
+      }
+
+      // טבלאות שלא היו בגיבוי (נוספו אחריו) שומרות את הנתונים הנוכחיים. שורות בהן שמצביעות על
+      // רשומה שלא קיימת בגיבוי נמחקות — אחרת רשומה חדשה עם אותו מזהה "תירש" אותן
+      // (למשל תקלת תחזוקה שתחסום פריט ציוד חדש).
+      const removedOrphans = {};
+      const seen = new Set();
+      for (const v of violations) {
+        if (v.rowid == null) throw new Error(`לא ניתן לנקות קישורים שבורים בטבלה "${v.table}". שום נתון לא שונה.`);
+        const key = `${v.table}\u0000${v.rowid}`;
+        if (seen.has(key)) continue; // שורה עם כמה קישורים שבורים מופיעה כמה פעמים
+        seen.add(key);
+        db.prepare(`DELETE FROM main.${quoteIdent(v.table)} WHERE rowid = ?`).run(v.rowid);
+        removedOrphans[v.table] = (removedOrphans[v.table] || 0) + 1;
+      }
+      return { result, removedOrphans };
+    })();
+
+    return {
+      success: true,
+      restored_tables: details.result.length,
+      details: details.result,
+      removed_orphans: details.removedOrphans
+    };
+  } finally {
     db.exec('DETACH DATABASE backup_db');
-    db.exec('COMMIT');
-    restoreDb.close();
-    return { success: true, restored_tables: tables.length };
-  } catch (err) {
-    db.exec('ROLLBACK');
-    try { db.exec('DETACH DATABASE backup_db'); } catch {}
-    restoreDb.close();
-    throw err;
+    if (foreignKeysWereOn) db.pragma('foreign_keys = ON');
   }
 }
 
@@ -212,7 +277,10 @@ function registerBackupRoutes(app, db, { dataDir, requireAdmin, createBackupFn }
 
     try {
       const result = await restoreBackup({ db, dataDir, backupName: name });
-      res.json({ ...result, message: `הגיבוי מתאריך ${name} שוחזר בהצלחה` });
+      res.json({
+        ...result,
+        message: `הגיבוי מתאריך ${name} שוחזר בהצלחה. מומלץ להפעיל מחדש את השרת כדי שעדכוני המבנה יחולו על הנתונים המשוחזרים.`
+      });
     } catch (error) {
       console.error('Restore backup failed:', error);
       res.status(500).json({ error: `שגיאה בשחזור: ${error.message}` });
@@ -234,4 +302,4 @@ function registerBackupRoutes(app, db, { dataDir, requireAdmin, createBackupFn }
   });
 }
 
-module.exports = { registerBackupRoutes, getBackupList };
+module.exports = { registerBackupRoutes, getBackupList, restoreBackup, restoreDatabaseFrom };
