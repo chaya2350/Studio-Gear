@@ -5,6 +5,7 @@ import { HttpClient } from '@angular/common/http';
 import { ApiService } from '../../services/api.service';
 import { AuthService, PermissionAction, PermissionFeature, PermissionsConfiguration, RolePermissionSet, SystemRole, UserRole } from '../../services/auth.service';
 import { TracksComponent } from '../tracks/tracks';
+import { UserPresenceComponent } from './user-presence';
 type AdminSection = 'tracks' | 'students' | 'approvals' | 'users' | 'teachers' | 'schedule_admin' | 'permissions';
 
 interface UserAccount {
@@ -20,7 +21,7 @@ coordinator_track?: string | null;
 
 @Component({
 selector: 'app-admin',
-imports: [CommonModule, FormsModule, TracksComponent],
+imports: [CommonModule, FormsModule, TracksComponent, UserPresenceComponent],
 template: `
 <div class="page-header">
 <div>
@@ -45,6 +46,9 @@ class="section-tab"
 </div>
 
 <div *ngIf="activeSection() === 'users'" class="users-tab">
+
+  <!-- מי במערכת עכשיו + פעילות יומית -->
+  <app-user-presence *ngIf="auth.user()?.role === 'admin'"></app-user-presence>
 
   <!-- יצירת חשבון חדש -->
   <div class="card admin-card">
@@ -1288,6 +1292,7 @@ saveNewStudent() {
   const extraData: Record<string, string> = {};
   const addExtra = (key: string, val: string) => { if (val.trim()) extraData[key] = val.trim(); };
   addExtra('שם פרטי', d.first_name);
+  addExtra('שם משפחה', d.name);
   addExtra('שם חיבה', d.nickname);
   addExtra('ארץ לידה', d.birth_country);
   addExtra('מספר בית', d.house_number);
@@ -1313,6 +1318,8 @@ saveNewStudent() {
   this.api.createStudent({
     id_number: d.id_number.trim(),
     name: fullName,
+    first_name: d.first_name.trim() || undefined,
+    family_name: d.name.trim() || undefined,
     phone: d.phone.trim() || undefined,
     track: d.track.trim() || undefined,
     year: d.year.trim() || undefined,

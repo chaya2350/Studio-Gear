@@ -5,6 +5,8 @@ const PERMISSION_CATALOG = [
   { key: 'tracks', label: 'מסלולים ודרישות', group: 'לימודים ותלמידות', description: 'מסלולי לימוד, דרישות, התקדמות ושיוך תלמידות למסלולים.' },
   { key: 'approvals', label: 'אישורים', group: 'לימודים ותלמידות', description: 'סוגי אישורים, בקשות והפקת אישורים.' },
   { key: 'attendance', label: 'נוכחות', group: 'לימודים ותלמידות', description: 'רישומי נוכחות, היעדרויות ואיחורים.' },
+  // מידע כספי — כברירת מחדל רק למנהלת ולמזכירות; אפשר לשנות במסך ההרשאות
+  { key: 'fees', label: 'תשלומים', group: 'לימודים ותלמידות', description: 'תשלומי תלמידות (פרקטיקום וכו\'), מי חייבת ורישום תשלומים.', defaultRoles: ['admin', 'secretary'] },
   { key: 'exams', label: 'מבחנים וציונים', group: 'לימודים ותלמידות', description: 'מבחנים, קודים, ציונים וסטטיסטיקות.' },
   { key: 'teachers', label: 'מורות', group: 'צוות ומערכת', description: 'פרטי המורות, הרשימות וייבוא נתונים.' },
   { key: 'schedule', label: 'מערכת שעות', group: 'צוות ומערכת', description: 'שיעורים, חדרים, שיבוצים ומבנה מערכת השעות.' },
@@ -47,6 +49,7 @@ const apiRoutes = [
   [/^\/upload(?:\/|$)/, 'equipment'],
   [/^\/loans(?:\/|$)/, 'loans'],
   [/^\/laptops(?:\/|$)/, 'loans'],
+  [/^\/fees(?:\/|$)/, 'fees'],
   [/^\/messages(?:\/|$)/, 'messages'],
   [/^\/tasks(?:\/|$)/, 'messages'],
   [/^\/pages(?:\/|$)/, 'pages'],
@@ -174,12 +177,14 @@ function initializePermissionSchema(db) {
 
   const existingRoles = db.prepare('SELECT role_key FROM system_roles').all();
   const insertPermission = db.prepare(
-    'INSERT OR IGNORE INTO role_permissions (role_key, permission_key, action, enabled) VALUES (?, ?, ?, 1)'
+    'INSERT OR IGNORE INTO role_permissions (role_key, permission_key, action, enabled) VALUES (?, ?, ?, ?)'
   );
+  // ברירת מחדל רק בפעם הראשונה (INSERT OR IGNORE) — שינוי שנעשה במסך ההרשאות נשמר
   const seed = db.transaction(() => {
     for (const { role_key: role } of existingRoles) {
-      for (const { key } of PERMISSION_CATALOG) {
-        for (const action of PERMISSION_ACTIONS) insertPermission.run(role, key, action);
+      for (const { key, defaultRoles } of PERMISSION_CATALOG) {
+        const enabled = !defaultRoles || defaultRoles.includes(role) ? 1 : 0;
+        for (const action of PERMISSION_ACTIONS) insertPermission.run(role, key, action, enabled);
       }
     }
   });

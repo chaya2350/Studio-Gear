@@ -3,12 +3,14 @@ import { Router, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { CartService } from '../../services/cart.service';
-import { ApiService } from '../../services/api.service';
+import { ApiService, SavedPaymentCard } from '../../services/api.service';
 import { Student } from '../../models';
+import { PaymentCardDialogComponent } from '../../components/payment-card-dialog/payment-card-dialog';
+import { loanMayCharge } from '../../utils/payment-message';
 
 @Component({
 selector: 'app-checkout',
-imports: [CommonModule, RouterLink, FormsModule],
+imports: [CommonModule, RouterLink, FormsModule, PaymentCardDialogComponent],
 template: `
 <div class="page-header">
 <div style="display:flex; align-items:center; gap:16px;">
@@ -124,32 +126,22 @@ template: `
 </div>
 </div>
 
-<!-- אשראי -->
-<div class="card">
-<div class="section-title"> פרטי אשראי</div>
-<div class="form-group">
-<label>שם בעל הכרטיס *</label>
-<input [(ngModel)]="form.card_holder" placeholder="ישראל ישראלי">
+<!-- אשראי: רק כשעשוי להיות חיוב (השכרה / קנס איחור). הכרטיס נשמר בעמוד של חברת האשראי -->
+<div class="card" *ngIf="needsCard()">
+<div class="section-title"> כרטיס אשראי</div>
+<p class="card-note">
+{{ form.loan_type === 'rental' ? 'בהשכרה החיוב מתבצע בהחזרה, לפי מספר הימים בפועל.' : 'לציוד בהזמנה יש קנס איחור — הכרטיס יחויב רק אם ההחזרה תתאחר.' }}
+עכשיו הכרטיס רק נשמר, בלי חיוב.
+</p>
+<div *ngIf="savedCard() as card; else saveCardBtn" class="saved-card">
+<span>כרטיס ****{{ card.last4 }}{{ card.expiry ? ' · ' + card.expiry : '' }} נשמר</span>
+<button type="button" class="btn btn-secondary btn-sm" (click)="showCardDialog.set(true)">החלפת כרטיס</button>
 </div>
-<div class="card-row">
-<div class="form-group" style="flex:2">
-<label>מספר כרטיס *</label>
-<input [(ngModel)]="cardNumber" placeholder="0000 0000 0000 0000"
-maxlength="19" (input)="formatCard($event)" [class.invalid]="cardNumber.length > 0 && !luhnValid()">
-<span *ngIf="cardNumber.length > 0 && !luhnValid()" class="field-error">מספר כרטיס לא תקין</span>
+<ng-template #saveCardBtn>
+<button type="button" class="btn btn-secondary" style="width:100%;" (click)="showCardDialog.set(true)">שמירת כרטיס אשראי</button>
+</ng-template>
 </div>
-<div class="form-group" style="flex:1">
-<label>תוקף *</label>
-<input [(ngModel)]="form.card_expiry" placeholder="MM/YY" maxlength="5" (input)="formatExpiry($event)"
-  [class.invalid]="form.card_expiry?.length === 5 && !cardExpiryValid()">
-<span *ngIf="form.card_expiry?.length === 5 && !cardExpiryValid()" class="field-error">תוקף פג</span>
-</div>
-<div class="form-group" style="flex:1">
-<label>CVV *</label>
-<input [(ngModel)]="cvv" placeholder="123" maxlength="3" type="password">
-</div>
-</div>
-</div>
+<app-payment-card-dialog *ngIf="showCardDialog()" (saved)="onCardSaved($event)" (cancelled)="showCardDialog.set(false)" />
 
 <p *ngIf="error()" class="alert alert-error">{{ error() }}</p>
 <p *ngIf="cart.items().some(item => item.is_under_maintenance)" class="alert alert-warning">
@@ -211,7 +203,12 @@ font-weight: 700; font-family: inherit; cursor: pointer; transition: all var(--t
 }
 }
 
-.card-row { display: flex; gap: 8px; }
+.card-note { margin: 0 0 12px; font-size: 0.85rem; color: var(--text-muted); }
+.saved-card {
+display: flex; justify-content: space-between; align-items: center; gap: 10px;
+background: #f0fdf4; border: 1.5px solid #86efac; border-radius: var(--radius-sm);
+padding: 10px 14px; color: #166534; font-weight: 700;
+}
 .field-hint { font-size: 0.72rem; color: var(--text-light); }
 .field-error { font-size: 0.72rem; color: var(--danger); display: block; margin-top: 3px; font-weight: 600; }
 input.invalid { border-color: var(--danger) !important; box-shadow: 0 0 0 3px rgba(239,68,68,0.1) !important; }
@@ -315,19 +312,21 @@ student = signal<Student | null>(null);
 error = signal('');
 submitting = signal(false);
 confirmedOrder = signal<{ orderId: number; itemCount: number; borrowerName: string; itemIds: number[]; items: Array<{ id: number; name: string; category: string; subcategory?: string }> } | null>(null);
-cardNumber = '';
-cvv = '';
 trackOptions: string[] = [];
+paymentEnabled = signal(true);
+savedCard = signal<SavedPaymentCard | null>(null);
+showCardDialog = signal(false);
 
 form: any = {
 borrower_name: '', borrower_phone: '', trackName: '', trackYear: '',
 loan_date: this.today, expected_return: '', notes: '',
-loan_type: 'loan', card_holder: '', card_expiry: ''
+loan_type: 'loan'
 };
 
 constructor(public cart: CartService, public api: ApiService, public router: Router) {}
 
 ngOnInit() {
+  this.api.getPaymentConfig().subscribe({ next: (c) => this.paymentEnabled.set(c.enabled), error: () => {} });
   // שליפת מסלולים דינמית מה-API
   this.api.getTracks().subscribe({
     next: (data) => {
@@ -378,37 +377,14 @@ const days = this.loanDays();
 return this.cart.items().reduce((sum, item) => sum + (item.rental_price_per_day || 0) * days, 0);
 }
 
-luhnValid(): boolean {
-const num = this.cardNumber.replace(/\s/g, '');
-if (num.length < 13) return false;
-let sum = 0;
-for (let i = 0; i < num.length; i++) {
-let n = parseInt(num[num.length - 1 - i]);
-if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
-sum += n;
-}
-return sum % 10 === 0;
+needsCard(): boolean {
+return this.paymentEnabled() && loanMayCharge(this.form.loan_type, this.cart.items());
 }
 
-formatCard(e: Event) {
-let v = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 16);
-this.cardNumber = v.replace(/(.{4})/g, '$1 ').trim();
-}
-
-formatExpiry(e: Event) {
-let v = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 4);
-if (v.length >= 2) v = v.slice(0, 2) + '/' + v.slice(2);
-this.form.card_expiry = v;
-}
-
-cardExpiryValid(): boolean {
-const expiry = this.form.card_expiry;
-if (!expiry || !/^\d{2}\/\d{2}$/.test(expiry)) return false;
-const [mm, yy] = expiry.split('/').map(Number);
-if (mm < 1 || mm > 12) return false;
-const now = new Date();
-const expDate = new Date(2000 + yy, mm, 0); // last day of expiry month
-return expDate >= now;
+onCardSaved(card: SavedPaymentCard) {
+this.savedCard.set(card);
+this.showCardDialog.set(false);
+this.error.set('');
 }
 
 submit() {
@@ -421,16 +397,13 @@ const s = this.student();
 const name = s ? s.name : this.form.borrower_name;
 if (!name) { this.error.set('נא למלא שם שואלת'); return; }
 if (!this.form.loan_date || !this.form.expected_return) { this.error.set('נא למלא תאריכים'); return; }
-if (!this.form.card_holder || !this.luhnValid() || !this.form.card_expiry) { this.error.set('נא למלא פרטי אשראי תקינים'); return; }
-if (!/^\d{3}$/.test(this.cvv)) { this.error.set('CVV חייב להכיל 3 ספרות'); return; }
-// בדיקה שתוקף הכרטיס לא בעבר
-if (!this.cardExpiryValid()) { this.error.set('תוקף כרטיס האשראי פג — בדקי שוב'); return; }
+const card = this.needsCard() ? this.savedCard() : null;
+if (this.needsCard() && !card) { this.error.set('נא לשמור כרטיס אשראי לפני אישור ההזמנה'); return; }
 
 const track = this.form.trackName
 ? (this.form.trackName !== 'אחר' && this.form.trackYear ? `${this.form.trackName} ${this.form.trackYear}` : this.form.trackName)
 : (s?.track ? `${s.track}${s.year ? ' ' + s.year : ''}` : '');
 
-const card_last4 = this.cardNumber.replace(/\s/g, '').slice(-4);
 const base = {
 borrower_name: name,
 borrower_phone: s?.phone || this.form.borrower_phone,
@@ -440,9 +413,7 @@ expected_return: this.form.expected_return,
 notes: this.form.notes,
 loan_type: this.form.loan_type,
 track,
-card_holder: this.form.card_holder,
-card_expiry: this.form.card_expiry,
-card_last4,
+payment_method_id: card?.paymentMethodId,
 };
 
 this.submitting.set(true);

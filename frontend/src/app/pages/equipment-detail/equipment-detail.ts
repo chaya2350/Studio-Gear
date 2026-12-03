@@ -2,7 +2,9 @@ import { Component, OnInit, OnDestroy, signal, ViewChild, ElementRef } from '@an
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ApiService } from '../../services/api.service';
+import { ApiService, SavedPaymentCard } from '../../services/api.service';
+import { PaymentCardDialogComponent } from '../../components/payment-card-dialog/payment-card-dialog';
+import { loanMayCharge } from '../../utils/payment-message';
 import { CartService } from '../../services/cart.service';
 import { Equipment, EquipmentMaintenanceRecord, Loan } from '../../models';
 import { AuthService } from '../../services/auth.service';
@@ -12,8 +14,12 @@ import { printA4LabelSheet } from '../../utils/label-print';
 
 @Component({
 selector: 'app-equipment-detail',
-imports: [CommonModule, RouterLink, FormsModule, EquipmentTimelineComponent],
+imports: [CommonModule, RouterLink, FormsModule, EquipmentTimelineComponent, PaymentCardDialogComponent],
 template: `
+<app-payment-card-dialog *ngIf="cardDialogFor() as purpose"
+  [title]="purpose === 'charge' ? 'חיוב בכרטיס אשראי' : 'שמירת כרטיס אשראי'"
+  [hint]="purpose === 'charge' ? 'אחרי שמירת הכרטיס יחויב הסכום ' + pendingCharge() + ' ₪ וההחזרה תירשם.' : 'הכרטיס נשמר אצל חברת האשראי ולא יחויב עכשיו. החיוב יתבצע רק בהחזרה, לפי הסכום בפועל.'"
+  (saved)="onCardSaved($event)" (cancelled)="cardDialogFor.set(null)" />
 <div *ngIf="item()">
 <div class="page-header">
 <div class="header-top">
@@ -193,7 +199,13 @@ template: `
 <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
 </div>
 <div *ngIf="paymentState() === 'success'" class="payment-success"> חיוב בוצע בהצלחה!</div>
-<button *ngIf="paymentState() === 'idle'" class="btn btn-primary" style="margin-top:10px; width:100%;" (click)="payAndReturn()"> שלם {{ pendingCharge() }} ₪ והחזר</button>
+<div *ngIf="paymentError()" class="alert alert-error" style="margin-top:10px;">{{ paymentError() }}</div>
+<ng-container *ngIf="paymentState() === 'idle'">
+<button *ngIf="activeLoan()?.payment_method_id && !paymentNeedsNewCard()" class="btn btn-primary" style="margin-top:10px; width:100%;" (click)="payAndReturn()">
+ חייב {{ pendingCharge() }} ₪ לכרטיס ****{{ activeLoan()?.card_last4 }} והחזר</button>
+<button class="btn btn-secondary" style="margin-top:8px; width:100%;" (click)="cardDialogFor.set('charge')">
+{{ activeLoan()?.payment_method_id ? 'חיוב בכרטיס אחר' : 'שמירת כרטיס אשראי וחיוב' }}</button>
+</ng-container>
 </div>
 <!-- Barcode confirm before return -->
 <div *ngIf="pendingCharge() === 0" class="return-confirm">
@@ -380,32 +392,18 @@ template: `
 </div>
 </ng-container>
 
-<!-- Credit card — only for standard equipment -->
-<ng-container *ngIf="!isLaptop() && !isPersonalCamera()">
-<div class="card-section">
-<div class="section-title" style="font-size:0.9rem; margin-bottom:10px;"> פרטי אשראי</div>
-<div class="form-group">
-<label>שם בעל הכרטיס *</label>
-<input [(ngModel)]="loan.card_holder" placeholder="ישראל ישראלי">
+<!-- כרטיס אשראי — רק כשעשוי להיות חיוב; נשמר בעמוד המאובטח של חברת האשראי -->
+<div *ngIf="loanNeedsCard()" class="card-section">
+<div class="section-title" style="font-size:0.9rem; margin-bottom:6px;"> כרטיס אשראי</div>
+<p class="field-hint" style="margin:0 0 8px;">הכרטיס נשמר עכשיו בלי חיוב; החיוב מתבצע בהחזרה לפי הסכום בפועל.</p>
+<div *ngIf="savedCard() as card; else saveCardBtn" class="alert alert-success" style="display:flex; justify-content:space-between; align-items:center;">
+<span>כרטיס ****{{ card.last4 }} נשמר</span>
+<button type="button" class="btn btn-secondary btn-sm" (click)="cardDialogFor.set('loan')">החלפה</button>
 </div>
-<div class="card-row">
-<div class="form-group" style="flex:2">
-<label>מספר כרטיס *</label>
-<input [(ngModel)]="cardNumber" placeholder="0000 0000 0000 0000"
-maxlength="19" (input)="formatCard($event)" [class.invalid]="cardNumber.length > 0 && !luhnValid()">
-<span *ngIf="cardNumber.length > 0 && !luhnValid()" class="field-error">מספר כרטיס לא תקין</span>
+<ng-template #saveCardBtn>
+<button type="button" class="btn btn-secondary" style="width:100%;" (click)="cardDialogFor.set('loan')">שמירת כרטיס אשראי</button>
+</ng-template>
 </div>
-<div class="form-group" style="flex:1">
-<label>תוקף *</label>
-<input [(ngModel)]="loan.card_expiry" placeholder="MM/YY" maxlength="5" (input)="formatExpiry($event)">
-</div>
-<div class="form-group" style="flex:1">
-<label>CVV *</label>
-<input [(ngModel)]="cvv" placeholder="123" maxlength="3" type="password" (input)="formatCvv($event)">
-</div>
-</div>
-</div>
-</ng-container>
 
 <div class="form-group">
 <label>{{ isPersonalCamera() ? 'הערות *' : 'הערות' }}</label>
@@ -765,8 +763,12 @@ returnBarcode = '';
 returnBarcodeError = signal(false);
 returnScanning = signal(false);
 private returnReader = new BrowserMultiFormatReader();
-cardNumber = '';
-cvv = '';
+paymentEnabled = signal(true);
+paymentError = signal('');
+paymentNeedsNewCard = signal(false);
+savedCard = signal<SavedPaymentCard | null>(null);
+/** חלון שמירת כרטיס: לצורך השאלה חדשה או לחיוב בהחזרה */
+cardDialogFor = signal<'loan' | 'charge' | null>(null);
 
 constructor(private route: ActivatedRoute, private router: Router, private api: ApiService, public cart: CartService,
 			public auth: AuthService) {}
@@ -794,6 +796,7 @@ item.category === 'מצלמות אישיות' ||
 }
 
 ngOnInit() {
+this.api.getPaymentConfig().subscribe({ next: (c) => this.paymentEnabled.set(c.enabled), error: () => {} });
 const id = +this.route.snapshot.params['id'];
 this.load(id);
 this.loadMaintenance(id);
@@ -971,29 +974,44 @@ return this.overduedays() * (item.overdue_price_per_day || 0);
 return 0;
 }
 
-payAndReturn() {
+/** חיוב אמיתי מול חברת האשראי (הסכום מחושב בשרת) ורק אחרי אישור — רישום ההחזרה */
+payAndReturn(paymentMethodId?: number) {
 const item = this.item()!;
-const charge = this.pendingCharge();
+this.paymentError.set('');
 this.paymentState.set('processing');
-setTimeout(() => {
-this.api.chargeLoan(item.loan_id!, charge).subscribe({
+this.api.chargeLoan(item.loan_id!, paymentMethodId).subscribe({
 next: (r) => {
 this.paymentState.set('success');
-setTimeout(() => {
+this.paymentNeedsNewCard.set(false);
 this.api.returnLoan(item.loan_id!).subscribe({
 next: () => {
-this.chargeResult.set(r.message);
+this.chargeResult.set(r.isTest ? `${r.message} (מצב בדיקה)` : r.message);
 this.paymentState.set('idle');
 this.load(item.id);
 this.api.getLoansByEquipment(item.id).subscribe(d => this.history.set(d));
 },
-error: (e) => { this.paymentState.set('idle'); alert(e.error?.error || 'שגיאה בהחזרה'); }
+// החיוב כבר אושר ונשמר — ניסיון החזרה נוסף לא יחייב שוב
+error: (e) => { this.paymentState.set('idle'); this.paymentError.set(`החיוב בוצע, אך ההחזרה לא נרשמה: ${e.error?.error || 'שגיאה'}. נסי לסמן החזרה שוב.`); }
 });
-}, 1500);
 },
-error: (e) => { this.paymentState.set('idle'); alert(e.error?.error || 'שגיאה בחיוב'); }
+error: (e) => {
+this.paymentState.set('idle');
+if (e.error?.declined || e.error?.needsCard) this.paymentNeedsNewCard.set(true);
+this.paymentError.set(e.error?.error || 'שגיאה בחיוב');
+}
 });
-}, 2000);
+}
+
+onCardSaved(card: SavedPaymentCard) {
+const purpose = this.cardDialogFor();
+this.cardDialogFor.set(null);
+if (purpose === 'loan') { this.savedCard.set(card); this.loanError.set(''); }
+else if (purpose === 'charge') this.payAndReturn(card.paymentMethodId);
+}
+
+loanNeedsCard(): boolean {
+const item = this.item();
+return !!item && this.paymentEnabled() && loanMayCharge(this.loanType(), [item]);
 }
 
 calcCharge(): number {
@@ -1010,33 +1028,6 @@ const days = Math.round((new Date().getTime() - new Date(l.expected_return!).get
 return days * pricePerDay;
 }
 return 0;
-}
-
-luhnValid(): boolean {
-const num = this.cardNumber.replace(/\s/g, '');
-if (num.length < 13) return false;
-let sum = 0;
-for (let i = 0; i < num.length; i++) {
-let n = parseInt(num[num.length - 1 - i]);
-if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
-sum += n;
-}
-return sum % 10 === 0;
-}
-
-formatCard(e: Event) {
-let v = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 16);
-this.cardNumber = v.replace(/(.{4})/g, '$1 ').trim();
-}
-
-formatExpiry(e: Event) {
-let v = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 4);
-if (v.length >= 2) v = v.slice(0,2) + '/' + v.slice(2);
-this.loan.card_expiry = v;
-}
-
-formatCvv(e: Event) {
-this.cvv = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 3);
 }
 
 uploadDepositScan(event: Event) {
@@ -1184,19 +1175,17 @@ if (this.loanType() === 'rental' && !this.item()!.rental_price_per_day) {
 this.loanError.set('לציוד זה לא הוגדר מחיר השכרה'); return;
 }
 this.loan.price_per_day = this.item()!.rental_price_per_day;
-if (!this.loan.card_holder || !this.loan.card_expiry || !this.luhnValid()) {
-this.loanError.set('נא למלא פרטי אשראי תקינים'); return;
+const card = this.loanNeedsCard() ? this.savedCard() : null;
+if (this.loanNeedsCard() && !card) {
+this.loanError.set('נא לשמור כרטיס אשראי לפני אישור ההשאלה'); return;
 }
-if (!/^\d{3}$/.test(this.cvv)) {
-this.loanError.set('CVV חייב להכיל רק 3 ספרות'); return;
-}
-const card_last4 = this.cardNumber.replace(/\s/g, '').slice(-4);
+const { card_holder, card_expiry, ...loanFields } = this.loan;
 this.api.createLoan({
-equipment_id: item.id, ...this.loan,
-loan_type: this.loanType(), card_last4
+equipment_id: item.id, ...loanFields,
+loan_type: this.loanType(), payment_method_id: card?.paymentMethodId ?? null
 }).subscribe({
 next: () => {
-this.loanError.set(''); this.cardNumber = ''; this.cvv = '';
+this.loanError.set(''); this.savedCard.set(null);
 this.load(item.id);
 this.api.getLoansByEquipment(item.id).subscribe(d => this.history.set(d));
 },
@@ -1238,19 +1227,17 @@ return;
 this.returnBarcodeError.set(false);
 this.returnBarcode = '';
 this.api.returnLoan(item.loan_id!).subscribe({
-next: (res: any) => {
-if (res.chargeAmount > 0) {
-this.api.chargeLoan(item.loan_id!, res.chargeAmount).subscribe(r => {
-this.chargeResult.set(r.message);
+next: () => {
 this.load(item.id);
 this.api.getLoansByEquipment(item.id).subscribe(d => this.history.set(d));
-});
-} else {
-this.load(item.id);
-this.api.getLoansByEquipment(item.id).subscribe(d => this.history.set(d));
-}
 },
-error: (e) => alert(e.error?.error || 'שגיאה')
+error: (e) => {
+if (e.status === 402) {
+// נדרש חיוב — מרעננים כדי להציג את אזור התשלום
+this.load(item.id);
+setTimeout(() => this.paySection?.nativeElement?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300);
+} else alert(e.error?.error || 'שגיאה');
+}
 });
 }
 
