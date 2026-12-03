@@ -2002,10 +2002,14 @@ function refreshWeddingStatuses() {
   updateDueWeddings(db, todayInIsrael());
 }
 refreshWeddingStatuses();
-setInterval(() => {
-  try { refreshWeddingStatuses(); }
-  catch (error) { console.error('Wedding status update failed:', error); }
-}, 60 * 1000).unref();
+// בבדיקות אין עדכון מחזורי: הבדיקה סוגרת את מסד הנתונים, והטיימר היה ממשיך לנסות לכתוב אליו
+if (process.env.NODE_ENV !== 'test') {
+  setInterval(() => {
+    if (!db.open) return;
+    try { refreshWeddingStatuses(); }
+    catch (error) { console.error('Wedding status update failed:', error); }
+  }, 60 * 1000).unref();
+}
 
 function parseExtraData(rawValue) {
   if (!rawValue) return {};
