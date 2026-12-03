@@ -207,6 +207,13 @@ import { filter, takeUntil } from 'rxjs/operators';
             </svg>
             <span>בית</span>
           </a>
+          <!-- מועדפים — גישה מהירה לתלמידות ולפריטים שסומנו בכוכב -->
+          <a *ngIf="auth.hasPermission('favorites')" routerLink="/favorites" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'מועדפים' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2.8l2.84 5.75 6.35.93-4.6 4.48 1.09 6.32L12 17.3l-5.68 2.98 1.09-6.32-4.6-4.48 6.35-.93z"/>
+            </svg>
+            <span>מועדפים</span>
+          </a>
 
           <!-- ── תלמידות ── -->
           <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && auth.hasPermission('students')">תלמידות</div>

@@ -11,10 +11,11 @@ import { AuthService } from '../../services/auth.service';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 import { EquipmentTimelineComponent } from '../../components/equipment-timeline/equipment-timeline';
 import { printA4LabelSheet } from '../../utils/label-print';
+import { FavoriteButtonComponent } from '../../components/favorite-button/favorite-button';
 
 @Component({
 selector: 'app-equipment-detail',
-imports: [CommonModule, RouterLink, FormsModule, EquipmentTimelineComponent, PaymentCardDialogComponent],
+imports: [CommonModule, RouterLink, FormsModule, EquipmentTimelineComponent, PaymentCardDialogComponent, FavoriteButtonComponent],
 template: `
 <app-payment-card-dialog *ngIf="cardDialogFor() as purpose"
   [title]="purpose === 'charge' ? 'חיוב בכרטיס אשראי' : 'שמירת כרטיס אשראי'"
@@ -25,7 +26,7 @@ template: `
 <div class="header-top">
 <a routerLink="/equipment" class="back-btn">→</a>
 <div class="header-info">
-<h1>{{ item()!.name }}</h1>
+<h1>{{ item()!.name }} <app-favorite-button type="equipment" [itemId]="item()!.id" /></h1>
 <p class="subtitle">{{ item()!.category }}<span *ngIf="item()!.subcategory"> › {{ item()!.subcategory }}</span> · ברקוד {{ item()!.barcode }}</p>
 </div>
 <span class="badge header-badge" [class]="statusClass()">{{ statusLabel() }}</span>

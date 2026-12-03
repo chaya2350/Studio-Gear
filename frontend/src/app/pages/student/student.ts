@@ -11,6 +11,7 @@ import { isHiddenStudentField } from '../../utils/hidden-student-fields';
 import { ActivityItem, WorkspaceService } from '../../services/workspace.service';
 import { FeesService, StudentFee } from '../../services/fees.service';
 import { formatShekels } from '../../utils/fees';
+import { FavoriteButtonComponent } from '../../components/favorite-button/favorite-button';
 
 interface StudentTimelineEntry {
   id: string;
@@ -44,7 +45,7 @@ function toHebrewDateLabel(dateStr: string): string {
 
 @Component({
 selector: 'app-student',
-imports: [CommonModule, FormsModule, RouterLink, StudentProfileCardComponent],
+imports: [CommonModule, FormsModule, RouterLink, StudentProfileCardComponent, FavoriteButtonComponent],
 template: `
 <div *ngIf="student()" #studentProfileContent>
 <div class="page-header">
@@ -54,7 +55,7 @@ template: `
 <div style="display:flex; align-items:center; gap:16px;">
 <a href="#" (click)="goBack($event)" class="back-btn">→</a>
 <div>
-<h1>{{ student()!.name }}</h1>
+<h1>{{ student()!.name }} <app-favorite-button type="student" [itemId]="student()!.id_number" /></h1>
 <p class="subtitle"> {{ student()!.id_number }}
 <span *ngIf="student()!.track"> · {{ student()!.track }}{{ student()!.year ? ' ' + student()!.year : '' }}</span>
 </p>

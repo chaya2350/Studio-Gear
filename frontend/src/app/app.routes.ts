@@ -202,6 +202,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/kiosk/kiosk').then((m) => m.KioskComponent),
       },
       {
+        path: 'favorites',
+        loadComponent: () => import('./pages/favorites/favorites').then(m => m.FavoritesComponent),
+      },
+      {
         path: 'notification-settings',
         loadComponent: () => import('./pages/notification-settings/notification-settings').then(m => m.NotificationSettingsComponent),
       },
