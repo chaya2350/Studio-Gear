@@ -261,7 +261,10 @@ export class ApiService {
     return this.http.delete<{ success: boolean; id_number: string; name: string }>(`${this.base}/students/${encodeURIComponent(id_number)}`);
   }
   resetDatabase() {
-    return this.http.post<{ success: boolean; message: string; cleared: Record<string, number> }>(`${this.base}/admin/reset-database`, {});
+    return this.http.post<{ success: boolean; message: string; cleared: Record<string, number> }>(
+      `${this.base}/admin/reset-database`,
+      { confirmation: 'מחיקת כל התלמידות' }
+    );
   }
 
   getApprovalTypes() { return this.http.get<any[]>(`${this.base}/approval-types`); }
@@ -374,7 +377,12 @@ export class ApiService {
   createTeacher(data: { name: string; subject?: string; phone?: string; email?: string; specialization?: string }) { return this.http.post<any>(`${this.base}/teachers`, data); }
   updateTeacher(id: number, data: { name: string; subject?: string; phone?: string; email?: string; specialization?: string; active?: number }) { return this.http.put<{success:boolean}>(`${this.base}/teachers/${id}`, data); }
   deleteTeacher(id: number) { return this.http.delete(`${this.base}/teachers/${id}`); }
-  deleteAllTeachers() { return this.http.delete<{ success: boolean; deleted: number }>(`${this.base}/teachers`); }
+  deleteAllTeachers() {
+    return this.http.delete<{ success: boolean; deleted: number }>(
+      `${this.base}/teachers`,
+      { body: { confirmation: 'מחיקת כל המורות' } }
+    );
+  }
   getTeacherCredentials(id: number) { return this.http.get<any>(`${this.base}/teachers/${id}/credentials`); }
   updateTeacherCredentials(id: number, data: { username: string; password: string; id_number: string }) {
     return this.http.put<any>(`${this.base}/teachers/${id}/credentials`, data);

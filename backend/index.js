@@ -313,6 +313,7 @@ app.get('/api/permissions', (req, res) => {
 });
 
 app.post('/api/roles', (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'מנהלת מערכת בלבד' });
   const name = String(req.body?.name || '').trim();
   if (!name || name.length > 60) return res.status(400).json({ error: 'שם התפקיד חייב להכיל 1 עד 60 תווים' });
   try {
@@ -336,6 +337,7 @@ app.post('/api/roles', (req, res) => {
 });
 
 app.put('/api/roles/:roleKey/permissions', (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'מנהלת מערכת בלבד' });
   const role = db.prepare('SELECT role_key, is_system FROM system_roles WHERE role_key = ?').get(req.params.roleKey);
   if (!role) return res.status(404).json({ error: 'התפקיד לא נמצא' });
   if (role.role_key === 'admin') return res.status(400).json({ error: 'הרשאות מנהלת המערכת קבועות ומלאות' });
@@ -765,6 +767,9 @@ app.get('/api/calendar-events/:id', (req, res) => {
 // עדכון ארוע
 app.put('/api/calendar-events/:id', async (req, res) => {
   try {
+    if (!getUserPermissions(req.user.role).calendar?.change) {
+      return res.status(403).json({ error: 'אין לך הרשאת שינוי בלוח השנה' });
+    }
     const id = Number(req.params.id);
     const event = db.prepare('SELECT * FROM calendar_events WHERE id = ?').get(id);
     if (!event) return res.status(404).json({ error: 'הארוע לא נמצא' });
@@ -879,10 +884,13 @@ app.post('/api/calendar-events', async (req, res) => {
 
 // מחיקת אירוע ידני
 app.delete('/api/calendar-events/:id', (req, res) => {
+  if (!getUserPermissions(req.user.role).calendar?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בלוח השנה' });
+  }
   const event = db.prepare('SELECT id FROM calendar_events WHERE id = ? AND source_sheet = ?')
     .get(Number(req.params.id), 'ידני');
   if (!event) return res.status(404).json({ error: 'אירוע לא נמצא' });
-  
+
   db.prepare('DELETE FROM calendar_events WHERE id = ? AND source_sheet = ?')
     .run(Number(req.params.id), 'ידני');
   res.json({ success: true });
@@ -1529,6 +1537,7 @@ app.delete('/api/users/:id', (req, res) => {
   }
 
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  logActivity(req.user.id, 'מחיקה קבועה של משתמשת', 'user', id, user.role);
   res.json({ success: true });
 });
 
@@ -2168,6 +2177,12 @@ app.post('/api/students/:id_number/documents', xlsxUpload.single('file'), (req, 
 });
 
 app.delete('/api/students/:id_number/documents/:doc_id', (req, res) => {
+  if (!getUserPermissions(req.user.role).students?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בתלמידות' });
+  }
+  const document = db.prepare('SELECT id FROM student_documents WHERE id = ? AND id_number = ?')
+    .get(Number(req.params.doc_id), req.params.id_number);
+  if (!document) return res.status(404).json({ error: 'המסמך לא נמצא' });
   db.prepare('DELETE FROM student_documents WHERE id = ? AND id_number = ?')
     .run(Number(req.params.doc_id), req.params.id_number);
   res.json({ success: true });
@@ -2184,6 +2199,9 @@ app.get('/api/students/:id_number/notices', (req, res) => {
 });
 
 app.post('/api/students/:id_number/notices', (req, res) => {
+  if (!getUserPermissions(req.user.role).students?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בתלמידות' });
+  }
   const title = String(req.body?.title || '').trim();
   const body  = String(req.body?.body  || '').trim();
   const notice_date = req.body?.notice_date;
@@ -2201,15 +2219,22 @@ app.post('/api/students/:id_number/notices', (req, res) => {
 });
 
 app.delete('/api/students/:id_number/notices/:notice_id', (req, res) => {
+  if (!getUserPermissions(req.user.role).students?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בתלמידות' });
+  }
   const notice = db.prepare('SELECT title FROM student_notices WHERE id = ? AND id_number = ?')
     .get(Number(req.params.notice_id), req.params.id_number);
+  if (!notice) return res.status(404).json({ error: 'המודעה לא נמצאה' });
   db.prepare('DELETE FROM student_notices WHERE id = ? AND id_number = ?')
     .run(Number(req.params.notice_id), req.params.id_number);
-  if (notice) logActivity(req.user.id, 'נמחקה מודעה מתלמידה', 'student', req.params.id_number, notice.title);
+  logActivity(req.user.id, 'נמחקה מודעה מתלמידה', 'student', req.params.id_number, notice.title);
   res.json({ success: true });
 });
 
 app.delete('/api/students/:id_number', (req, res) => {
+  if (!getUserPermissions(req.user.role).students?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בתלמידות' });
+  }
   const idNumber = String(req.params.id_number || '').trim();
   const student = db.prepare('SELECT id_number, name FROM students WHERE id_number = ?').get(idNumber);
   if (!student) return res.status(404).json({ error: 'לא נמצאה תלמידה עם מספר זהות זה' });
@@ -2235,6 +2260,10 @@ app.delete('/api/students/:id_number', (req, res) => {
 });
 
 app.post('/api/admin/reset-database', (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'מנהלת מערכת בלבד' });
+  if (req.body?.confirmation !== 'מחיקת כל התלמידות') {
+    return res.status(400).json({ error: 'יש לאשר במפורש את המחיקה' });
+  }
   const permissions = getUserPermissions(req.user.role);
   if (['students', 'tracks', 'exams'].some(feature => !permissions[feature]?.change)) {
     return res.status(403).json({ error: 'נדרשת הרשאת שינוי בכל התחומים שיימחקו' });
@@ -2265,6 +2294,8 @@ app.post('/api/admin/reset-database', (req, res) => {
   });
 
   resetTx();
+  logActivity(req.user.id, 'איפוס מסד נתונים', 'system', 'reset-database',
+    `students=${before.students}, tracks=${before.tracks}, exams=${before.exams}`);
   res.json({
     success: true,
     message: 'נתוני התלמידות והמסלולים אופסו בהצלחה',
@@ -2383,6 +2414,7 @@ app.get('/api/tracks', (req, res) => {
 });
 
 app.post('/api/tracks', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const checked = validTrackName(req.body?.name);
   if (checked.error) return res.status(400).json({ error: checked.error });
   if (db.prepare('SELECT 1 FROM tracks WHERE name = ?').get(checked.name)) {
@@ -2393,6 +2425,7 @@ app.post('/api/tracks', (req, res) => {
 });
 
 app.put('/api/tracks/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const checked = validTrackName(req.body?.name);
   if (checked.error) return res.status(400).json({ error: checked.error });
   const track = db.prepare('SELECT * FROM tracks WHERE id = ?').get(req.params.id);
@@ -2412,6 +2445,7 @@ app.put('/api/tracks/:id', (req, res) => {
 });
 
 app.put('/api/tracks/:id/merge', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const track = db.prepare('SELECT * FROM tracks WHERE id = ?').get(req.params.id);
   if (!track) return res.status(404).json({ error: 'המסלול לא נמצא' });
   const targetId = req.body?.target_id;
@@ -2432,6 +2466,7 @@ app.put('/api/tracks/:id/merge', (req, res) => {
 });
 
 app.delete('/api/tracks/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const track = db.prepare('SELECT * FROM tracks WHERE id = ?').get(req.params.id);
   if (!track) return res.status(404).json({ error: 'המסלול לא נמצא' });
   db.transaction(() => {
@@ -2445,6 +2480,7 @@ app.delete('/api/tracks/:id', (req, res) => {
 });
 
 app.post('/api/tracks/:id/requirements', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const track = db.prepare('SELECT * FROM tracks WHERE id = ?').get(req.params.id);
   if (!track) return res.status(404).json({ error: 'המסלול לא נמצא' });
   const checked = validRequirement(req.body);
@@ -2456,6 +2492,7 @@ app.post('/api/tracks/:id/requirements', (req, res) => {
 });
 
 app.post('/api/track-requirements/bulk', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const checked = validRequirement(req.body);
   if (checked.error) return res.status(400).json({ error: checked.error });
   const ids = Array.isArray(req.body?.track_ids) ? [...new Set(req.body.track_ids.map(Number))] : [];
@@ -2483,6 +2520,7 @@ app.post('/api/track-requirements/bulk', (req, res) => {
 });
 
 app.put('/api/track-requirements/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const checked = validRequirement(req.body);
   if (checked.error) return res.status(400).json({ error: checked.error });
   const result = db.prepare('UPDATE track_requirements SET title = ?, required = ?, requires_file = ?, years = ? WHERE id = ?')
@@ -2492,6 +2530,7 @@ app.put('/api/track-requirements/:id', (req, res) => {
 });
 
 app.delete('/api/track-requirements/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const found = db.prepare('SELECT id FROM track_requirements WHERE id = ?').get(req.params.id);
   if (!found) return res.status(404).json({ error: 'הדרישה לא נמצאה' });
   db.transaction(() => {
@@ -2870,6 +2909,7 @@ app.get('/api/categories', (req, res) => {
   `).all());
 });
 app.post('/api/categories', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const { name, icon, parent_id } = req.body;
   if (!name) return res.status(400).json({ error: 'שם קטגוריה חובה' });
   try {
@@ -2879,7 +2919,13 @@ app.post('/api/categories', (req, res) => {
   } catch { res.status(400).json({ error: 'קטגוריה כבר קיימת' }); }
 });
 app.delete('/api/categories/:id', (req, res) => {
-  db.prepare('DELETE FROM categories WHERE id=?').run(req.params.id);
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
+  const id = Number(req.params.id);
+  const category = db.prepare('SELECT id FROM categories WHERE id=?').get(id);
+  if (!category) return res.status(404).json({ error: 'הקטגוריה לא נמצאה' });
+  db.prepare('DELETE FROM categories WHERE id=?').run(id);
   res.json({ success: true });
 });
 
@@ -3105,10 +3151,18 @@ app.get('/api/loans/equipment/:equipmentId', (req, res) => {
 });
 
 app.post('/api/loans', (req, res) => {
+  if (!getUserPermissions(req.user.role).loans?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בהשאלות' });
+  }
   const { equipment_id, borrower_name, borrower_phone, borrower_id_number, loan_date, expected_return, notes,
           loan_type, price_per_day, card_last4, card_expiry, card_holder, track, location,
           deposit_check, deposit_scan_url, hebrew_year } = req.body;
   const today = new Date().toISOString().split('T')[0];
+  const normalizedPhone = String(borrower_phone ?? '').replace(/[^0-9]/g, '');
+  if (borrower_phone != null && String(borrower_phone).trim() &&
+      (!/^0\d{8,9}$/.test(normalizedPhone))) {
+    return res.status(400).json({ error: 'מספר טלפון לא תקין' });
+  }
 
   const eq = db.prepare('SELECT category, subcategory, overdue_price_per_day FROM equipment WHERE id=?').get(equipment_id);
   if (!eq) return res.status(404).json({ error: 'הציוד לא נמצא' });
@@ -3136,7 +3190,7 @@ app.post('/api/loans', (req, res) => {
       `INSERT INTO loans (equipment_id, borrower_name, borrower_phone, borrower_id_number, loan_date, expected_return, notes,
         loan_type, payment_status, track, location, deposit_check, deposit_scan_url, hebrew_year)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'loan', 'none', ?, ?, ?, ?, ?)`
-    ).run(equipment_id, borrower_name, borrower_phone || '', borrower_id_number || null, loanStart, loanEnd, notes,
+    ).run(equipment_id, borrower_name, normalizedPhone, borrower_id_number || null, loanStart, loanEnd, notes,
       track || 'גרפיקה א', location || null, Number(Boolean(deposit_check)), deposit_scan_url || null, hebrew_year || 'תשפ"ז');
     return res.json({ id: result.lastInsertRowid });
   }
@@ -3157,7 +3211,7 @@ app.post('/api/loans', (req, res) => {
     const result = db.prepare(
       `INSERT INTO loans (equipment_id, borrower_name, borrower_phone, borrower_id_number, loan_date, expected_return, notes, loan_type, payment_status, track, location)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'loan', 'none', ?, ?)`
-    ).run(equipment_id, borrower_name, borrower_phone, borrower_id_number || null, loan_date, expected_return, notes, track || null, location || null);
+    ).run(equipment_id, borrower_name, normalizedPhone, borrower_id_number || null, loan_date, expected_return, notes, track || null, location || null);
     return res.json({ id: result.lastInsertRowid });
   }
 
@@ -3178,13 +3232,16 @@ app.post('/api/loans', (req, res) => {
     `INSERT INTO loans (equipment_id, borrower_name, borrower_phone, borrower_id_number, loan_date, expected_return, notes,
       loan_type, price_per_day, card_last4, card_expiry, card_holder, payment_status, track, location)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(equipment_id, borrower_name, borrower_phone, borrower_id_number || null, loan_date, expected_return, notes,
+  ).run(equipment_id, borrower_name, normalizedPhone, borrower_id_number || null, loan_date, expected_return, notes,
         loan_type || 'loan', price_per_day || 0, card_last4, card_expiry, card_holder, initialPaymentStatus, track || null, location || null);
   logActivity(req.user.id, 'יצרה השאלת ציוד', 'equipment', equipment_id, borrower_name);
   res.json({ id: result.lastInsertRowid });
 });
 
 app.put('/api/loans/:id/return', (req, res) => {
+  if (!getUserPermissions(req.user.role).loans?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בהשאלות' });
+  }
   const today = new Date().toISOString().split('T')[0];
   const loan = db.prepare('SELECT l.*, e.rental_price_per_day, e.overdue_price_per_day FROM loans l JOIN equipment e ON e.id = l.equipment_id WHERE l.id=?').get(req.params.id);
   if (!loan) return res.status(404).json({ error: 'השאלה לא נמצאה' });
@@ -3215,6 +3272,9 @@ app.put('/api/loans/:id/return', (req, res) => {
 });
 
 app.put('/api/loans/:id/charge', (req, res) => {
+  if (!getUserPermissions(req.user.role).loans?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בהשאלות' });
+  }
   const { amount } = req.body;
   const loan = db.prepare('SELECT * FROM loans WHERE id=?').get(req.params.id);
   if (!loan) return res.status(404).json({ error: 'השאלה לא נמצאה' });
@@ -3224,6 +3284,9 @@ app.put('/api/loans/:id/charge', (req, res) => {
 });
 
 app.delete('/api/loans/:id', (req, res) => {
+  if (!getUserPermissions(req.user.role).loans?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בהשאלות' });
+  }
   const id = Number(req.params.id);
   if (!Number.isFinite(id)) return res.status(400).json({ error: 'מזהה לא תקין' });
   const loan = db.prepare(`
@@ -3445,6 +3508,7 @@ app.get('/api/color-prints', (req, res) => {
 
 // ? שימוש נוסף
 app.post('/api/color-prints/:id/use', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const row = db.prepare('SELECT id, quota, used FROM color_prints WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'רשומה לא נמצאה' });
   if (row.used >= row.quota) return res.status(400).json({ error: 'מכסת ההדפסות נוצלה במלואה' });
@@ -3454,6 +3518,7 @@ app.post('/api/color-prints/:id/use', (req, res) => {
 
 // עדכון ידני (עריכת מכסה / שימוש)
 app.patch('/api/color-prints/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const row = db.prepare('SELECT id FROM color_prints WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'רשומה לא נמצאה' });
   const used = req.body?.used != null ? parseInt(req.body.used) : undefined;
@@ -3511,6 +3576,7 @@ app.get('/api/exams', (req, res) => {
 });
 
 app.post('/api/exams', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const name = String(req.body?.name || '').trim();
   if (!name) return res.status(400).json({ error: 'שם המבחן הוא שדה חובה' });
   const subject = String(req.body?.subject || '').trim() || null;
@@ -3524,7 +3590,13 @@ app.post('/api/exams', (req, res) => {
 });
 
 app.delete('/api/exams/:id', (req, res) => {
-  db.prepare('DELETE FROM exams WHERE id=?').run(req.params.id);
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
+  const id = Number(req.params.id);
+  const exam = db.prepare('SELECT id FROM exams WHERE id=?').get(id);
+  if (!exam) return res.status(404).json({ error: 'המבחן לא נמצא' });
+  db.prepare('DELETE FROM exams WHERE id=?').run(id);
   res.json({ success: true });
 });
 
@@ -3540,6 +3612,7 @@ app.get('/api/exams/:id/template', (req, res) => {
 });
 
 app.put('/api/exams/:id/template', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const exam = db.prepare('SELECT * FROM exams WHERE id=?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'מבחן לא נמצא' });
   const { template_type, questions } = req.body || {};
@@ -3577,6 +3650,7 @@ function encodeExamCode(examId, idNumber) {
 // רשימת כיתות (מקבילות) ייחודיות לסינון בהפקת מבחנים — הועבר לפני /:id_number
 
 app.post('/api/exams/:id/codes', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const exam = db.prepare('SELECT * FROM exams WHERE id=?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'מבחן לא נמצא' });
   const { track, year, id_number, class_num, parallel } = req.body || {};
@@ -3655,6 +3729,7 @@ app.get('/api/exam-codes/:code', (req, res) => {
 
 // רישום/עדכון ציון לברקוד
 app.put('/api/exam-codes/:code/grade', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const code = req.params.code.trim();
   const row = db.prepare('SELECT code FROM exam_codes WHERE code = ?').get(code);
   if (!row) return res.status(404).json({ error: 'ברקוד לא מוכר' });
@@ -3709,6 +3784,7 @@ app.get('/api/students/:id_number/exams', (req, res) => {
 
 // רישום/עדכון ציון ידני לתלמידה לפי id_number + exam_id (ללא צורך בברקוד)
 app.put('/api/students/:id_number/exams/:exam_id/grade', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const { id_number, exam_id } = req.params;
   const row = db.prepare('SELECT code FROM exam_codes WHERE id_number = ? AND exam_id = ?').get(id_number, exam_id);
   if (!row) return res.status(404).json({ error: 'התלמידה אינה משויכת למבחן זה' });
@@ -4203,6 +4279,9 @@ app.delete('/api/teachers', (req, res) => {
   if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
     return res.status(403).json({ error: 'הרשאה נדרשת' });
   }
+  if (req.body?.confirmation !== 'מחיקת כל המורות') {
+    return res.status(400).json({ error: 'יש לאשר במפורש את המחיקה' });
+  }
   try {
     const tx = db.transaction(() => {
       const attendanceSessionIds = db.prepare('SELECT id FROM attendance_sessions WHERE teacher_id IN (SELECT id FROM teachers)').all().map(r => r.id);
@@ -4219,6 +4298,7 @@ app.delete('/api/teachers', (req, res) => {
     });
 
     const result = tx();
+    logActivity(req.user.id, 'מחיקת כל המורות', 'teacher', 'all', `deleted=${result.deleted}`);
     res.json({ success: true, deleted: result.deleted });
   } catch (e) {
     res.status(400).json({ error: 'לא ניתן למחוק את כל המורות: ' + (e instanceof Error ? e.message : String(e)) });
@@ -4226,6 +4306,11 @@ app.delete('/api/teachers', (req, res) => {
 });
 
 app.delete('/api/teachers/:id', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
+  const teacher = db.prepare('SELECT id FROM teachers WHERE id=?').get(req.params.id);
+  if (!teacher) return res.status(404).json({ error: 'מורה לא נמצאה' });
   try {
     const tx = db.transaction(() => {
       const attendanceSessionIds = db.prepare('SELECT id FROM attendance_sessions WHERE teacher_id = ?').all(req.params.id).map(r => r.id);
@@ -4240,7 +4325,8 @@ app.delete('/api/teachers/:id', (req, res) => {
       return result.changes;
     });
 
-    tx();
+    const changes = tx();
+    if (changes) logActivity(req.user.id, 'מחיקת מורה', 'teacher', req.params.id, 'deleted');
     res.json({ success: true });
   } catch (e) {
     res.status(400).json({ error: 'לא ניתן למחוק מורה: ' + (e instanceof Error ? e.message : String(e)) });
@@ -4612,6 +4698,10 @@ app.post('/api/schedule', async (req, res) => {
     res.json({ ids, count: ids.length, weeks: weeks.length });
   } catch {
     res.status(409).json({ error: 'שמירת השיעור נכשלה: החדר תפוס או שעות השיעור אינן תקינות' });
+  }
+  } catch (error) {
+    console.error('Schedule creation failed:', error);
+    res.status(500).json({ error: 'שמירת השיעור נכשלה' });
   }
 });
 
@@ -5184,6 +5274,9 @@ app.get('/api/attendance/sessions/:id', (req, res) => {
 
 // Record absent students from barcode scan
 app.post('/api/attendance/sessions/:id/absent', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
   const session = db.prepare('SELECT * FROM attendance_sessions WHERE id=?').get(req.params.id);
   if (!session) return res.status(404).json({ error: 'סשן לא נמצא' });
   if (session.locked) return res.status(400).json({ error: 'הסשן נעול ולא ניתן לעדכון' });
@@ -5205,6 +5298,9 @@ app.post('/api/attendance/sessions/:id/absent', (req, res) => {
 
 // Record late students from barcode scan
 app.post('/api/attendance/sessions/:id/late', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
   const session = db.prepare('SELECT * FROM attendance_sessions WHERE id=?').get(req.params.id);
   if (!session) return res.status(404).json({ error: 'סשן לא נמצא' });
   if (session.locked) return res.status(400).json({ error: 'הסשן נעול ולא ניתן לעדכון' });
@@ -5226,14 +5322,23 @@ app.post('/api/attendance/sessions/:id/late', (req, res) => {
 
 // Lock/finalize a session (mark as done)
 app.post('/api/attendance/sessions/:id/lock', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
+  const session = db.prepare('SELECT id FROM attendance_sessions WHERE id=?').get(req.params.id);
+  if (!session) return res.status(404).json({ error: 'סשן לא נמצא' });
   db.prepare('UPDATE attendance_sessions SET locked=1 WHERE id=?').run(req.params.id);
   res.json({ success: true });
 });
 
 // Bulk update: submit full session results at once
 app.put('/api/attendance/sessions/:id/records', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.change) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
   const session = db.prepare('SELECT * FROM attendance_sessions WHERE id=?').get(req.params.id);
   if (!session) return res.status(404).json({ error: 'סשן לא נמצא' });
+  if (session.locked) return res.status(400).json({ error: 'הסשן נעול ולא ניתן לעדכון' });
 
   const { records } = req.body || {};
   if (!Array.isArray(records)) return res.status(400).json({ error: 'רשימת רשומות חסרה' });
@@ -5744,69 +5849,77 @@ async function runBackup() {
     backupInProgress = false;
   }
 }
-cron.schedule('0 2 * * *', runBackup, { timezone: 'Asia/Jerusalem' });
+if (process.env.NODE_ENV !== 'test') {
+  cron.schedule('0 2 * * *', runBackup, { timezone: 'Asia/Jerusalem' });
+}
 
 // העתקה אוטומטית של מערכת שעות — כל ראשון בשעה 03:00
 // אם השבוע הנוכחי ריק, מעתיק מהשבוע הקודם (ומהשבועות שלפניו עד שמוצא מקור)
-cron.schedule('0 3 * * 0', async () => {
-  try {
-    await ensureSchoolYearHolidays();
-    const today = todayInIsrael();
-    const throughDate = getSchoolYearEnd();
-    if (today > throughDate) return; // מחוץ לשנת הלימודים
-    const toWeek = getWeekStart(today);
-    // חפש שבוע מקור — נסה עד 8 שבועות אחורה
-    let fromWeek = null;
-    for (let i = 1; i <= 8; i++) {
-      const candidate = addDays(toWeek, -7 * i);
-      const count = db.prepare('SELECT COUNT(*) AS c FROM schedule_slots WHERE week_start = ?').get(candidate);
-      if (count.c > 0) { fromWeek = candidate; break; }
+if (process.env.NODE_ENV !== 'test') {
+  cron.schedule('0 3 * * 0', async () => {
+    try {
+      await ensureSchoolYearHolidays();
+      const today = todayInIsrael();
+      const throughDate = getSchoolYearEnd();
+      if (today > throughDate) return; // מחוץ לשנת הלימודים
+      const toWeek = getWeekStart(today);
+      // חפש שבוע מקור — נסה עד 8 שבועות אחורה
+      let fromWeek = null;
+      for (let i = 1; i <= 8; i++) {
+        const candidate = addDays(toWeek, -7 * i);
+        const count = db.prepare('SELECT COUNT(*) AS c FROM schedule_slots WHERE week_start = ?').get(candidate);
+        if (count.c > 0) { fromWeek = candidate; break; }
+      }
+      if (!fromWeek) return; // לא נמצא שבוע מקור
+      const result = copyScheduleWeekIfEmpty(db, {
+        fromWeek,
+        toWeek,
+        validateSlot: slot => validateConfiguredKodeshSlot(slot).valid,
+        isSchoolHoliday: (week, day) => Boolean(schoolHolidayForDate(addDays(week, day))),
+        createSeriesId: () => randomBytes(12).toString('hex'),
+        onCopied: (newSlot, sourceId) => copyLessonRoom(db, sourceId, newSlot.id)
+      });
+      if (result.reason === 'copied') {
+        console.log(`[auto-copy] העתקת מערכת שעות מ-${fromWeek} ל-${toWeek}: ${result.copied} שיעורים`);
+      }
+    } catch (err) {
+      console.error('[auto-copy] שגיאה בהעתקה אוטומטית של מערכת שעות:', err.message);
     }
-    if (!fromWeek) return; // לא נמצא שבוע מקור
-    const result = copyScheduleWeekIfEmpty(db, {
-      fromWeek,
-      toWeek,
-      validateSlot: slot => validateConfiguredKodeshSlot(slot).valid,
-      isSchoolHoliday: (week, day) => Boolean(schoolHolidayForDate(addDays(week, day))),
-      createSeriesId: () => randomBytes(12).toString('hex'),
-      onCopied: (newSlot, sourceId) => copyLessonRoom(db, sourceId, newSlot.id)
-    });
-    if (result.reason === 'copied') {
-      console.log(`[auto-copy] העתקת מערכת שעות מ-${fromWeek} ל-${toWeek}: ${result.copied} שיעורים`);
-    }
-  } catch (err) {
-    console.error('[auto-copy] שגיאה בהעתקה אוטומטית של מערכת שעות:', err.message);
-  }
-}, { timezone: 'Asia/Jerusalem' });
+  }, { timezone: 'Asia/Jerusalem' });
+}
 
 const keyFile = path.join(certDirForCheck, 'key.pem');
 const certFile = path.join(certDirForCheck, 'cert.pem');
 
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
-});
-
-process.on('uncaughtException', (error) => {
-  console.error('Uncaught Exception:', error);
-  process.exit(1);
-});
-
-if (useHttps) {
-  const httpsServer = require('https')
-    .createServer({ key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile) }, app);
-  // A plain-HTTP request on the HTTPS port is answered with a redirect to the same address over HTTPS
-  httpsServer.on('tlsClientError', (err, tlsSocket) => {
-    if (err.code !== 'ERR_SSL_HTTP_REQUEST') return;
-    const socket = tlsSocket._parent || tlsSocket;
-    if (socket.destroyed || !socket.writable) return;
-    const address = String(socket.localAddress || 'localhost').replace(/^::ffff:/, '');
-    const host = address.includes(':') ? `[${address}]` : address;
-    socket.end(
-      `HTTP/1.1 301 Moved Permanently\r\nLocation: https://${host}:${port}/\r\n` +
-      'Content-Length: 0\r\nConnection: close\r\n\r\n'
-    );
+if (require.main === module) {
+  process.on('unhandledRejection', (reason, promise) => {
+    console.error('Unhandled Rejection at:', promise, 'reason:', reason);
   });
-  httpsServer.listen(port, () => console.log(`Backend running securely (HTTPS) on port ${port}; HTTP requests are redirected to HTTPS`));
-} else {
-  app.listen(port, () => console.log(`Backend running on port ${port} (HTTP, not encrypted)`));
+
+  process.on('uncaughtException', (error) => {
+    console.error('Uncaught Exception:', error);
+    process.exit(1);
+  });
+
+  if (useHttps) {
+    const httpsServer = require('https')
+      .createServer({ key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile) }, app);
+    // A plain-HTTP request on the HTTPS port is answered with a redirect to the same address over HTTPS
+    httpsServer.on('tlsClientError', (err, tlsSocket) => {
+      if (err.code !== 'ERR_SSL_HTTP_REQUEST') return;
+      const socket = tlsSocket._parent || tlsSocket;
+      if (socket.destroyed || !socket.writable) return;
+      const address = String(socket.localAddress || 'localhost').replace(/^::ffff:/, '');
+      const host = address.includes(':') ? `[${address}]` : address;
+      socket.end(
+        `HTTP/1.1 301 Moved Permanently\r\nLocation: https://${host}:${port}/\r\n` +
+        'Content-Length: 0\r\nConnection: close\r\n\r\n'
+      );
+    });
+    httpsServer.listen(port, () => console.log(`Backend running securely (HTTPS) on port ${port}; HTTP requests are redirected to HTTPS`));
+  } else {
+    app.listen(port, () => console.log(`Backend running on port ${port} (HTTP, not encrypted)`));
+  }
 }
+
+module.exports = { app, db };

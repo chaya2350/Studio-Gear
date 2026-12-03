@@ -141,3 +141,15 @@ test('API routes map to granular view, create, edit and delete permissions', () 
   assert.deepEqual(getApiPermission('/reports/tracks', 'GET'), { feature: 'reports', action: 'view' });
   assert.equal(getApiPermission('/unmapped-endpoint', 'GET'), null);
 });
+
+test('API route permissions enforce granular CRUD actions', () => {
+  assert.deepEqual(getApiPermission('/equipment', 'POST'), { feature: 'equipment', action: 'create' });
+  assert.deepEqual(getApiPermission('/equipment/12', 'PUT'), { feature: 'equipment', action: 'edit' });
+  assert.deepEqual(getApiPermission('/equipment/12', 'DELETE'), { feature: 'equipment', action: 'delete' });
+  assert.deepEqual(getApiPermission('/loans/12/return', 'PUT'), { feature: 'loans', action: 'edit' });
+  assert.deepEqual(getApiPermission('/attendance/sessions/12/records', 'PUT'), { feature: 'attendance', action: 'edit' });
+  assert.deepEqual(getApiPermission('/calendar-events/12', 'PUT'), { feature: 'calendar', action: 'edit' });
+  assert.deepEqual(getApiPermission('/calendar-events/12', 'DELETE'), { feature: 'calendar', action: 'delete' });
+  assert.deepEqual(getApiPermission('/color-prints/12', 'PATCH'), { feature: 'color_prints', action: 'edit' });
+  assert.deepEqual(getApiPermission('/color-prints/12/use', 'POST'), { feature: 'color_prints', action: 'create' });
+});
