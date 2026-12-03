@@ -48,8 +48,61 @@ const SCHOOL_HOLIDAY_NAMES = [
   'פורים', 'שושן פורים', 'יום העצמאות'
 ];
 
+// HDate.greg() מחזיר Date בחצות לפי השעון המקומי — לכן קוראים אותו בשעון המקומי.
+// (קריאה ב-UTC הקדימה כל חג ביום בשרת שרץ בשעון ישראל.)
 function gregorianDate(date) {
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function addDaysToDate(date, days) {
+  const result = new Date(`${date}T12:00:00Z`);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result.toISOString().slice(0, 10);
+}
+
+/**
+ * מתקן חגים אוטומטיים שנשמרו יום אחד מוקדם מדי (הבאג שלמעלה), בלי למחוק רשומות ובלי לגעת בעריכות.
+ * רשומה שהתאריך שלה שגוי, אבל אותו חג חל בדיוק יום אחרי — מוזזת ליום הנכון.
+ * אם הרשומה הנכונה כבר קיימת, השגויה נמחקת. בטוח להריץ שוב ושוב: רשומות נכונות לא משתנות.
+ */
+async function repairShiftedHolidays(db) {
+  const rows = db.prepare(`
+    SELECT id, title, category, event_date FROM calendar_events
+    WHERE source_sheet = 'חגים אוטומטיים'
+    ORDER BY event_date DESC, id DESC
+  `).all();
+  if (!rows.length) return { moved: 0, removed: 0 };
+
+  const firstDate = rows[rows.length - 1].event_date;
+  const lastDate = addDaysToDate(rows[0].event_date, 1);
+  const correct = new Set(
+    (await generateIsraeliHolidayEvents(firstDate, lastDate)).map(h => `${h.title}|${h.event_date}`)
+  );
+
+  return db.transaction(() => {
+    const exists = db.prepare(`
+      SELECT 1 FROM calendar_events
+      WHERE source_sheet = 'חגים אוטומטיים' AND category = ? AND title = ? AND event_date = ?
+    `);
+    const move = db.prepare('UPDATE calendar_events SET event_date = ? WHERE id = ?');
+    const remove = db.prepare('DELETE FROM calendar_events WHERE id = ?');
+    let moved = 0;
+    let removed = 0;
+    // מהמאוחר למוקדם, כדי שהזזה של יום אחד לא תתנגש ברשומה שעוד לא הוזזה (למשל ימי חנוכה רצופים)
+    for (const row of rows) {
+      if (correct.has(`${row.title}|${row.event_date}`)) continue;
+      const nextDay = addDaysToDate(row.event_date, 1);
+      if (!correct.has(`${row.title}|${nextDay}`)) continue;
+      if (exists.get(row.category, row.title, nextDay)) {
+        remove.run(row.id);
+        removed++;
+      } else {
+        move.run(nextDay, row.id);
+        moved++;
+      }
+    }
+    return { moved, removed };
+  })();
 }
 
 async function generateIsraeliHolidayEvents(startDate, endDate) {
@@ -80,6 +133,10 @@ async function generateIsraeliHolidayEvents(startDate, endDate) {
 }
 
 async function addIsraeliHolidays(db, startDate, endDate) {
+  const repair = await repairShiftedHolidays(db);
+  if (repair.moved || repair.removed) {
+    console.log(`[holidays] תוקנו ${repair.moved + repair.removed} חגים שנשמרו יום מוקדם מדי (הוזזו: ${repair.moved}, כפולים שנמחקו: ${repair.removed})`);
+  }
   const holidays = await generateIsraeliHolidayEvents(startDate, endDate);
   return db.transaction(() => {
     const insert = db.prepare(`
@@ -110,4 +167,4 @@ function getSchoolHoliday(db, date) {
   `).get(date) || null;
 }
 
-module.exports = { addIsraeliHolidays, generateIsraeliHolidayEvents, getSchoolHoliday };
+module.exports = { addIsraeliHolidays, generateIsraeliHolidayEvents, getSchoolHoliday, repairShiftedHolidays };
