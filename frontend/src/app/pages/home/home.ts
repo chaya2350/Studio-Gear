@@ -21,6 +21,13 @@ interface Task {
   completed_at?: string;
 }
 
+interface OnlineUser {
+  id: number;
+  name: string;
+  role_name: string;
+  status: 'active' | 'idle' | 'offline';
+}
+
 interface DashboardStats {
   overdueLoans?: number;
   activeLoans?: number;
@@ -257,6 +264,30 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
             <strong>{{ group.count }}</strong>
           </li>
         </ul>
+      </article>
+
+      <!-- Online users -->
+      <article class="card card--online">
+        <header class="card-header">
+          <span class="card-eyebrow">סטטוס</span>
+          <h2 class="card-title">משתמשות במערכת</h2>
+        </header>
+        <div class="card-body online-list">
+          @if (!onlineUsers().length) {
+            <div class="nil-state"><div class="nil-rule"></div><p>אין נתונים</p></div>
+          } @else {
+            @for (u of onlineUsers(); track u.id) {
+              <div class="online-row">
+                <span class="online-dot" [class.dot-active]="u.status === 'active'" [class.dot-idle]="u.status === 'idle'" [class.dot-offline]="u.status === 'offline'"></span>
+                <span class="online-name">{{ u.name }}</span>
+                <span class="online-role">{{ u.role_name }}</span>
+                <span class="online-status" [class.status-active]="u.status === 'active'" [class.status-idle]="u.status === 'idle'" [class.status-offline]="u.status === 'offline'">
+                  {{ u.status === 'active' ? 'פעילה' : u.status === 'idle' ? 'רדומה' : 'לא מחוברת' }}
+                </span>
+              </div>
+            }
+          }
+        </div>
       </article>
 
     </div>
@@ -602,6 +633,32 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
     .class-count-track { height:8px; border-radius:10px; background:var(--surface-3); overflow:hidden; }
     .class-count-track span { display:block; height:100%; border-radius:inherit; background:var(--grad-primary); transition:width .25s ease; }
     .class-count-list strong { color:var(--primary); text-align:left; font-variant-numeric:tabular-nums; }
+
+    /* ── online users card ── */
+    .online-list { padding: 6px 0 10px; }
+    .online-row {
+      display: grid;
+      grid-template-columns: 10px 1fr auto auto;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 24px;
+      transition: background .15s;
+      &:hover { background: var(--surface-2); }
+    }
+    .online-dot {
+      width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+    }
+    .dot-active  { background: #22c55e; box-shadow: 0 0 0 2px #dcfce7; }
+    .dot-idle    { background: #f59e0b; box-shadow: 0 0 0 2px #fef3c7; }
+    .dot-offline { background: var(--border); }
+    .online-name { font-size: .875rem; font-weight: 600; color: var(--text); }
+    .online-role { font-size: .72rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .online-status {
+      font-size: .68rem; font-weight: 800; padding: 2px 8px; border-radius: 20px; white-space: nowrap;
+    }
+    .status-active  { background: #dcfce7; color: #166534; }
+    .status-idle    { background: #fef3c7; color: #92400e; }
+    .status-offline { background: var(--surface-2); color: var(--text-muted); }
 
     /* ══════════════════════════════════════════════════════
        CARD (base)
@@ -1013,6 +1070,8 @@ export class HomeComponent implements OnInit, OnDestroy {
   readonly birthdays = signal<BirthdayStudent[]>([]);
   readonly classesLoading = signal(true);
   readonly classCounts = signal<{ parallel: string; label: string; count: number }[]>([]);
+  readonly onlineUsers = signal<OnlineUser[]>([]);
+  private onlineInterval: ReturnType<typeof setInterval> | null = null;
   readonly dashboardOrder = signal<DashboardWidgetKey[]>(['tasks', 'events', 'classes']);
   readonly dashboardVisibility = signal<Record<DashboardWidgetKey, boolean>>({ tasks: true, events: true, classes: true });
   readonly dashboardWidgets: { key: DashboardWidgetKey; label: string }[] = [
@@ -1115,6 +1174,9 @@ export class HomeComponent implements OnInit, OnDestroy {
     }
     else this.classesLoading.set(false);
 
+    this.loadOnlineUsers();
+    this.onlineInterval = setInterval(() => this.loadOnlineUsers(), 30000);
+
     // Welcome toast — show for 3.5 seconds
     setTimeout(() => this.toastVisible.set(true), 300);
     setTimeout(() => this.toastVisible.set(false), 3800);
@@ -1122,6 +1184,14 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     Object.values(this._countUpTimers).forEach(id => clearInterval(id));
+    if (this.onlineInterval) clearInterval(this.onlineInterval);
+  }
+
+  private loadOnlineUsers(): void {
+    this.http.get<OnlineUser[]>('/api/users/online').subscribe({
+      next: users => this.onlineUsers.set(users),
+      error: () => {},
+    });
   }
 
   daysUntil(dateStr: string): number {

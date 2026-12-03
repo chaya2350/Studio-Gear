@@ -129,6 +129,8 @@ db.exec(`
   );
 `);
 db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString());
+const sessionCols2 = db.prepare('PRAGMA table_info(sessions)').all().map(c => c.name);
+if (!sessionCols2.includes('last_seen')) db.exec('ALTER TABLE sessions ADD COLUMN last_seen TEXT');
 
 app.use(cors());
 app.use(express.json());
@@ -185,12 +187,14 @@ function authenticate(req, res, next) {
   const token = getSessionToken(req);
   if (!token) return res.status(401).json({ error: 'נדרשת התחברות' });
 
+  const tokenHash = createHash('sha256').update(token).digest('hex');
   const user = db.prepare(`
     SELECT u.id, u.name, u.email, u.role, u.coordinator_track
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1
-  `).get(createHash('sha256').update(token).digest('hex'), new Date().toISOString());
+  `).get(tokenHash, new Date().toISOString());
   if (!user) return res.status(401).json({ error: 'פג תוקף ההתחברות, יש להתחבר מחדש' });
+  db.prepare('UPDATE sessions SET last_seen = ? WHERE token_hash = ?').run(new Date().toISOString(), tokenHash);
   req.user = user;
   next();
 }
@@ -1571,6 +1575,31 @@ app.patch('/api/tasks/:id/completion', (req, res) => {
 
 app.get('/api/auth/me', (req, res) => {
   res.json({ ...req.user, role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
+});
+
+// ── Online users — מי נמצאת במערכת כרגע ──────────────────────
+app.get('/api/users/online', (req, res) => {
+  const now = new Date();
+  const activeThreshold = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
+  const users = db.prepare(`
+    SELECT u.id, u.name, u.role, r.name AS role_name,
+      MAX(s.expires_at) AS last_session,
+      MAX(s.last_seen) AS last_seen
+    FROM users u
+    LEFT JOIN system_roles r ON r.role_key = u.role
+    LEFT JOIN sessions s ON s.user_id = u.id AND s.expires_at > ?
+    WHERE u.active = 1
+    GROUP BY u.id
+    ORDER BY u.name
+  `).all(now.toISOString());
+  res.json(users.map(u => ({
+    id: u.id,
+    name: u.name,
+    role_name: u.role_name || u.role,
+    status: !u.last_session ? 'offline'
+      : u.last_seen && u.last_seen >= activeThreshold ? 'active'
+      : 'idle'
+  })));
 });
 
 app.get('/api/users', (req, res) => {
@@ -4888,10 +4917,19 @@ app.post('/api/teachers', (req, res) => {
   const specialization = checkedSpecialization.value;
   const phone = String(req.body?.phone || '').trim() || null;
   const email = String(req.body?.email || '').trim() || null;
+
+  // ת.ז. אוטומטי — מספר רץ מ-900001 כדי לא להתנגש עם ת.ז. אמיתיות
+  const autoIdRow = db.prepare("SELECT MAX(CAST(id_number AS INTEGER)) AS mx FROM teachers WHERE id_number GLOB '[0-9]*'").get();
+  const autoId = String(Math.max(900001, (autoIdRow?.mx || 900000) + 1));
+
+  // סיסמה אוטומטית — 8 תווים קריאים
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const autoCode = Array.from({ length: 8 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
+
   try {
-    const result = db.prepare('INSERT INTO teachers (name, subject, specialization, phone, email) VALUES (?, ?, ?, ?, ?)')
-      .run(name, subject, specialization, phone, email);
-    res.json({ id: result.lastInsertRowid, name, subject, specialization, phone, email });
+    const result = db.prepare('INSERT INTO teachers (name, subject, specialization, phone, email, id_number, teacher_code) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(name, subject, specialization, phone, email, autoId, autoCode);
+    res.json({ id: result.lastInsertRowid, name, subject, specialization, phone, email, id_number: autoId, teacher_code: autoCode });
   } catch {
     res.status(400).json({ error: 'מורה עם שם זה כבר קיימת' });
   }

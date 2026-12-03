@@ -888,6 +888,8 @@ class="section-tab"
             <span *ngIf="t.specialization" class="teacher-meta">תחום: {{ t.specialization }}</span>
             <span *ngIf="t.email" class="teacher-meta">{{ t.email }}</span>
             <span *ngIf="t.phone" class="teacher-meta">{{ t.phone }}</span>
+            <span *ngIf="t.id_number" class="teacher-meta teacher-id">ת.ז: {{ t.id_number }}</span>
+            <span *ngIf="t.teacher_code" class="teacher-meta teacher-code">סיסמה: {{ t.teacher_code }}</span>
           </div>
           <div class="teacher-list-actions">
             <button class="btn btn-secondary btn-xs" (click)="startEditTeacher(t)" title="עריכה">✎</button>
@@ -901,6 +903,8 @@ class="section-tab"
                                      [(value)]="editTeacherDraft.specialization"></app-specialization-picker>
           <input [(ngModel)]="editTeacherDraft.email" class="inline-input" placeholder="מייל">
           <input [(ngModel)]="editTeacherDraft.phone" class="inline-input" placeholder="טלפון">
+          <input [(ngModel)]="editTeacherDraft.id_number" class="inline-input" placeholder="ת.ז.">
+          <input [(ngModel)]="editTeacherDraft.teacher_code" class="inline-input" placeholder="סיסמה">
           <button class="btn btn-primary btn-xs" (click)="saveTeacher(t.id)">שמור</button>
           <button class="btn btn-secondary btn-xs" (click)="editingTeacherId.set(0)">ביטול</button>
         </ng-container>
@@ -1100,7 +1104,10 @@ color: var(--text-muted); cursor: pointer; transition: color var(--transition), 
 .teacher-color-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
 .teacher-list-info { flex: 1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   strong { font-size: 0.9rem; }
-  .teacher-meta { font-size: 0.78rem; color: var(--text-muted); } }
+  .teacher-meta { font-size: 0.78rem; color: var(--text-muted); }
+  .teacher-id { background: var(--surface-2); padding: 1px 6px; border-radius: 4px; }
+  .teacher-code { background: #fef3c7; color: #92400e; padding: 1px 6px; border-radius: 4px; font-weight: 700; }
+}
 .teacher-list-actions { display: flex; gap: 5px; }
 .btn-xs { padding: 4px 9px; font-size: 0.78rem; }
 .inline-specialization { flex-basis: 100%; }
@@ -2041,7 +2048,7 @@ newTeacherIdNumber = '';
 savingTeacher = signal(false);
 teacherMsg = signal<string | null>(null);
 editingTeacherId = signal(0);
-editTeacherDraft = { name: '', subject: '', specialization: '', email: '', phone: '' };
+editTeacherDraft = { name: '', subject: '', specialization: '', email: '', phone: '', id_number: '', teacher_code: '' };
 editTeacherSpecializationText = '';
 draggingTeachers = signal(false);
 importingTeachers = signal(false);
@@ -2230,7 +2237,7 @@ createTeacher() {
 
 startEditTeacher(t: any) {
   this.editingTeacherId.set(t.id);
-  this.editTeacherDraft = { name: t.name, subject: t.subject || '', specialization: t.specialization || '', email: t.email || '', phone: t.phone || '' };
+  this.editTeacherDraft = { name: t.name, subject: t.subject || '', specialization: t.specialization || '', email: t.email || '', phone: t.phone || '', id_number: t.id_number || '', teacher_code: t.teacher_code || '' };
 }
 
 saveTeacher(id: number) {
