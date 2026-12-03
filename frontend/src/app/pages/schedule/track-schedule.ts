@@ -33,12 +33,60 @@ interface TrackScheduleSlot {
         <p class="subtitle">מערכת שבועית נפרדת לכל מסלול ושנה</p>
       </div>
       <div class="header-actions">
+        <input #importInput type="file" accept=".xlsx,.xls" hidden (change)="onImportFile($event)" />
+        <button class="btn btn-secondary no-print" type="button" [disabled]="importing()" (click)="importInput.click()">ייבוא מאקסל</button>
         <button class="btn btn-secondary no-print" type="button" (click)="print()">הדפסה</button>
         <a routerLink="/schedule" class="btn btn-secondary no-print">חזרה למערכת השעות</a>
       </div>
     </div>
 
     <p *ngIf="pageError()" class="alert alert-error" role="alert">{{ pageError() }}</p>
+    <section *ngIf="importResult() as result" class="card no-print" role="status">
+      <h2>{{ result.applied ? 'הייבוא הושלם' : 'תצוגה מקדימה לייבוא' }}</h2>
+      <p>
+        {{ result.lessons }} שיעורים
+        <ng-container *ngIf="result.removed"> · יוחלפו/הוחלפו {{ result.removed }} שיעורים קיימים</ng-container>
+      </p>
+      <p *ngIf="result.applied">המערכת שיובאה חוזרת מדי שבוע, ולכן היא חלה על כל השבועות הבאים עד סוף השנה ואין צורך להשלים אותה ידנית.</p>
+      <ul *ngIf="result.warnings.length">
+        <li *ngFor="let warning of result.warnings">{{ warning }}</li>
+      </ul>
+      <div class="timetable-actions">
+        <button *ngIf="!result.applied" class="btn btn-primary" type="button"
+          [disabled]="importing() || hasUnresolved(result)" (click)="confirmImport()">אישור וייבוא</button>
+        <button class="btn btn-secondary" type="button" (click)="cancelImport()">{{ result.applied ? 'סגירה' : 'ביטול' }}</button>
+      </div>
+    </section>
+
+    <ng-container *ngIf="importResult() as result">
+    <div *ngIf="hasUnresolved(result)" class="import-modal-backdrop no-print">
+      <div class="card import-modal" role="dialog" aria-modal="true" aria-label="התאמת שמות מהקובץ">
+        <h2>יש להתאים שמות מהקובץ</h2>
+        <div *ngFor="let name of result.unresolved_tracks" class="import-choice">
+          <strong>מסלול "{{ name }}" לא זוהה — לאיזה מסלול הוא שייך?</strong>
+          <select [ngModel]="trackChoices[name]" (ngModelChange)="trackChoices[name] = $event">
+            <option value="">בחירה…</option>
+            <option *ngFor="let track of tracks()" [value]="track.id">{{ track.name }}</option>
+            <option value="skip">דילוג על שיעורי המסלול הזה</option>
+          </select>
+        </div>
+        <div *ngFor="let name of result.unresolved_teachers" class="import-choice">
+          <strong>המורה "{{ name }}" לא זוהתה — מי היא?</strong>
+          <input type="search" placeholder="חיפוש מורה…" [ngModel]="teacherSearch[name]"
+            (ngModelChange)="teacherSearch[name] = $event" />
+          <select size="5" [ngModel]="teacherChoices[name]" (ngModelChange)="teacherChoices[name] = $event">
+            <option *ngFor="let teacher of filteredTeachers(name)" [value]="teacher.id">{{ teacher.name }}</option>
+            <option value="new">➕ הוספת מורה חדשה בשם "{{ name }}" (התמחות: שם המסלול)</option>
+            <option value="skip">דילוג על השיעורים של מורה זו</option>
+          </select>
+        </div>
+        <div class="timetable-actions">
+          <button class="btn btn-primary" type="button" [disabled]="importing() || !choicesComplete(result)" (click)="applyChoices()">המשך</button>
+          <button class="btn btn-secondary" type="button" (click)="cancelImport()">ביטול</button>
+        </div>
+      </div>
+    </div>
+    </ng-container>
     <div *ngIf="loadingMeta()" class="loading-state" role="status" aria-label="טעינת מסלולים ושעות">
       <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
     </div>
@@ -117,15 +165,6 @@ interface TrackScheduleSlot {
                      [style.height.px]="timelineItemHeight(period.start_time, period.end_time)">
                   {{ periodAvailability(dayIndex, period) === 'kodesh' ? 'קודש' : 'הוראה' }}
                 </div>
-                <button *ngFor="let period of addablePeriods(dayIndex)" type="button"
-                        class="timeline-add-slot no-print"
-                        [style.top.px]="timelineItemPosition(period.start_time)"
-                        [style.height.px]="timelineItemHeight(period.start_time, period.end_time)"
-                        [attr.aria-label]="'הוספת שיעור ביום ' + days[dayIndex] + ' בשעה ' + period.start_time"
-                        [title]="'הוספת שיעור · ' + period.name + ' · יום ' + days[dayIndex]"
-                        (click)="openAdd(dayIndex, period)">
-                  <span aria-hidden="true">+</span>
-                </button>
                 <article *ngFor="let slot of slotsForDay(dayIndex)"
                          class="lesson-card"
                          [style.top.px]="timelineItemPosition(slot.start_time)"
@@ -213,6 +252,9 @@ interface TrackScheduleSlot {
     </div>
   `,
   styles: [`
+    .import-modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: grid; place-items: center; z-index: 50; }
+    .import-modal { width: min(560px, 92vw); max-height: 85vh; overflow: auto; }
+    .import-choice { display: grid; gap: .4rem; margin-bottom: 1rem; }
     .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .selector-card { display: flex; align-items: end; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
     .selector-card label, .editor-grid label { display: grid; gap: 6px; min-width: 180px; }
@@ -242,8 +284,6 @@ interface TrackScheduleSlot {
     .timeline-gridline { position: absolute; right: 0; left: 0; z-index: 0; border-top: 1px solid var(--border); pointer-events: none; }
     .timeline-blocked { position: absolute; right: 2px; left: 2px; z-index: 1; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; border-radius: 5px; background: var(--surface-2); color: var(--text-muted); font-size: .72rem; opacity: .8; pointer-events: none; }
     .blocked-instruction { background: var(--primary-light); }
-    .timeline-add-slot { position: absolute; right: 4px; left: 4px; z-index: 1; display: grid; place-items: center; min-height: 28px; padding: 2px 6px; border: 1px dashed var(--primary); border-radius: 6px; background: var(--surface); color: var(--primary); opacity: .28; cursor: pointer; font: inherit; font-size: 1.15rem; font-weight: 800; }
-    .timeline-add-slot:hover, .timeline-add-slot:focus-visible { z-index: 3; background: var(--primary-light); opacity: 1; outline: 2px solid var(--primary); outline-offset: 1px; }
     .lesson-card { position: absolute; right: 4px; left: 4px; z-index: 2; box-sizing: border-box; display: grid; align-content: start; gap: 1px; overflow: hidden; padding: 4px 6px; border: 1px solid var(--primary); border-radius: 8px; background: var(--surface); color: var(--text); text-align: right; }
     .lesson-card strong, .lesson-card > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lesson-card strong { color: var(--primary); font-size: .8rem; line-height: 1.2; }
@@ -369,6 +409,94 @@ export class TrackScheduleComponent implements OnInit {
       },
       error: error => this.pageError.set(error.error?.error || 'טעינת שעות קודש/הוראה נכשלה')
     });
+    this.loadMeta();
+  }
+
+  importFile: File | null = null;
+  importing = signal(false);
+  importResult = signal<{
+    dry_run: boolean; applied: boolean; lessons: number; removed: number;
+    unresolved_tracks: string[]; unresolved_teachers: string[];
+    years: { track: string; study_year: string; lessons: number }[]; warnings: string[];
+  } | null>(null);
+  private trackMap: Record<string, number | null> = {};
+  private teacherMap: Record<string, number | 'new' | null> = {};
+  trackChoices: Record<string, string> = {};
+  teacherChoices: Record<string, string> = {};
+  teacherSearch: Record<string, string> = {};
+
+  hasUnresolved(result: { unresolved_tracks: string[]; unresolved_teachers: string[] }) {
+    return result.unresolved_tracks.length > 0 || result.unresolved_teachers.length > 0;
+  }
+
+  filteredTeachers(name: string) {
+    const term = (this.teacherSearch[name] || '').trim().toLocaleLowerCase('he');
+    return this.teachers().filter(teacher => !term || teacher.name.toLocaleLowerCase('he').includes(term));
+  }
+
+  choicesComplete(result: { unresolved_tracks: string[]; unresolved_teachers: string[] }) {
+    return result.unresolved_tracks.every(name => this.trackChoices[name]) &&
+      result.unresolved_teachers.every(name => this.teacherChoices[name]);
+  }
+
+  applyChoices() {
+    const result = this.importResult();
+    if (!result || !this.choicesComplete(result)) return;
+    for (const name of result.unresolved_tracks) {
+      this.trackMap[name] = this.trackChoices[name] === 'skip' ? null : Number(this.trackChoices[name]);
+    }
+    for (const name of result.unresolved_teachers) {
+      this.teacherMap[name] = ['skip', 'new'].includes(this.teacherChoices[name])
+        ? (this.teacherChoices[name] === 'new' ? 'new' : null)
+        : Number(this.teacherChoices[name]);
+    }
+    this.runImport(true);
+  }
+
+  onImportFile(event: Event) {
+    const input = event.target as HTMLInputElement;
+    this.importFile = input.files?.[0] || null;
+    input.value = '';
+    this.trackMap = {};
+    this.teacherMap = {};
+    this.trackChoices = {};
+    this.teacherChoices = {};
+    this.teacherSearch = {};
+    if (this.importFile) this.runImport(true);
+  }
+
+  confirmImport() {
+    this.runImport(false);
+  }
+
+  cancelImport() {
+    this.importFile = null;
+    this.importResult.set(null);
+  }
+
+  private runImport(dryRun: boolean) {
+    if (!this.importFile) return;
+    this.importing.set(true);
+    this.pageError.set('');
+    this.api.importTrackSchedule(this.importFile, dryRun, this.trackMap, this.teacherMap).subscribe({
+      next: result => {
+        this.importing.set(false);
+        this.importResult.set(result);
+        if (result.applied) {
+          this.importFile = null;
+          this.loadMeta();
+        }
+      },
+      error: error => {
+        this.importing.set(false);
+        this.importResult.set(null);
+        this.pageError.set(error.error?.error || 'ייבוא המערכת נכשל');
+      }
+    });
+  }
+
+  private loadMeta() {
+    this.loadingMeta.set(true);
     this.api.getTrackScheduleMeta().subscribe({
       next: meta => {
         this.tracks.set(meta.tracks);
@@ -376,7 +504,9 @@ export class TrackScheduleComponent implements OnInit {
         this.periods.set(meta.periods);
         this.rooms.set(meta.rooms);
         this.roomDefaults.set(meta.room_defaults);
-        const trackId = this.selectableTracks()[0]?.id ?? null;
+        const current = this.selectedTrackId();
+        const trackId = this.selectableTracks().some(track => track.id === current)
+          ? current : this.selectableTracks()[0]?.id ?? null;
         this.selectedTrackId.set(trackId);
         if (trackId !== null) this.loadSchedule(trackId, this.selectedYear());
         this.loadingMeta.set(false);
@@ -440,15 +570,6 @@ export class TrackScheduleComponent implements OnInit {
 
   unavailablePeriods(day: number) {
     return this.lessonPeriods().filter(period => this.periodAvailability(day, period) !== 'track');
-  }
-
-  addablePeriods(day: number) {
-    return this.lessonPeriods().filter(period =>
-      this.periodAvailability(day, period) === 'track' &&
-      !this.slotsForDay(day).some(slot =>
-        slot.start_time < period.end_time && slot.end_time > period.start_time
-      )
-    );
   }
 
   timelineHeight() {
