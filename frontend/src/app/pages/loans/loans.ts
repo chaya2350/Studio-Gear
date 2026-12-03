@@ -365,8 +365,8 @@ this.api.getOverdueLoans().subscribe(d => this.overdueCount.set(d.length));
 },
 error: (e) => {
 if (e.status === 402) {
-const msg = `נדרש תשלום קנס איחור של ${e.error.chargeAmount} ₪ לפני החזרה.\nניתן לבצע תשלום מדף פרטי הציוד.`;
-alert(msg);
+// החיוב מתבצע בדף הציוד — ההחזרה תירשם רק אחרי אישור חברת האשראי
+this.router.navigate(['/equipment', l.equipment_id], { queryParams: { pay: '1' } });
 } else {
 alert(e.error?.error || 'שגיאה');
 }

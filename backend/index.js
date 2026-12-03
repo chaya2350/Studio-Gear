@@ -50,6 +50,13 @@ const { saveStudentPhoto, clearStudentPhoto } = require('./student-photo');
 const { initializeMessageAttachments, attachmentUpload, insertAttachment, findAttachment } = require('./message-attachments');
 const { initializeMessageReplies, findReplyTarget, editOwnMessage } = require('./message-replies');
 const { createBackup } = require('./backup');
+const { countStudentsToReorder, normalizeStudentNameOrder, nameSearchCondition } = require('./student-name-order');
+const { initializeStudentFees, registerStudentFeeRoutes } = require('./student-fees');
+const { initializePaymentSchema, paymentConfigFromEnv, computeLoanCharge, createPaymentProvider, createPaymentService, registerPublicPaymentPages } = require('./payments');
+const {
+  buildPrintData, smtpConfigFromEnv, emailTeacherSchedules,
+  weekStartOf: schedulePrintWeekStart, isValidDate: isValidPrintDate
+} = require('./schedule-print');
 const {
   initializeEquipmentMaintenance, getEquipmentMaintenanceSummary,
   registerEquipmentMaintenanceRoutes
@@ -62,6 +69,7 @@ const {
   permissionMapFromRows,
   initializePermissionSchema
 } = require('./permissions');
+const { initializeUserActivity, createPresenceTracker, israelToday } = require('./user-presence');
 
 const dataDir = process.env.STUDIO_DATA_DIR || __dirname;
 const uploadsDir = process.env.STUDIO_DATA_DIR
@@ -101,6 +109,11 @@ const app = express();
 const db = new Database(path.join(dataDir, 'studio.db'));
 initializeAuthSchema(db);
 initializePermissionSchema(db);
+initializeUserActivity(db);
+const presence = createPresenceTracker(db, {
+  featureLabels: Object.fromEntries(PERMISSION_CATALOG.map(({ key, label }) => [key, label]))
+});
+presence.purgeOld();
 db.exec(`
   CREATE TABLE IF NOT EXISTS uploaded_file_permissions (
     filename TEXT PRIMARY KEY,
@@ -120,7 +133,7 @@ const frontendDir = path.join(__dirname, '../frontend/dist/frontend/browser');
 if (fs.existsSync(frontendDir)) {
   app.use(express.static(frontendDir));
   app.use((req, res, next) => {
-    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return next();
+    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/payment-gateway/')) return next();
     res.sendFile(path.join(frontendDir, 'index.html'));
   });
 }
@@ -200,6 +213,7 @@ function createUserSession(user, res, remember) {
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
     .run(createHash('sha256').update(token).digest('hex'), user.id, expiresAt);
   appendSessionCookie(res, token, remember);
+  presence.recordLogin(user.id);
   return {
     id: user.id,
     name: user.name,
@@ -223,6 +237,8 @@ function authorizeApi(req, res, next) {
 
 function authorizePermission(req, res, next) {
   if (req.user.role === 'admin' || ['HEAD', 'OPTIONS'].includes(req.method) || req.path === '/auth/me' || req.path === '/stats') return next();
+  // דיווח נוכחות של המשתמשת עצמה — מותר לכל משתמשת מחוברת
+  if (req.method === 'POST' && (req.path === '/presence/heartbeat' || req.path === '/presence/leave')) return next();
   const required = getApiPermission(req.path, req.method);
   if (!required) return res.status(403).json({ error: 'לא הוגדרה הרשאה לפעולה זו' });
   const permissions = getUserPermissions(req.user.role);
@@ -289,14 +305,79 @@ app.post('/api/auth/logout', (req, res) => {
   if (!isAllowedOrigin(req)) return res.status(403).json({ error: 'מקור הבקשה אינו מורשה' });
   const token = getSessionToken(req);
   if (token) {
-    db.prepare('DELETE FROM sessions WHERE token_hash = ?')
-      .run(createHash('sha256').update(token).digest('hex'));
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const session = db.prepare('SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?')
+      .get(tokenHash, new Date().toISOString());
+    db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash);
+    if (session) {
+      presence.recordLogout(session.user_id);
+      // מתנתקת מכל הלשוניות רק אם אין לה עוד חיבור פעיל
+      const stillLoggedIn = db.prepare('SELECT 1 FROM sessions WHERE user_id = ? AND expires_at > ?')
+        .get(session.user_id, new Date().toISOString());
+      if (!stillLoggedIn) presence.forgetUser(session.user_id);
+    }
   }
   appendSessionCookie(res, '', false, true);
   res.json({ success: true });
 });
 
 app.use('/api', authenticate, authorizeApi, authorizePermission);
+
+// יומן פעילות: כל פעולת שינוי שהצליחה נרשמת למשתמשת שביצעה אותה
+app.use('/api', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.startsWith('/presence/')) {
+    // Express משחזר את req.url אחרי המידלוור, לכן שומרים את הנתיב היחסי ל-/api כבר עכשיו
+    const { method, path: apiPath } = req;
+    const userId = req.user.id;
+    res.on('finish', () => {
+      if (res.statusCode >= 400) return;
+      try {
+        const feature = getApiPermission(apiPath, method)?.feature;
+        presence.recordAction(userId, method, apiPath, feature);
+      } catch (error) {
+        console.error('Could not record user activity:', error.message);
+      }
+    });
+  }
+  next();
+});
+
+app.post('/api/presence/heartbeat', (req, res) => {
+  if (!presence.heartbeat(req.user.id, req.body)) return res.status(400).json({ error: 'נתוני נוכחות לא תקינים' });
+  res.status(204).end();
+});
+
+app.post('/api/presence/leave', (req, res) => {
+  presence.leave(req.user.id, String(req.body?.tabId || ''));
+  res.status(204).end();
+});
+
+// מי במערכת עכשיו — מנהלת בלבד (authorizeApi חוסם /users למי שאינה מנהלת)
+app.get('/api/users/presence', (req, res) => {
+  const users = db.prepare(`
+    SELECT u.id, u.name, u.email, u.role, r.name AS role_name, u.active
+    FROM users u LEFT JOIN system_roles r ON r.role_key = u.role
+    WHERE u.active = 1
+  `).all();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ now: new Date().toISOString(), users: presence.snapshot(users) });
+});
+
+// מה משתמשת עשתה ביום מסוים (ברירת מחדל: היום) — מנהלת בלבד
+app.get('/api/users/:id/activity', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ error: 'מזהה משתמשת לא תקין' });
+  const user = db.prepare('SELECT id, name FROM users WHERE id = ?').get(id);
+  if (!user) return res.status(404).json({ error: 'המשתמשת לא נמצאה' });
+  const date = req.query.date === undefined ? israelToday(Date.now()) : String(req.query.date);
+  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : null;
+  if (!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
+    return res.status(400).json({ error: 'תאריך לא תקין' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ user, ...presence.statusOf(id), ...presence.dayActivity(id, date) });
+});
+
 app.use('/uploads', express.static(uploadsDir));
 
 app.get('/api/permissions', (req, res) => {
@@ -950,7 +1031,8 @@ app.get('/api/activity', (req, res) => {
     schedule: 'schedule',
     calendar: 'calendar',
     page: 'pages',
-    message: 'messages'
+    message: 'messages',
+    fees: 'fees'
   };
   res.json(rows.filter(row => {
     const feature = itemPermissions[row.item_type];
@@ -1478,7 +1560,10 @@ app.put('/api/users/:id', (req, res) => {
 
   db.prepare('UPDATE users SET role = ?, active = ?, coordinator_track = ? WHERE id = ?')
     .run(role, Number(active), ['admin','secretary','laborant'].includes(role) ? null : (req.body?.coordinator_track || null), id);
-  if (!active) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  if (!active) {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+    presence.forgetUser(id);
+  }
   res.json({ success: true });
 });
 
@@ -1517,7 +1602,11 @@ app.delete('/api/users/:id', (req, res) => {
     if (activeAdmins <= 1) return res.status(400).json({ error: 'חייבת להישאר לפחות מנהלת מערכת פעילה אחת' });
   }
 
-  db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  db.transaction(() => {
+    db.prepare('DELETE FROM user_activity WHERE user_id = ?').run(id);
+    db.prepare('DELETE FROM users WHERE id = ?').run(id);
+  })();
+  presence.forgetUser(id);
   res.json({ success: true });
 });
 
@@ -1534,6 +1623,7 @@ app.post('/api/users/:id/password', (req, res) => {
     db.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?').run(salt, hash, id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
   })();
+  presence.forgetUser(id);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true });
 });
@@ -1551,6 +1641,7 @@ app.post('/api/users/:id/reset-password', (req, res) => {
     db.prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?').run(salt, hash, id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
   })();
+  presence.forgetUser(id);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ password: temporary });
 });
@@ -1707,6 +1798,32 @@ if (!studentCols.includes('wedding_date'))   db.exec('ALTER TABLE students ADD C
 if (!studentCols.includes('wedding_venue'))  db.exec('ALTER TABLE students ADD COLUMN wedding_venue TEXT');
 initializeStudentPromotionSchema(db);
 
+// שמות תלמידות בסדר "משפחה פרטי". רץ בכל הפעלה ולא משנה כלום אם הכול כבר מסודר;
+// לפני שינוי ראשון נשמר עותק של המסד בתיקיית backups.
+function reorderStudentNames() {
+  const pending = countStudentsToReorder(db);
+  if (!pending) return 0;
+  const backupsDir = path.join(dataDir, 'backups');
+  fs.mkdirSync(backupsDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupFile = path.join(backupsDir, `before-family-name-order-${stamp}.db`);
+  db.prepare('VACUUM INTO ?').run(backupFile);
+  const changed = normalizeStudentNameOrder(db);
+  console.log(`Student names reordered to family-first: ${changed} (backup: ${backupFile})`);
+  return changed;
+}
+reorderStudentNames();
+
+// ── סליקה (PeleCard / מצב בדיקה) ──
+initializePaymentSchema(db);
+const paymentConfig = paymentConfigFromEnv();
+const payments = createPaymentService(db, createPaymentProvider(paymentConfig));
+registerPublicPaymentPages(app, payments);
+console.log(`Payments: ${paymentConfig.provider}${paymentConfig.provider === 'mock' ? ' (test mode - no real charges)' : ''}`);
+function paymentPublicBase(req) {
+  return paymentConfig.publicBaseUrl || `${req.protocol}://${req.get('host')}`;
+}
+
 initializeWeddings(db);
 function refreshWeddingStatuses() {
   updateDueWeddings(db, todayInIsrael());
@@ -1781,8 +1898,10 @@ app.get('/api/students', (req, res) => {
     ? req.user.coordinator_track : null;
 
   if (q) {
-    let rows = db.prepare(`SELECT * FROM students WHERE id_number LIKE ? OR name LIKE ? LIMIT 20`)
-      .all(`%${q}%`, `%${q}%`);
+    const query = String(q);
+    const byName = nameSearchCondition('name', query);
+    let rows = db.prepare(`SELECT * FROM students WHERE id_number LIKE ? OR ${byName.sql} ORDER BY name LIMIT 20`)
+      .all(`%${query}%`, ...byName.params);
     if (coordinatorTrack) rows = rows.filter(s => (s.track || '').includes(coordinatorTrack));
     return res.json(rows.map(mapStudentRow));
   }
@@ -1801,7 +1920,8 @@ app.get('/api/search', (req, res) => {
     ? req.user.coordinator_track : null;
   const students = permissions.students?.view
     ? (() => {
-        let rows = db.prepare('SELECT id_number, name, track, year FROM students WHERE name LIKE ? OR id_number LIKE ? LIMIT 5').all(like, like).map(mapStudentRow);
+        const byName = nameSearchCondition('name', q);
+        let rows = db.prepare(`SELECT id_number, name, track, year FROM students WHERE ${byName.sql} OR id_number LIKE ? ORDER BY name LIMIT 5`).all(...byName.params, like).map(mapStudentRow);
         if (coordinatorTrack) rows = rows.filter(s => (s.track || '').includes(coordinatorTrack));
         return rows;
       })()
@@ -1815,7 +1935,10 @@ app.get('/api/search', (req, res) => {
     WHERE c.code LIKE ? LIMIT 5
   `).all(like) : [];
   const teachers = permissions.teachers?.view
-    ? db.prepare('SELECT * FROM teachers WHERE name LIKE ? OR subject LIKE ? ORDER BY name LIMIT 5').all(like, like)
+    ? (() => {
+        const byName = nameSearchCondition('name', q);
+        return db.prepare(`SELECT * FROM teachers WHERE ${byName.sql} OR subject LIKE ? ORDER BY name LIMIT 5`).all(...byName.params, like);
+      })()
     : [];
   // חיפוש בדפים אישיים — רק דפים שהמשתמשת רשאית לראות
   const pages = permissions.pages?.view ? db.prepare(`
@@ -1936,9 +2059,12 @@ app.post('/api/students', (req, res) => {
   logActivity(req.user.id, 'נרשמה תלמידה חדשה', 'student', id_number, 'נוספה למערכת');
   // צור רשומת הדפסה צבעונית אוטומטית (0/20)
   if (name && name.trim()) {
+    // השם שמור "משפחה פרטי"; עדיפות לשדות הנפרדים אם נשלחו
     const nameParts = name.trim().split(/\s+/);
-    const cpFamily  = nameParts.length > 1 ? nameParts[nameParts.length - 1] : name.trim();
-    const cpFirst   = nameParts.length > 1 ? nameParts.slice(0, -1).join(' ') : name.trim();
+    const sentFamily = String(req.body?.family_name || '').trim().replace(/\s+/g, ' ');
+    const sentFirst  = String(req.body?.first_name  || '').trim().replace(/\s+/g, ' ');
+    const cpFamily  = sentFamily || nameParts[0];
+    const cpFirst   = sentFirst || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : name.trim());
     const cpYear    = year || 'ללא שנה';
     const cpTrack   = track || 'ללא מסלול';
     db.prepare(`INSERT OR IGNORE INTO color_prints (student_name, family_name, track, year_group, quota, used, updated_at) VALUES (?, ?, ?, ?, 20, 0, datetime('now'))`).run(cpFirst, cpFamily, cpTrack, cpYear);
@@ -2823,6 +2949,8 @@ app.post('/api/students/import', xlsxUpload.single('file'), (req, res) => {
       }
     });
     importMany(rows);
+    // תלמידות קיימות ששמן נשמר בעבר בסדר "פרטי משפחה" ועכשיו יש להן שדה שם משפחה
+    normalizeStudentNameOrder(db);
     res.json({
       imported, skipped, withBirthDate, withAddress, withPhoneCode,
       withGovPassword, mergedExisting, addedExtraFields, total: rows.length
@@ -3001,6 +3129,28 @@ app.get('/api/subcategories/:category', (req, res) => {
 });
 
 // ?? Loans ??????????????????????????????????????????????????
+app.get('/api/loans/payment-config', (_req, res) => {
+  res.json({ provider: paymentConfig.provider, enabled: paymentConfig.provider !== 'disabled', isTest: paymentConfig.provider === 'mock' });
+});
+
+app.post('/api/loans/payment-sessions', async (req, res) => {
+  try {
+    res.json(await payments.startTokenizeSession({ userId: req.user.id, publicBaseUrl: paymentPublicBase(req) }));
+  } catch (error) {
+    if (error.cause) console.error('Payment session failed:', error.cause);
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'שגיאה בפתיחת עמוד התשלום' });
+  }
+});
+
+app.post('/api/loans/payment-sessions/:id/confirm', async (req, res) => {
+  try {
+    res.json(await payments.confirmTokenizeSession(req.params.id, req.user.id));
+  } catch (error) {
+    if (error.cause) console.error('Payment confirm failed:', error.cause);
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'שגיאה באימות הכרטיס' });
+  }
+});
+
 app.get('/api/loans', (req, res) => {
   const today = new Date().toISOString().split('T')[0];
   const rows = db.prepare(`
@@ -3045,7 +3195,7 @@ app.get('/api/loans/equipment/:equipmentId', (req, res) => {
 
 app.post('/api/loans', (req, res) => {
   const { equipment_id, borrower_name, borrower_phone, borrower_id_number, loan_date, expected_return, notes,
-          loan_type, price_per_day, card_last4, card_expiry, card_holder, track, location,
+          loan_type, price_per_day, payment_method_id, track, location,
           deposit_check, deposit_scan_url, hebrew_year } = req.body;
   const today = new Date().toISOString().split('T')[0];
 
@@ -3088,7 +3238,6 @@ app.post('/api/loans', (req, res) => {
   const days = Math.round((end - start) / (1000 * 60 * 60 * 24));
   if (days > 14) return res.status(400).json({ error: 'לא ניתן להשאיל/להשכיר ליותר מ-14 יום' });
 
-  if (!isLaptop && (!card_last4 || !card_expiry || !card_holder)) return res.status(400).json({ error: 'פרטי אשראי חובה' });
 
   if (isLaptop) {
     const active = db.prepare('SELECT id FROM loans WHERE equipment_id=? AND actual_return IS NULL').get(equipment_id);
@@ -3110,15 +3259,25 @@ app.post('/api/loans', (req, res) => {
   if (overlap) return res.status(400).json({ error: 'הציוד כבר תפוס בתאריכים אלו' });
 
   // קביעת סטטוס תשלום: רק השכרות וציוד עם קנס איחור מקבלים 'pending'
-  const hasPotentialCharge = (loan_type || 'loan') === 'rental' || Number(eq?.overdue_price_per_day || overdue_price_per_day || 0) > 0;
+  const hasPotentialCharge = (loan_type || 'loan') === 'rental' || Number(eq?.overdue_price_per_day || 0) > 0;
   const initialPaymentStatus = hasPotentialCharge ? 'pending' : 'none';
+
+  // כרטיס נדרש רק כשעשוי להיות חיוב; הוא נשמר כטוקן בעמוד התשלום של חברת האשראי
+  let paymentMethod = null;
+  if (hasPotentialCharge && payments.provider) {
+    paymentMethod = payment_method_id != null ? payments.getPaymentMethod(payment_method_id) : null;
+    if (!paymentMethod || paymentMethod.provider !== payments.provider.name) {
+      return res.status(400).json({ error: 'נדרש לשמור כרטיס אשראי בעמוד התשלום לפני אישור ההשאלה', needsCard: true });
+    }
+  }
 
   const result = db.prepare(
     `INSERT INTO loans (equipment_id, borrower_name, borrower_phone, borrower_id_number, loan_date, expected_return, notes,
-      loan_type, price_per_day, card_last4, card_expiry, card_holder, payment_status, track, location)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      loan_type, price_per_day, card_last4, card_expiry, card_holder, payment_method_id, payment_status, track, location)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(equipment_id, borrower_name, borrower_phone, borrower_id_number || null, loan_date, expected_return, notes,
-        loan_type || 'loan', price_per_day || 0, card_last4, card_expiry, card_holder, initialPaymentStatus, track || null, location || null);
+        loan_type || 'loan', price_per_day || 0, paymentMethod?.last4 || null, paymentMethod?.expiry || null, paymentMethod?.holder || null,
+        paymentMethod?.id ?? null, initialPaymentStatus, track || null, location || null);
   logActivity(req.user.id, 'יצרה השאלת ציוד', 'equipment', equipment_id, borrower_name);
   res.json({ id: result.lastInsertRowid });
 });
@@ -3129,22 +3288,15 @@ app.put('/api/loans/:id/return', (req, res) => {
   if (!loan) return res.status(404).json({ error: 'השאלה לא נמצאה' });
   if (loan.loan_date > today) return res.status(400).json({ error: 'לא ניתן להחזיר לפני תאריך ההשאלה' });
 
-  const isOverdue = today > loan.expected_return;
-  let chargeAmount = 0;
+  if (loan.actual_return) return res.status(400).json({ error: 'הציוד כבר הוחזר' });
+  const { amount: chargeAmount, isOverdue } = computeLoanCharge(loan, today);
 
-  if (loan.loan_type === 'rental') {
-    const start = new Date(loan.loan_date), end = new Date(today);
-    const days = Math.max(1, Math.round((end - start) / (1000*60*60*24)));
-    chargeAmount = days * (loan.price_per_day || loan.rental_price_per_day || 0);
-  } else if (isOverdue) {
-    const end = new Date(today), expected = new Date(loan.expected_return);
-    const overdueDays = Math.round((end - expected) / (1000*60*60*24));
-    chargeAmount = overdueDays * (loan.overdue_price_per_day || 0);
-  }
-
-  // Block return if there's a charge and payment not yet done
+  // ההחזרה נחסמת עד שחברת האשראי אישרה את החיוב
   if (chargeAmount > 0 && loan.payment_status !== 'charged') {
-    return res.status(402).json({ error: 'נדרש תשלום לפני החזרה', chargeAmount, isOverdue });
+    return res.status(402).json({
+      error: 'נדרש תשלום לפני החזרה', chargeAmount, isOverdue,
+      hasCard: Boolean(loan.payment_method_id), card_last4: loan.card_last4 || null,
+    });
   }
 
   const paymentStatus = chargeAmount > 0 ? 'charged' : 'none';
@@ -3153,13 +3305,42 @@ app.put('/api/loans/:id/return', (req, res) => {
   res.json({ success: true, chargeAmount, isOverdue });
 });
 
-app.put('/api/loans/:id/charge', (req, res) => {
-  const { amount } = req.body;
-  const loan = db.prepare('SELECT * FROM loans WHERE id=?').get(req.params.id);
+// חיוב בהחזרה: הסכום מחושב בשרת (לא נלקח מהדפדפן). אפשר לשלוח payment_method_id של כרטיס חדש אחרי דחייה.
+app.put('/api/loans/:id/charge', async (req, res) => {
+  const today = new Date().toISOString().split('T')[0];
+  const loan = db.prepare('SELECT l.*, e.rental_price_per_day, e.overdue_price_per_day FROM loans l JOIN equipment e ON e.id = l.equipment_id WHERE l.id=?').get(req.params.id);
   if (!loan) return res.status(404).json({ error: 'השאלה לא נמצאה' });
-  // Simulate charge — replace with real payment gateway call
-  db.prepare('UPDATE loans SET payment_status=? WHERE id=?').run('charged', req.params.id);
-  res.json({ success: true, amount, card_last4: loan.card_last4, message: `חוייב סך של ${amount} שקל לכרטיס *${loan.card_last4}` });
+  if (loan.payment_status === 'charged') return res.json({ success: true, alreadyCharged: true, message: 'ההשאלה כבר חויבה' });
+  const { amount } = computeLoanCharge(loan, today);
+  if (!(amount > 0)) return res.status(400).json({ error: 'אין סכום לחיוב בהשאלה זו' });
+
+  if (!payments.provider) {
+    // סליקה כבויה (PAYMENT_PROVIDER=disabled): רישום תשלום ידני בקופה
+    const stamp = new Date().toISOString();
+    db.transaction(() => {
+      db.prepare(`INSERT INTO payment_transactions (loan_id, provider, amount, status, created_by, created_at, completed_at)
+        VALUES (?, 'manual', ?, 'approved', ?, ?, ?)`).run(loan.id, amount, req.user.id, stamp, stamp);
+      db.prepare("UPDATE loans SET payment_status='charged' WHERE id=?").run(loan.id);
+    })();
+    return res.json({ success: true, amount, manual: true, message: `נרשם תשלום ידני של ${amount} ₪` });
+  }
+
+  try {
+    const methodId = req.body?.payment_method_id != null ? Number(req.body.payment_method_id) : undefined;
+    const result = await payments.chargeLoan({ loanId: loan.id, amount, paymentMethodId: methodId, userId: req.user.id });
+    if (result.alreadyCharged) return res.json({ success: true, alreadyCharged: true, message: 'ההשאלה כבר חויבה' });
+    if (!result.ok) {
+      return res.status(402).json({ error: `החיוב נדחה: ${result.message}`, declined: true, amount, card_last4: result.last4 || null });
+    }
+    logActivity(req.user.id, `חייבה ${amount} ₪ על השאלת ציוד`, 'equipment', loan.equipment_id, loan.borrower_name);
+    const { last4, approvalNumber } = result.transaction;
+    res.json({
+      success: true, amount, card_last4: last4, approval_number: approvalNumber, isTest: payments.provider.isTest,
+      message: `חויב סך של ${amount} ₪ לכרטיס *${last4}${approvalNumber ? ` (אישור ${approvalNumber})` : ''}`,
+    });
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.message || 'שגיאה בחיוב', needsCard: Boolean(error.needsCard) });
+  }
 });
 
 app.delete('/api/loans/:id', (req, res) => {
@@ -3792,6 +3973,47 @@ initializeRoomMap(db);
 initializeRoomBookings(db);
 registerRoomMapRoutes(app, db);
 registerRoomBookingRoutes(app, db, { ensureHolidays: ensureSchoolYearHolidays, holidayForDate: schoolHolidayForDate });
+initializeStudentFees(db);
+registerStudentFeeRoutes(app, db, { logActivity });
+
+// ── הדפסת מערכות (לפי מורה / חדר / יום) ושליחה למורות במייל ──
+function printWeekFromQuery(value) {
+  const date = value === undefined || value === '' ? todayInIsrael() : String(value);
+  return isValidPrintDate(date) ? schedulePrintWeekStart(date) : null;
+}
+
+app.get('/api/schedule/print-data', (req, res) => {
+  const weekStart = printWeekFromQuery(req.query.week);
+  if (!weekStart) return res.status(400).json({ error: 'תאריך לא תקין' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ...buildPrintData(db, weekStart, { classLabel: buildClassName }), email_configured: Boolean(smtpConfigFromEnv()) });
+});
+
+app.post('/api/schedule/email-teachers', async (req, res) => {
+  const config = smtpConfigFromEnv();
+  if (!config) {
+    return res.status(503).json({ error: 'שליחת מיילים לא הוגדרה בשרת. יש להגדיר את משתני הסביבה SMTP_HOST, SMTP_USER, SMTP_PASS ו-SMTP_FROM.' });
+  }
+  const weekStart = printWeekFromQuery(req.body?.week);
+  if (!weekStart) return res.status(400).json({ error: 'תאריך לא תקין' });
+  let teacherIds = null;
+  if (req.body?.teacher_ids !== undefined) {
+    if (!Array.isArray(req.body.teacher_ids) || req.body.teacher_ids.length > 1000 ||
+        !req.body.teacher_ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+      return res.status(400).json({ error: 'רשימת המורות אינה תקינה' });
+    }
+    teacherIds = req.body.teacher_ids;
+  }
+  const nodemailer = require('nodemailer');
+  const transport = nodemailer.createTransport({ host: config.host, port: config.port, secure: config.secure, auth: config.auth });
+  try {
+    const result = await emailTeacherSchedules({ db, weekStart, teacherIds, transport, from: config.from, classLabel: buildClassName });
+    logActivity(req.user.id, 'שלחה מערכות למורות', 'schedule', weekStart, `נשלחו ${result.sent.length}, נכשלו ${result.failed.length}`);
+    res.json({ week_start: weekStart, ...result });
+  } finally {
+    transport.close?.();
+  }
+});
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS schedule_settings (
@@ -3990,10 +4212,11 @@ app.put('/api/teachers/:id/credentials', (req, res) => {
 registerTeacherSpecializationRoutes(app, db);
 app.get('/api/teachers', (req, res) => {
   const q = String(req.query.q || '').trim();
+  const byName = nameSearchCondition('name', q);
   const sql = q
-    ? 'SELECT * FROM teachers WHERE name LIKE ? OR subject LIKE ? ORDER BY name LIMIT 20'
+    ? `SELECT * FROM teachers WHERE ${byName.sql} OR subject LIKE ? ORDER BY name LIMIT 20`
     : 'SELECT * FROM teachers ORDER BY name';
-  const params = q ? [`%${q}%`, `%${q}%`] : [];
+  const params = q ? [...byName.params, `%${q}%`] : [];
   const teachers = db.prepare(sql).all(...params);
   res.json(teachers);
 });
@@ -4016,7 +4239,7 @@ app.get('/api/teachers/export', (req, res) => {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'מורות');
   const buf = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
-  res.setHeader('Content-Disposition', 'attachment; filename="teachers.xlsx"');
+  res.setHeader('Content-Disposition', `attachment; filename="teachers.xlsx"; filename*=UTF-8''${encodeURIComponent('רשימת מורות.xlsx')}`);
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.send(buf);
 });
@@ -5602,6 +5825,9 @@ async function runBackup() {
   }
 }
 cron.schedule('0 2 * * *', runBackup, { timezone: 'Asia/Jerusalem' });
+cron.schedule('30 2 * * *', () => {
+  try { presence.purgeOld(); } catch (error) { console.error('User activity cleanup failed:', error); }
+}, { timezone: 'Asia/Jerusalem' });
 
 // העתקה אוטומטית של מערכת שעות — כל ראשון בשעה 03:00
 // אם השבוע הנוכחי ריק, מעתיק מהשבוע הקודם (ומהשבועות שלפניו עד שמוצא מקור)

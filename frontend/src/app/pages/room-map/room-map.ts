@@ -3,7 +3,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../services/auth.service';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
@@ -60,7 +60,7 @@ interface BookingResults {
 @Component({
   selector: 'app-room-map',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   template: `
     <main class="room-page" dir="rtl">
       <header class="hero">
@@ -72,6 +72,7 @@ interface BookingResults {
           <h1>מפת חדרים ושיבוצים</h1>
           <p>כל החדרים במקום אחד — בדיקת תפוסה ושיבוץ לפי קומה</p>
         </div>
+        <a routerLink="/schedule/print-sheets" [queryParams]="{ view: 'rooms' }" class="hero-print-link">🖨 הדפסת מערכת לפי חדרים</a>
       </header>
       <form class="filters" (ngSubmit)="search()" #filterForm="ngForm">
         <div class="filter-heading">
@@ -277,6 +278,8 @@ interface BookingResults {
   styles: [`
     .room-page { max-width: 1550px; margin: auto; padding: 24px; color: var(--text); }
     .hero { display: flex; align-items: center; gap: 20px; padding: 28px 30px; border-radius: 20px; color: #fff; background: var(--grad-primary); box-shadow: var(--shadow-primary); }
+    .hero-print-link { margin-inline-start: auto; color: #fff; text-decoration: none; font-weight: 700; font-size: 0.88rem; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.55); background: rgba(255,255,255,.12); white-space: nowrap; }
+    .hero-print-link:hover { background: rgba(255,255,255,.24); }
     .hero-icon, .filter-icon, .floor-icon { display: grid; place-items: center; flex-shrink: 0; }
     .hero-icon { width: 62px; height: 62px; border-radius: 19px; background: #ffffff24; border: 1px solid #ffffff3b; }
     .hero-icon svg { width: 32px; height: 32px; }

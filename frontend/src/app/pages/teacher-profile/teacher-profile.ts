@@ -1,7 +1,7 @@
 import { Component, OnDestroy, OnInit, signal, computed } from '@angular/core';
 import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { SpecializationPickerComponent } from '../../components/specialization-picker/specialization-picker';
 import { AuthService } from '../../services/auth.service';
@@ -9,7 +9,7 @@ import { formatHebrewDate } from '../../hebrew-date';
 
 @Component({
   selector: 'app-teacher-profile',
-  imports: [CommonModule, FormsModule, SpecializationPickerComponent],
+  imports: [CommonModule, FormsModule, RouterLink, SpecializationPickerComponent],
   template: `
     <div *ngIf="loading()" class="loading-state" role="status" aria-label="טעינת פרטי המורה">
       <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -31,9 +31,15 @@ import { formatHebrewDate } from '../../hebrew-date';
             </p>
           </div>
         </div>
-        <button type="button" class="btn btn-secondary no-print" (click)="saveAsPdf()" [disabled]="!lessons().length">
-          שמירה כ־PDF
-        </button>
+        <div class="header-buttons no-print">
+          <a *ngIf="auth.hasPermission('schedule')" class="btn btn-secondary"
+             routerLink="/schedule/print-sheets" [queryParams]="{ view: 'teachers', teacher: t.id }">
+            🖨 מערכת שבועית עם חדרים
+          </a>
+          <button type="button" class="btn btn-secondary" (click)="saveAsPdf()" [disabled]="!lessons().length">
+            שמירה כ־PDF
+          </button>
+        </div>
       </div>
 
       <!-- Profile Card -->
@@ -231,6 +237,7 @@ import { formatHebrewDate } from '../../hebrew-date';
       justify-content: space-between;
       margin-bottom: 18px;
     }
+    .header-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
     .back-btn {
       display: inline-flex; align-items: center; justify-content: center;
       width: 42px; height: 42px; border-radius: 50%;

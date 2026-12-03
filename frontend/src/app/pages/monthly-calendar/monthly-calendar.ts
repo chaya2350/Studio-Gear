@@ -11,6 +11,7 @@ import { Loan, Student } from '../../models';
 import { MessagesService, PersonalTask, MessageUser } from '../../services/messages.service';
 import { toStudyYear } from '../approvals/study-year';
 import { collectTrackNames } from '../../utils/track-names';
+import { nameMatches } from '../../utils/name-search';
 
 // ── Hebrew calendar helpers ──────────────────────────────────
 const HEBREW_MONTH_NAMES: Record<number, string> = {
@@ -1279,7 +1280,7 @@ export class MonthlyCalendarComponent implements OnInit, OnDestroy {
     const query = this.weddingQuery().trim().toLocaleLowerCase('he');
     if (query.length < 2) return [];
     return this.allStudents().filter(student =>
-      String(student.name || '').toLocaleLowerCase('he').includes(query) ||
+      nameMatches(student.name, query) ||
       String(student.id_number || '').includes(query)
     ).slice(0, 21);
   });
