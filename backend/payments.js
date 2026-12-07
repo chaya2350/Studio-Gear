@@ -157,6 +157,7 @@ function createMockProvider() {
 
 function createPeleCardProvider(config, fetchImpl = globalThis.fetch) {
   const { terminal, user, password, baseUrl } = config;
+  console.log('[PeleCard Provider] Initialized with terminal:', terminal?.slice(0, 4) + '***', 'user:', user?.slice(0, 1) + '***', 'baseUrl:', baseUrl);
 
   async function post(pathname, body) {
     const response = await fetchImpl(`${baseUrl}${pathname}`, {
@@ -186,7 +187,8 @@ function createPeleCardProvider(config, fetchImpl = globalThis.fetch) {
         Language: 'HE',
         ParamX: sessionId,
       });
-      if (!data?.URL) throw new Error(`PeleCard: ${data?.Error?.ErrMsg || 'לא התקבל עמוד תשלום'}`);
+      console.log('[PeleCard /init]', JSON.stringify({ statusCode: data?.StatusCode, hasURL: !!data?.URL, error: data?.Error || data?.ErrorMessage }));
+      if (!data?.URL) throw new Error(`PeleCard: ${data?.Error?.ErrMsg || data?.ErrorMessage || 'לא התקבל עמוד תשלום'}`);
       return { url: data.URL, providerRef: data.ConfirmationKey || null };
     },
     async confirmTokenizeSession({ sessionId, returnParams }) {

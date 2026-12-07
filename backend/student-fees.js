@@ -380,7 +380,7 @@ function registerStudentFeeRoutes(app, db, { logActivity, paymentService } = {})
     });
     app.post('/api/fees/charges/:chargeId/payment-sessions', async (req, res) => {
       try {
-        res.json(await paymentService.startTokenizeSession({ userId: req.user?.id, publicBaseUrl: req.body?.publicBaseUrl }));
+        res.json(await paymentService.startTokenizeSession({ chargeId: Number(req.params.chargeId), userId: req.user?.id, publicBaseUrl: req.body?.publicBaseUrl }));
       } catch (error) {
         res.status(error.status || 500).json({ error: error.message });
       }
