@@ -330,6 +330,11 @@ export class FeeDetailComponent implements OnInit, OnDestroy {
   savePayment(r: FeeStudentRow) {
     const error = validatePaymentAmount(this.payAmount ?? '', r.balance);
     if (error) { this.payError.set(error); return; }
+    if (this.payMethod === 'credit') {
+      this.paying.set(null);
+      this.openCardPayment(r);
+      return;
+    }
     this.savingPayment.set(true);
     this.feesApi.recordPayment(r.charge_id, { amount: Number(this.payAmount), method: this.payMethod, paid_at: this.payDate, note: this.payNote.trim() }).subscribe({
       next: () => { this.savingPayment.set(false); this.paying.set(null); this.load(); },
