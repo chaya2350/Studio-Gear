@@ -253,7 +253,7 @@ export class FeeDetailComponent implements OnInit, OnDestroy {
   readonly statusFilterLabels = STATUS_FILTER_LABELS;
   readonly statusLabels = STATUS_LABELS;
   readonly methodLabels = PAYMENT_METHOD_LABELS;
-  readonly methods: PaymentMethod[] = ['cash', 'check', 'transfer', 'credit', 'other'];
+  readonly methods: PaymentMethod[] = ['cash', 'credit'];
 
   rows = computed(() => filterFeeRows(this.fee()?.students || [], this.status(), this.query(), nameMatches));
   totals = computed(() => summarizeRows(this.fee()?.students || []));
