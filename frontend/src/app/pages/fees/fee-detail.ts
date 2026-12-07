@@ -89,7 +89,10 @@ function formatDate(date: string): string {
             <td [class.debt]="r.balance > 0">{{ money(r.balance) }}</td>
             <td><span [class]="'status ' + r.status">{{ statusLabels[r.status] }}</span></td>
             <td class="row-actions">
-              <button *ngIf="r.balance > 0 && auth.hasPermission('fees', 'create')" class="btn btn-primary btn-sm" (click)="openPayment(r)">רישום תשלום</button>
+              <div class="actions-group">
+                <button *ngIf="r.balance > 0 && auth.hasPermission('fees', 'create')" class="btn btn-primary btn-sm" (click)="openPayment(r)">רישום תשלום</button>
+                <button *ngIf="r.balance > 0 && canPayByCard() && auth.hasPermission('fees', 'create')" class="btn btn-primary btn-sm" (click)="openCardPayment(r)">💳 שלם בכרטיס</button>
+              </div>
               <button *ngIf="r.payments.length" class="btn btn-ghost btn-sm" (click)="toggleExpand(r)">
                 {{ expanded() === r.charge_id ? 'הסתרה' : 'פירוט (' + r.payments.length + ')' }}
               </button>
@@ -149,6 +152,24 @@ function formatDate(date: string): string {
     </div>
   </div>
 </div>
+
+<!-- חלון תשלום בכרטיס -->
+<div *ngIf="cardPayment() as r" class="overlay" role="dialog" aria-modal="true" aria-label="תשלום בכרטיס" (keydown.escape)="cardPayment.set(null)">
+  <div class="dialog">
+    <h3>תשלום בכרטיס אשראי — {{ r.name }}</h3>
+    <p class="muted">יתרה לתשלום: <strong>{{ money(r.balance) }}</strong> מתוך {{ money(r.amount) }}</p>
+    <div *ngIf="!cardPaymentMethodId() && !cardPaymentSessionId()" class="form-row">
+      <label class="form-group amount"><span>סכום (₪)</span><input type="number" min="0.01" step="0.01" [(ngModel)]="cardPayAmount" [disabled]="cardPaymentLoading()"></label>
+    </div>
+    <p *ngIf="cardPaymentLoading()" class="muted">⏳ טוען עמוד תשלום...</p>
+    <p *ngIf="cardPaymentError()" class="alert alert-error">{{ cardPaymentError() }}</p>
+    <div class="actions">
+      <button *ngIf="!cardPaymentMethodId() && !cardPaymentLoading()" class="btn btn-primary" (click)="startCardPaymentSession(r)" [disabled]="!cardPayAmount || cardPayAmount <= 0">פתח עמוד תשלום</button>
+      <button *ngIf="cardPaymentMethodId()" class="btn btn-primary" (click)="confirmCardPayment(r)" [disabled]="cardPaymentCharging()">{{ cardPaymentCharging() ? 'עובד...' : 'אשר וחייב' }}</button>
+      <button class="btn btn-secondary" (click)="cardPayment.set(null)" [disabled]="cardPaymentLoading() || cardPaymentCharging()">ביטול</button>
+    </div>
+  </div>
+</div>
 `,
   styles: [`
     .back { color: var(--text-muted); text-decoration: none; font-size: .85rem; }
@@ -177,7 +198,8 @@ function formatDate(date: string): string {
     .status.paid { background: #dcfce7; color: #15803d; }
     .status.partial { background: #fef3c7; color: #92400e; }
     .status.unpaid { background: #fee2e2; color: #b91c1c; }
-    .row-actions { white-space: nowrap; display: flex; gap: 4px; }
+    .row-actions { white-space: nowrap; display: flex; gap: 4px; flex-wrap: wrap; }
+    .actions-group { display: flex; gap: 4px; }
     .history-row td { background: var(--surface-2); }
     .history-item { display: flex; gap: 14px; align-items: center; padding: 4px 0; font-size: .88rem; flex-wrap: wrap; }
     .add-card { margin-top: 14px; position: relative; max-width: 480px; }
@@ -214,6 +236,15 @@ export class FeeDetailComponent implements OnInit, OnDestroy {
   payNote = '';
   today = todayIsrael();
 
+  cardPayment = signal<FeeStudentRow | null>(null);
+  cardPayAmount: number | null = null;
+  cardPaymentMethodId = signal<number | null>(null);
+  cardPaymentSessionId = signal<string | null>(null);
+  cardPaymentLoading = signal(false);
+  cardPaymentCharging = signal(false);
+  cardPaymentError = signal('');
+  paymentConfig = signal<{ provider: string; enabled: boolean; isTest: boolean } | null>(null);
+
   addQuery = '';
   addResults = signal<FeeCandidate[]>([]);
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -222,7 +253,7 @@ export class FeeDetailComponent implements OnInit, OnDestroy {
   readonly statusFilterLabels = STATUS_FILTER_LABELS;
   readonly statusLabels = STATUS_LABELS;
   readonly methodLabels = PAYMENT_METHOD_LABELS;
-  readonly methods = Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[];
+  readonly methods: PaymentMethod[] = ['cash', 'check', 'transfer', 'credit', 'other'];
 
   rows = computed(() => filterFeeRows(this.fee()?.students || [], this.status(), this.query(), nameMatches));
   totals = computed(() => summarizeRows(this.fee()?.students || []));
@@ -234,6 +265,10 @@ export class FeeDetailComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.feeId = Number(this.route.snapshot.paramMap.get('id'));
     this.load();
+    this.feesApi.getPaymentConfig().subscribe({
+      next: config => this.paymentConfig.set(config),
+      error: () => this.paymentConfig.set(null),
+    });
   }
 
   ngOnDestroy() { clearTimeout(this.searchTimer); }
@@ -333,6 +368,95 @@ export class FeeDetailComponent implements OnInit, OnDestroy {
     this.feesApi.addStudents(this.feeId, [s.id]).subscribe({
       next: () => { this.addQuery = ''; this.addResults.set([]); this.load(); },
       error: e => this.actionError.set(e.error?.error || 'ההוספה נכשלה'),
+    });
+  }
+
+  canPayByCard() {
+    return this.paymentConfig()?.enabled;
+  }
+
+  openCardPayment(r: FeeStudentRow) {
+    this.cardPayAmount = r.balance;
+    this.cardPaymentMethodId.set(null);
+    this.cardPaymentSessionId.set(null);
+    this.cardPaymentLoading.set(false);
+    this.cardPaymentCharging.set(false);
+    this.cardPaymentError.set('');
+    this.cardPayment.set(r);
+  }
+
+  startCardPaymentSession(r: FeeStudentRow) {
+    if (!this.cardPayAmount || this.cardPayAmount <= 0) return;
+    this.cardPaymentLoading.set(true);
+    this.cardPaymentError.set('');
+    const amount = this.cardPayAmount;
+    this.feesApi.startCardPaymentSession(r.charge_id, { publicBaseUrl: window.location.origin }).subscribe({
+      next: (result: any) => {
+        this.cardPaymentSessionId.set(result.sessionId);
+        const iframe = document.createElement('iframe');
+        iframe.src = result.url;
+        iframe.style.width = '100%';
+        iframe.style.height = '600px';
+        iframe.style.border = 'none';
+        const dialog = document.querySelector('.dialog');
+        if (dialog) {
+          const container = dialog.querySelector('.actions') as HTMLElement;
+          if (container) {
+            container.parentElement?.insertBefore(iframe, container);
+          }
+        }
+        window.addEventListener('message', (event: any) => {
+          if (event.data?.type === 'studio-payment' && event.data?.sessionId === result.sessionId) {
+            this.cardPaymentLoading.set(false);
+            if (event.data?.status === 'returned') {
+              this.confirmCardPaymentSession(r, result.sessionId, amount);
+            } else {
+              this.cardPaymentError.set('פעולת התשלום בוטלה');
+              iframe.remove();
+            }
+          }
+        }, { once: true });
+      },
+      error: e => {
+        this.cardPaymentLoading.set(false);
+        this.cardPaymentError.set(e.error?.error || 'פתיחת עמוד התשלום נכשלה');
+      },
+    });
+  }
+
+  confirmCardPaymentSession(r: FeeStudentRow, sessionId: string, amount: number) {
+    this.cardPaymentLoading.set(true);
+    this.feesApi.confirmCardPaymentSession(r.charge_id, sessionId).subscribe({
+      next: (result: any) => {
+        this.cardPaymentLoading.set(false);
+        this.cardPaymentMethodId.set(result.paymentMethodId);
+        this.confirmCardPayment(r);
+      },
+      error: e => {
+        this.cardPaymentLoading.set(false);
+        this.cardPaymentError.set(e.error?.error || 'אימות הכרטיס נכשל');
+      },
+    });
+  }
+
+  confirmCardPayment(r: FeeStudentRow) {
+    if (!this.cardPayAmount || !this.cardPaymentMethodId()) return;
+    this.cardPaymentCharging.set(true);
+    this.cardPaymentError.set('');
+    this.feesApi.chargeCardPayment(r.charge_id, { amount: this.cardPayAmount, paymentMethodId: this.cardPaymentMethodId() }).subscribe({
+      next: (result: any) => {
+        this.cardPaymentCharging.set(false);
+        if (result.ok) {
+          this.cardPayment.set(null);
+          this.load();
+        } else {
+          this.cardPaymentError.set(result.message || 'החיוב נדחה');
+        }
+      },
+      error: e => {
+        this.cardPaymentCharging.set(false);
+        this.cardPaymentError.set(e.error?.error || 'החיוב נכשל');
+      },
     });
   }
 

@@ -59,11 +59,31 @@ function initializePaymentSchema(db) {
       created_at TEXT NOT NULL,
       completed_at TEXT
     );
+    CREATE TABLE IF NOT EXISTS fee_payment_charges (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      charge_id INTEGER NOT NULL,
+      payment_method_id INTEGER,
+      provider TEXT NOT NULL,
+      amount_agorot INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('processing', 'approved', 'declined', 'error')),
+      provider_txn_id TEXT,
+      approval_number TEXT,
+      error_code TEXT,
+      error_message TEXT,
+      created_by INTEGER,
+      created_at TEXT NOT NULL,
+      completed_at TEXT
+    );
     CREATE INDEX IF NOT EXISTS idx_payment_transactions_loan ON payment_transactions(loan_id);
+    CREATE INDEX IF NOT EXISTS idx_fee_payment_charges ON fee_payment_charges(charge_id);
   `);
   const loanColumns = db.prepare('PRAGMA table_info(loans)').all().map(c => c.name);
   if (loanColumns.length && !loanColumns.includes('payment_method_id')) {
     db.exec('ALTER TABLE loans ADD COLUMN payment_method_id INTEGER');
+  }
+  const feeChargeColumns = db.prepare('PRAGMA table_info(fee_charges)').all().map(c => c.name);
+  if (feeChargeColumns.length && !feeChargeColumns.includes('payment_method_id')) {
+    db.exec('ALTER TABLE fee_charges ADD COLUMN payment_method_id INTEGER');
   }
 }
 
@@ -328,6 +348,48 @@ function createPaymentService(db, provider, { now = () => new Date() } = {}) {
         db.prepare("UPDATE payment_transactions SET status = 'approved', provider_txn_id = ?, approval_number = ?, completed_at = ? WHERE id = ?")
           .run(result.transactionId || null, result.approvalNumber || null, iso(), lock);
         db.prepare("UPDATE loans SET payment_status = 'charged' WHERE id = ?").run(loanId);
+      })();
+      return { ok: true, transaction: { id: lock, amount, approvalNumber: result.approvalNumber || null, last4: method.last4 } };
+    },
+
+    async chargeFeePayment({ chargeId, amount, paymentMethodId, userId }) {
+      if (!provider) throw Object.assign(new Error('סליקה אינה פעילה במערכת'), { status: 503 });
+      const charge = db.prepare('SELECT id, amount_agorot, payment_method_id FROM fee_charges WHERE id = ?').get(Number(chargeId));
+      if (!charge) throw Object.assign(new Error('החיוב לא נמצא'), { status: 404 });
+      if (!(amount > 0)) throw Object.assign(new Error('אין סכום לחיוב'), { status: 400 });
+
+      const methodId = paymentMethodId ?? charge.payment_method_id;
+      const method = methodId != null ? db.prepare('SELECT * FROM payment_methods WHERE id = ?').get(methodId) : null;
+      if (!method) throw Object.assign(new Error('לא נשמר כרטיס אשראי — יש לשמור כרטיס'), { status: 402, needsCard: true });
+      if (method.provider !== provider.name) throw Object.assign(new Error('הכרטיס נשמר בספק סליקה אחר — יש לשמור כרטיס מחדש'), { status: 402, needsCard: true });
+
+      const lock = db.transaction(() => {
+        const busy = db.prepare("SELECT id FROM fee_payment_charges WHERE charge_id = ? AND status = 'processing' AND created_at > ?")
+          .get(chargeId, new Date(now() - CHARGE_LOCK_MS).toISOString());
+        if (busy) return null;
+        if (methodId !== charge.payment_method_id) db.prepare('UPDATE fee_charges SET payment_method_id = ? WHERE id = ?').run(method.id, chargeId);
+        return Number(db.prepare(`INSERT INTO fee_payment_charges (charge_id, payment_method_id, provider, amount_agorot, status, created_by, created_at)
+          VALUES (?, ?, ?, ?, 'processing', ?, ?)`).run(chargeId, method.id, provider.name, Math.round(amount * 100), userId ?? null, iso()).lastInsertRowid);
+      })();
+      if (lock == null) throw Object.assign(new Error('חיוב לתלמידה זו כבר בתהליך'), { status: 409 });
+
+      let result;
+      try {
+        result = await provider.chargeToken({ token: method.token, expiry: method.expiry, amount, reference: `CHARGE-${chargeId}` });
+      } catch (error) {
+        db.prepare("UPDATE fee_payment_charges SET status = 'error', error_message = ?, completed_at = ? WHERE id = ?").run(String(error.message), iso(), lock);
+        throw Object.assign(new Error('אין תשובה מחברת האשראי. לפני ניסיון נוסף יש לבדוק בממשק PeleCard שהחיוב לא עבר.'), { status: 502 });
+      }
+      if (!result.ok) {
+        db.prepare("UPDATE fee_payment_charges SET status = 'declined', error_code = ?, error_message = ?, completed_at = ? WHERE id = ?")
+          .run(result.code || null, result.message || null, iso(), lock);
+        return { ok: false, declined: true, message: result.message || 'החיוב נדחה', last4: method.last4 };
+      }
+      db.transaction(() => {
+        db.prepare("UPDATE fee_payment_charges SET status = 'approved', provider_txn_id = ?, approval_number = ?, completed_at = ? WHERE id = ?")
+          .run(result.transactionId || null, result.approvalNumber || null, iso(), lock);
+        db.prepare("INSERT INTO fee_payments (charge_id, amount_agorot, method, paid_at, created_by, created_at) VALUES (?, ?, 'credit', ?, ?, ?)")
+          .run(chargeId, Math.round(amount * 100), new Date().toISOString().slice(0, 10), userId ?? null, iso());
       })();
       return { ok: true, transaction: { id: lock, amount, approvalNumber: result.approvalNumber || null, last4: method.last4 } };
     },

@@ -330,7 +330,7 @@ function createStudentFees(db, { now = () => new Date() } = {}) {
   };
 }
 
-function registerStudentFeeRoutes(app, db, { logActivity } = {}) {
+function registerStudentFeeRoutes(app, db, { logActivity, paymentService } = {}) {
   const fees = createStudentFees(db);
   const handle = fn => (req, res) => {
     try {
@@ -373,6 +373,44 @@ function registerStudentFeeRoutes(app, db, { logActivity } = {}) {
     amount: req.body?.amount, method: req.body?.method, paid_at: req.body?.paid_at, note: req.body?.note, userId: req.user?.id,
   })));
   app.delete('/api/fees/payments/:paymentId', handle(req => fees.deletePayment(req.params.paymentId)));
+
+  if (paymentService) {
+    app.get('/api/fees/payment-config', (req, res) => {
+      res.json({ provider: paymentService.provider?.name || 'disabled', enabled: !!paymentService.provider, isTest: paymentService.provider?.isTest });
+    });
+    app.post('/api/fees/charges/:chargeId/payment-sessions', async (req, res) => {
+      try {
+        res.json(await paymentService.startTokenizeSession({ userId: req.user?.id, publicBaseUrl: req.body?.publicBaseUrl }));
+      } catch (error) {
+        res.status(error.status || 500).json({ error: error.message });
+      }
+    });
+    app.post('/api/fees/charges/:chargeId/confirm-payment', async (req, res) => {
+      try {
+        res.json(await paymentService.confirmTokenizeSession(req.body?.sessionId, req.user?.id));
+      } catch (error) {
+        res.status(error.status || 500).json({ error: error.message });
+      }
+    });
+    app.post('/api/fees/charges/:chargeId/charge', async (req, res) => {
+      try {
+        const charge = db.prepare('SELECT id, amount_agorot FROM fee_charges WHERE id = ?').get(Number(req.params.chargeId));
+        if (!charge) return res.status(404).json({ error: 'החיוב לא נמצא' });
+        const amount = Number(req.body?.amount) || (charge.amount_agorot / 100);
+        const result = await paymentService.chargeFeePayment({
+          chargeId: Number(req.params.chargeId),
+          amount,
+          paymentMethodId: req.body?.paymentMethodId,
+          userId: req.user?.id,
+        });
+        logActivity?.(req.user.id, `חייבה תשלום תלמידה: ${amount} ₪`, 'fees', Number(req.params.chargeId), result.transaction?.approvalNumber);
+        res.json(result);
+      } catch (error) {
+        res.status(error.status || 500).json({ error: error.message });
+      }
+    });
+  }
+
   return fees;
 }
 

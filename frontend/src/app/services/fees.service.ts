@@ -46,4 +46,17 @@ export class FeesService {
   }
   deletePayment(paymentId: number) { return this.http.delete(`${this.base}/payments/${paymentId}`); }
   byStudent(studentId: number) { return this.http.get<StudentFee[]>(`${this.base}/by-student/${studentId}`); }
+
+  getPaymentConfig() {
+    return this.http.get<{ provider: string; enabled: boolean; isTest: boolean }>(`${this.base}/payment-config`);
+  }
+  startCardPaymentSession(chargeId: number, body: { publicBaseUrl: string }) {
+    return this.http.post<{ sessionId: string; url: string; returnOrigin: string; isTest: boolean }>(`${this.base}/charges/${chargeId}/payment-sessions`, body);
+  }
+  confirmCardPaymentSession(chargeId: number, sessionId: string) {
+    return this.http.post<{ paymentMethodId: number; last4: string; expiry: string; holder: string }>(`${this.base}/charges/${chargeId}/confirm-payment`, { sessionId });
+  }
+  chargeCardPayment(chargeId: number, body: { amount: number; paymentMethodId?: number | null }) {
+    return this.http.post<{ ok: boolean; transaction?: any; declined?: boolean; message?: string }>(`${this.base}/charges/${chargeId}/charge`, body);
+  }
 }
