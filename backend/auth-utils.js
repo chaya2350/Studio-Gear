@@ -25,6 +25,15 @@ function initializeAuthSchema(db) {
       expires_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions(user_id);
+    CREATE TABLE IF NOT EXISTS mfa_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS mfa_codes_user_id_idx ON mfa_codes(user_id);
   `);
 
   const usersSchema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
@@ -67,4 +76,29 @@ function verifyPassword(password, salt, expectedHash) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-module.exports = { hashPassword, initializeAuthSchema, verifyPassword, sessionCookie, SESSION_SECONDS };
+function generateMFACode() {
+  return Math.random().toString().slice(2, 8).padStart(6, '0');
+}
+
+function createMFACode(db, userId, expiresIn = 10 * 60 * 1000) {
+  const code = generateMFACode();
+  const expiresAt = new Date(Date.now() + expiresIn).toISOString();
+  db.prepare('INSERT INTO mfa_codes (user_id, code, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .run(userId, code, expiresAt, new Date().toISOString());
+  return code;
+}
+
+function verifyMFACode(db, userId, code) {
+  const record = db.prepare(
+    'SELECT id FROM mfa_codes WHERE user_id = ? AND code = ? AND expires_at > ? AND used_at IS NULL'
+  ).get(userId, code, new Date().toISOString());
+
+  if (!record) return false;
+
+  db.prepare('UPDATE mfa_codes SET used_at = ? WHERE id = ?')
+    .run(new Date().toISOString(), record.id);
+
+  return true;
+}
+
+module.exports = { hashPassword, initializeAuthSchema, verifyPassword, sessionCookie, SESSION_SECONDS, generateMFACode, createMFACode, verifyMFACode };
