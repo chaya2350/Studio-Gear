@@ -332,7 +332,54 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.use('/api', authenticate, authorizeApi, authorizePermission);
-app.use('/uploads', express.static(uploadsDir));
+
+// קבצים שהועלו (תמונות תלמידות, תמונות ציוד, סריקות פיקדון, מסמכים) מוגשים רק למשתמשת מחוברת,
+// ורק אם יש לה הרשאת צפייה בתחום של רשומה שמפנה לקובץ. קובץ שאף רשומה לא מפנה אליו — לא מוגש.
+// הרישום ב-uploaded_file_permissions מכסה קובץ שזה עתה הועלה ועוד לא נשמר ברשומה (תצוגה מקדימה).
+const UPLOAD_OWNERS = [
+  { feature: 'students', sql: 'SELECT 1 FROM students WHERE photo_url = ? LIMIT 1' },
+  { feature: 'students', sql: 'SELECT 1 FROM student_documents WHERE file_url = ? LIMIT 1' },
+  { feature: 'equipment', sql: 'SELECT 1 FROM equipment WHERE image_url = ? LIMIT 1' },
+  { feature: 'loans', sql: 'SELECT 1 FROM loans WHERE deposit_scan_url = ? LIMIT 1' },
+];
+function uploadFeatures(filename) {
+  const url = `/uploads/${filename}`;
+  const features = new Set();
+  for (const { feature, sql } of UPLOAD_OWNERS) {
+    try {
+      if (db.prepare(sql).get(url)) features.add(feature);
+    } catch {
+      // טבלה או עמודה שעוד לא נוצרו (מסד נתונים חדש) — פשוט אין הפניה משם
+    }
+  }
+  const registered = db.prepare('SELECT permission_key FROM uploaded_file_permissions WHERE filename = ?').get(filename);
+  if (registered) features.add(registered.permission_key);
+  return [...features];
+}
+
+app.get('/uploads/:name', authenticate, (req, res) => {
+  const filename = req.params.name;
+  if (!filename || filename !== path.basename(filename) || filename.startsWith('.')) {
+    return res.status(404).end();
+  }
+  const features = uploadFeatures(filename);
+  if (!features.length) return res.status(404).end();
+  if (req.user.role !== 'admin') {
+    const permissions = getUserPermissions(req.user.role);
+    if (!features.some(feature => permissions[feature]?.view)) {
+      return res.status(403).json({ error: 'אין לך הרשאה לצפות בקובץ זה' });
+    }
+  }
+  res.set({
+    'Cache-Control': 'private, max-age=3600',
+    'X-Content-Type-Options': 'nosniff',
+    // גם אם הועלה קובץ עם קוד (למשל SVG), הדפדפן לא יריץ אותו
+    'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+  });
+  res.sendFile(filename, { root: uploadsDir, dotfiles: 'deny' }, error => {
+    if (error && !res.headersSent) res.status(error.status === 404 ? 404 : 500).end();
+  });
+});
 
 // חתימות המנהלת והמזכירות לאישורים — קבצים רגישים, לכן הם נשמרים בתיקיית הנתונים
 // (לא בקוד ולא ב-git) ומוגשים רק למשתמשת מחוברת עם הרשאת אישורים.
@@ -1956,10 +2003,14 @@ function refreshWeddingStatuses() {
   updateDueWeddings(db, todayInIsrael());
 }
 refreshWeddingStatuses();
-setInterval(() => {
-  try { refreshWeddingStatuses(); }
-  catch (error) { console.error('Wedding status update failed:', error); }
-}, 60 * 1000).unref();
+// בבדיקות אין עדכון מחזורי: הבדיקה סוגרת את מסד הנתונים, והטיימר היה ממשיך לנסות לכתוב אליו
+if (process.env.NODE_ENV !== 'test') {
+  setInterval(() => {
+    if (!db.open) return;
+    try { refreshWeddingStatuses(); }
+    catch (error) { console.error('Wedding status update failed:', error); }
+  }, 60 * 1000).unref();
+}
 
 function parseExtraData(rawValue) {
   if (!rawValue) return {};
@@ -6734,7 +6785,10 @@ async function runBackup() {
     backupInProgress = false;
   }
 }
-cron.schedule('0 2 * * *', runBackup, { timezone: 'Asia/Jerusalem' });
+// בבדיקות אין גיבוי יומי — תזמון פעיל משאיר את התהליך פתוח והבדיקה לא מסתיימת
+if (process.env.NODE_ENV !== 'test') {
+  cron.schedule('0 2 * * *', runBackup, { timezone: 'Asia/Jerusalem' });
+}
 
 // העתקה אוטומטית של מערכת שעות — כל ראשון בשעה 03:00
 // אם השבוע הנוכחי ריק, מעתיק מהשבוע הקודם (ומהשבועות שלפניו עד שמוצא מקור)
