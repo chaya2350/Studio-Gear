@@ -167,7 +167,9 @@ function createPeleCardProvider(config, fetchImpl = globalThis.fetch) {
       signal: AbortSignal.timeout(30000),
     });
     if (!response.ok) throw new Error(`PeleCard HTTP ${response.status}`);
-    return response.json();
+    const data = await response.json();
+    console.log(`[PeleCard ${pathname}]`, JSON.stringify(data, null, 2));
+    return data;
   }
 
   return {
@@ -175,6 +177,7 @@ function createPeleCardProvider(config, fetchImpl = globalThis.fetch) {
     isTest: false,
     async createTokenizeSession({ sessionId, publicBaseUrl }) {
       const back = `${publicBaseUrl}/payment-gateway/return?session=${encodeURIComponent(sessionId)}`;
+      console.log('[PeleCard Session] publicBaseUrl:', publicBaseUrl, 'returnUrl:', back);
       // TODO(PeleCard): לאמת — ActionType לשמירת כרטיס ללא חיוב (J2 = בדיקה בלבד), CreateToken, מטבע 1 = ש"ח
       const data = await post('/PaymentGW/init', {
         terminal, user, password,
@@ -186,10 +189,18 @@ function createPeleCardProvider(config, fetchImpl = globalThis.fetch) {
         CreateToken: 'True',
         Language: 'HE',
         ParamX: sessionId,
+        FeedbackDataTransferMethod: 'GET',
       });
-      console.log('[PeleCard /init]', JSON.stringify({ statusCode: data?.StatusCode, hasURL: !!data?.URL, error: data?.Error || data?.ErrorMessage }));
+      console.log('[PeleCard /init]', JSON.stringify({ statusCode: data?.StatusCode, hasURL: !!data?.URL, token: data?.Token, error: data?.Error || data?.ErrorMessage }));
       if (!data?.URL) throw new Error(`PeleCard: ${data?.Error?.ErrMsg || data?.ErrorMessage || 'לא התקבל עמוד תשלום'}`);
-      return { url: data.URL, providerRef: data.ConfirmationKey || null };
+      // שמור את התוקן מיד אם קיבלנו אותו
+      if (data?.Token) {
+        console.log('[PeleCard Token Received] Token:', data.Token);
+        const returnParams = { result: 'ok', PelecardTransactionId: data.ConfirmationKey, Token: data.Token, ...data };
+        const recorded = service.recordReturn(sessionId, returnParams);
+        console.log('[PeleCard Token Saved]', recorded);
+      }
+      return { url: data.URL, providerRef: data.ConfirmationKey || null, token: data.Token || null };
     },
     async confirmTokenizeSession({ sessionId, returnParams }) {
       if (returnParams?.result !== 'ok') return { ok: false, error: 'שמירת הכרטיס לא הושלמה' };
@@ -425,9 +436,20 @@ function registerPublicPaymentPages(app, service) {
 <button class="cancel" onclick="location.href='${link('', 'cancel')}'">ביטול</button></div></body></html>`);
   });
 
+  // POST endpoint להשמרת הפרמטרים שחוזרים מPeleCard
+  app.post('/payment-gateway/return', (req, res) => {
+    const session = String(req.body?.session || '');
+    const params = req.body?.params || {};
+    console.log('[Payment Return POST] session:', session, 'params:', params);
+    if (!SESSION_ID_PATTERN.test(session)) return res.status(404).json({ error: 'Not found' });
+    const recorded = service.recordReturn(session, params);
+    res.json({ recorded, status: recorded ? 'ok' : 'failed' });
+  });
+
   // לכאן חוזר ה-iframe מעמוד התשלום; מודיע לחלון האב ולא חושף נתונים
   app.get('/payment-gateway/return', (req, res) => {
     const session = String(req.query.session || '');
+    console.log('[Payment Return] session:', session, 'query:', req.query);
     if (!SESSION_ID_PATTERN.test(session)) return res.status(404).send('Not found');
     const params = {};
     for (const [key, value] of Object.entries(req.query)) {
@@ -435,10 +457,26 @@ function registerPublicPaymentPages(app, service) {
     }
     const recorded = service.recordReturn(session, params);
     const status = recorded && params.result === 'ok' ? 'returned' : 'cancelled';
+    console.log('[Payment Return Saved]', { session, status, params });
     const message = JSON.stringify({ type: 'studio-payment', sessionId: session, status });
     res.set('Cache-Control', 'no-store').type('html').send(`<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><style>${pageStyle}</style></head>
 <body><div class="box"><p>${status === 'returned' ? 'מאמתת את הכרטיס...' : 'הפעולה בוטלה.'}</p></div>
-<script>(window.parent!==window?window.parent:window.opener)?.postMessage(${message.replace(/</g, '\\u003c')}, '*');</script></body></html>`);
+<script>
+  // קבל את הפרמטרים מ-window.location ושלח לשרת
+  (window.parent!==window?window.parent:window.opener)?.postMessage(${message.replace(/</g, '\\u003c')}, '*');
+
+  // שלח גם POST לשרת עם כל הפרמטרים
+  if (window.location.search) {
+    fetch('/payment-gateway/return', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session: '${session}',
+        params: ${JSON.stringify(params)}
+      })
+    }).catch(() => {});
+  }
+</script></body></html>`);
   });
 }
 

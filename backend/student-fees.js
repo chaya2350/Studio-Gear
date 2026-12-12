@@ -332,6 +332,7 @@ function createStudentFees(db, { now = () => new Date() } = {}) {
 
 function registerStudentFeeRoutes(app, db, { logActivity, paymentService } = {}) {
   const fees = createStudentFees(db);
+  console.log('[StudentFeeRoutes] paymentService:', !!paymentService, 'provider:', paymentService?.provider?.name);
   const handle = fn => (req, res) => {
     try {
       res.json(fn(req) ?? { success: true });
@@ -374,8 +375,10 @@ function registerStudentFeeRoutes(app, db, { logActivity, paymentService } = {})
   })));
   app.delete('/api/fees/payments/:paymentId', handle(req => fees.deletePayment(req.params.paymentId)));
 
-  if (paymentService) {
+  if (paymentService?.provider) {
+    console.log('[StudentFeeRoutes] Registering payment routes...');
     app.get('/api/fees/payment-config', (req, res) => {
+      console.log('[PaymentConfig] GET /api/fees/payment-config called');
       res.json({ provider: paymentService.provider?.name || 'disabled', enabled: !!paymentService.provider, isTest: paymentService.provider?.isTest });
     });
     app.post('/api/fees/charges/:chargeId/payment-sessions', async (req, res) => {
