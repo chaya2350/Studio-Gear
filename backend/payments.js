@@ -177,12 +177,15 @@ function createPeleCardProvider(config, fetchImpl = globalThis.fetch) {
     isTest: false,
     async createTokenizeSession({ sessionId, publicBaseUrl }) {
       const back = `${publicBaseUrl}/payment-gateway/return?session=${encodeURIComponent(sessionId)}`;
-      console.log('[PeleCard Session] publicBaseUrl:', publicBaseUrl, 'returnUrl:', back);
+      const webhookUrl = `${publicBaseUrl}/payment-gateway/webhook`;
+      console.log('[PeleCard Session] publicBaseUrl:', publicBaseUrl, 'returnUrl:', back, 'webhookUrl:', webhookUrl);
       // TODO(PeleCard): לאמת — ActionType לשמירת כרטיס ללא חיוב (J2 = בדיקה בלבד), CreateToken, מטבע 1 = ש"ח
       const data = await post('/PaymentGW/init', {
         terminal, user, password,
         GoodURL: `${back}&result=ok`,
         ErrorURL: `${back}&result=error`,
+        ServerSideGoodFeedbackURL: `${webhookUrl}?result=ok`,
+        ServerSideErrorFeedbackURL: `${webhookUrl}?result=error`,
         ActionType: 'J2',
         Currency: '1',
         Total: '0',
@@ -434,6 +437,16 @@ function registerPublicPaymentPages(app, service) {
 <button class="ok" onclick="location.href='${link('approve', 'ok')}'">כרטיס בדיקה ****4242 (החיוב יאושר)</button>
 <button class="bad" onclick="location.href='${link('decline', 'ok')}'">כרטיס בדיקה ****0002 (החיוב יידחה)</button>
 <button class="cancel" onclick="location.href='${link('', 'cancel')}'">ביטול</button></div></body></html>`);
+  });
+
+  // Webhook endpoint - קבלת callback מPeleCard עם פרמטרים של העסקה
+  app.post('/payment-gateway/webhook', (req, res) => {
+    const params = req.query || {};
+    const session = String(params.session || '');
+    console.log('[PeleCard Webhook] session:', session, 'query:', params);
+    if (!SESSION_ID_PATTERN.test(session)) return res.status(400).send('Invalid session');
+    const recorded = service.recordReturn(session, params);
+    res.send('OK');
   });
 
   // POST endpoint להשמרת הפרמטרים שחוזרים מPeleCard
