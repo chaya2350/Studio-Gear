@@ -332,7 +332,6 @@ function createStudentFees(db, { now = () => new Date() } = {}) {
 
 function registerStudentFeeRoutes(app, db, { logActivity, paymentService } = {}) {
   const fees = createStudentFees(db);
-  console.log('[StudentFeeRoutes] paymentService:', !!paymentService, 'provider:', paymentService?.provider?.name);
   const handle = fn => (req, res) => {
     try {
       res.json(fn(req) ?? { success: true });
@@ -351,6 +350,12 @@ function registerStudentFeeRoutes(app, db, { logActivity, paymentService } = {})
   app.get('/api/fees/methods', handle(() => PAYMENT_METHODS));
   app.get('/api/fees/student-search', handle(req => fees.searchStudents(req.query.q)));
   app.get('/api/fees/by-student/:studentId', handle(req => fees.studentFees(req.params.studentId)));
+  // חייב להירשם לפני /api/fees/:id, אחרת "payment-config" נתפס כמזהה תשלום
+  if (paymentService) {
+    app.get('/api/fees/payment-config', (req, res) => {
+      res.json({ provider: paymentService.provider?.name || 'disabled', enabled: !!paymentService.provider, isTest: paymentService.provider?.isTest });
+    });
+  }
   app.post('/api/fees/preview', handle(req => fees.resolveStudents({
     targets: targets(req.body?.targets), includeStudentIds: ids(req.body?.include_student_ids), excludeStudentIds: ids(req.body?.exclude_student_ids),
   })));
@@ -375,12 +380,7 @@ function registerStudentFeeRoutes(app, db, { logActivity, paymentService } = {})
   })));
   app.delete('/api/fees/payments/:paymentId', handle(req => fees.deletePayment(req.params.paymentId)));
 
-  if (paymentService?.provider) {
-    console.log('[StudentFeeRoutes] Registering payment routes...');
-    app.get('/api/fees/payment-config', (req, res) => {
-      console.log('[PaymentConfig] GET /api/fees/payment-config called');
-      res.json({ provider: paymentService.provider?.name || 'disabled', enabled: !!paymentService.provider, isTest: paymentService.provider?.isTest });
-    });
+  if (paymentService) {
     app.post('/api/fees/charges/:chargeId/payment-sessions', async (req, res) => {
       try {
         res.json(await paymentService.startTokenizeSession({ chargeId: Number(req.params.chargeId), userId: req.user?.id, publicBaseUrl: req.body?.publicBaseUrl }));

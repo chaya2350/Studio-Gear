@@ -136,10 +136,6 @@ if (!sessionCols2.includes('last_seen')) db.exec('ALTER TABLE sessions ADD COLUM
 app.use(cors());
 app.use(express.json());
 app.use((req, res, next) => {
-  if (req.path.includes('payment-config')) console.log('[Request]', req.method, req.path);
-  next();
-});
-app.use((req, res, next) => {
   if (useHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
