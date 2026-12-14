@@ -26,3 +26,4 @@ backend/studio.db
 
 # חתימות המנהלת והמזכירות — נשמרות רק בשרת, לעולם לא ב-git
 /backend/signatures/
+/frontend/public/sig-*.png
