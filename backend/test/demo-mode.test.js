@@ -90,6 +90,14 @@ test('demo mode serves trial links, sample data and blocks admin actions', async
   const expiredApi = await fetch(`${base}/api/auth/me`, { headers: { cookie: `demo_link=${expiredToken}` } });
   assert.equal(expiredApi.status, 401);
 
+  // a link carrying the seminary name greets the visitor with it
+  const named = createLinkToken('test-secret', { days: 7, label: 'בית יעקב אלעד' });
+  const namedCookie = `demo_link=${named}`;
+  const namedMe = await fetch(`${base}/api/auth/me`, { headers: { cookie: namedCookie } }).then(r => r.json());
+  assert.equal(namedMe.name, 'סמינר בית יעקב אלעד');
+  const namedBrand = await fetch(`${base}/api/public/brand`, { headers: { cookie: namedCookie } }).then(r => r.json());
+  assert.equal(namedBrand.orgName, 'סמינר בית יעקב אלעד');
+
   const logo = await fetch(`${base}/logo.png`);
   assert.match(logo.headers.get('content-type'), /svg/);
 });

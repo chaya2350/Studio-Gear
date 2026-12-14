@@ -1632,7 +1632,7 @@ app.patch('/api/tasks/:id/completion', (req, res) => {
 });
 
 app.get('/api/auth/me', (req, res) => {
-  res.json({ ...req.user, role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
+  res.json({ ...req.user, name: res.locals.demoDisplayName || req.user.name, role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
 });
 
 // ── Online users — מי נמצאת במערכת כרגע ──────────────────────

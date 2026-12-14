@@ -83,6 +83,13 @@ function verifyLinkToken(secret, token, now = Date.now()) {
   return { valid: true, expired: data.e <= now, expiresAt: new Date(data.e).toISOString(), label: data.l || '' };
 }
 
+// שם הסמינר שנשמר בקישור (למשל מהמייל "התרשמות"), בצורה "סמינר ..."
+function seminaryNameFromLabel(label) {
+  const clean = String(label || '').replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!clean) return '';
+  return /^סמינר/.test(clean) ? clean : `סמינר ${clean}`;
+}
+
 function readCookie(req, name) {
   const part = req.headers.cookie?.split(';').map(p => p.trim()).find(p => p.startsWith(`${name}=`));
   return part ? decodeURIComponent(part.slice(name.length + 1)) : null;
@@ -256,10 +263,11 @@ function register(app, { db, dataDir, secureCookies, onLogin }) {
 
   app.get('/api/public/brand', (req, res) => {
     const link = verifyLinkToken(secret, readCookie(req, LINK_COOKIE));
+    const seminary = link.valid ? seminaryNameFromLabel(link.label) : '';
     res.set('Cache-Control', 'no-store').json({
       demo: true,
       systemName: DEMO_BRAND.systemName,
-      orgName: DEMO_BRAND.orgName,
+      orgName: seminary || DEMO_BRAND.orgName,
       logoText: DEMO_BRAND.logoText,
       contactEmail: DEMO_BRAND.contactEmail,
       tagline: DEMO_BRAND.tagline,
@@ -272,8 +280,12 @@ function register(app, { db, dataDir, secureCookies, onLogin }) {
   app.use('/api', (req, res, next) => {
     if (req.path === '/auth/login' || req.path === '/auth/google') return res.status(403).json({ error: BLOCKED_MESSAGE });
     if (isBlockedInDemo(req.method, req.path)) return res.status(403).json({ error: BLOCKED_MESSAGE });
-    if (req.path.startsWith('/public/') || sessionIsValid(req)) return next();
     const link = verifyLinkToken(secret, readCookie(req, LINK_COOKIE));
+    // הברכה בדף הבית ("שלום, ...") מציגה את שם הסמינר מהקישור במקום שם המשתמשת המשותפת
+    if (link.valid && !link.expired && seminaryNameFromLabel(link.label)) {
+      res.locals.demoDisplayName = seminaryNameFromLabel(link.label);
+    }
+    if (req.path.startsWith('/public/') || sessionIsValid(req)) return next();
     if (!link.valid || link.expired) return next();
     const token = startSession(res, link.expiresAt);
     const others = (req.headers.cookie || '').split(';').map(p => p.trim()).filter(p => p && !p.startsWith('studio_session='));
@@ -292,5 +304,6 @@ module.exports = {
   isBlockedInDemo,
   register,
   ensureDemoUser,
+  seminaryNameFromLabel,
   BLOCKED_MESSAGE
 };
