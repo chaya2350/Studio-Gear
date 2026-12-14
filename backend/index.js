@@ -1,4 +1,6 @@
 ﻿require('dotenv').config();
+const demoMode = require('./demo-mode');
+demoMode.applyDemoEnv();
 const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
@@ -138,6 +140,14 @@ app.use(express.json());
 app.use((req, res, next) => {
   if (useHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   next();
+});
+
+// גרסת ניסיון: קישורי כניסה, מיתוג ניטרלי ומסך סיום. ללא DEMO_MODE נרשם רק /api/public/brand
+demoMode.register(app, {
+  db,
+  dataDir,
+  secureCookies: () => useHttps || process.env.NODE_ENV === 'production',
+  onLogin: userId => presence.recordLogin(userId)
 });
 
 const frontendDir = path.join(__dirname, '../frontend/dist/frontend/browser');
@@ -6832,6 +6842,22 @@ if (process.env.NODE_ENV !== 'test') {
 
 const keyFile = path.join(certDirForCheck, 'key.pem');
 const certFile = path.join(certDirForCheck, 'cert.pem');
+
+if (demoMode.enabled) {
+  const { seedIfEmpty, resetDemoData } = require('./demo-seed');
+  const demoDirs = { uploadsDir, requirementFilesDir };
+  if (seedIfEmpty(db, demoDirs)) console.log('[demo] נתוני דוגמה נטענו');
+  if (process.env.NODE_ENV !== 'test') {
+    cron.schedule('30 3 * * *', () => {
+      try {
+        resetDemoData(db, demoDirs);
+        console.log('[demo] נתוני הדוגמה אופסו');
+      } catch (error) {
+        console.error('[demo] איפוס נתוני הדוגמה נכשל:', error.message);
+      }
+    }, { timezone: 'Asia/Jerusalem' });
+  }
+}
 
 if (require.main === module) {
   process.on('unhandledRejection', (reason, promise) => {

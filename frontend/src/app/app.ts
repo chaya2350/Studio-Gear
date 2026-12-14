@@ -10,6 +10,7 @@ import { NotificationsService } from './services/notifications.service';
 import { LoadingService } from './services/loading.service';
 import { BeepService } from './services/beep.service';
 import { PresenceService } from './services/presence.service';
+import { BrandService } from './services/brand.service';
 import { NotificationDrawerComponent } from './components/notifications/notification-drawer';
 import { Subject, forkJoin, interval } from 'rxjs';
 import { filter, takeUntil } from 'rxjs/operators';
@@ -35,8 +36,8 @@ import { filter, takeUntil } from 'rxjs/operators';
 
       <!-- Brand -->
       <a routerLink="/" class="topbar-brand" (dblclick)="showLogoEncouragement($event)">
-        <img src="/logo.png" class="topbar-logo" alt="לוגו סמינר גור" />
-        <span class="topbar-title">סמינר גור</span>
+        <img src="/logo.png" class="topbar-logo" [alt]="brand.isDemo() ? (brand.info().logoText || 'לוגו') : 'לוגו ' + brand.shortName()" />
+        <span class="topbar-title">{{ brand.shortName() }}</span>
       </a>
 
       <!-- Global search -->
@@ -461,6 +462,16 @@ import { filter, takeUntil } from 'rxjs/operators';
       הזמנה
       <span class="cart-badge">{{ cart.count() }}</span>
     </a>
+
+    <!-- Trial version notice -->
+    <div *ngIf="brand.isDemo() && currentPath !== '/login'" class="demo-pill" role="note">
+      <strong>גרסת ניסיון</strong>
+      <span *ngIf="brand.daysLeft() !== null">
+        · {{ brand.daysLeft() === 0 ? 'מסתיימת היום' : brand.daysLeft() === 1 ? 'נותר יום אחד' : 'נותרו ' + brand.daysLeft() + ' ימים' }}
+      </span>
+      <span class="demo-pill-sep">·</span>
+      <a [href]="'mailto:' + brand.info().contactEmail">ליצירת קשר</a>
+    </div>
 
     <!-- Notification drawer -->
     <app-notification-drawer *ngIf="notifOpen" (close)="notifOpen = false"></app-notification-drawer>
@@ -1013,6 +1024,28 @@ import { filter, takeUntil } from 'rxjs/operators';
     }
 
     /* ── Cart FAB ───────────────────────────────── */
+    .demo-pill {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 450;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 18px;
+      border-radius: 999px;
+      background: rgba(31, 47, 68, 0.92);
+      color: #fff;
+      font-size: 14px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+      white-space: nowrap;
+    }
+    .demo-pill a { color: #ffd98a; font-weight: 600; text-decoration: none; }
+    .demo-pill a:hover { text-decoration: underline; }
+    .demo-pill-sep { opacity: 0.6; }
+    @media print { .demo-pill { display: none; } }
+
     .cart-fab {
       position: fixed;
       bottom: 28px;
@@ -1388,7 +1421,9 @@ export class App implements OnInit {
     public loading: LoadingService,
     private beep: BeepService,
     private presence: PresenceService,
+    public brand: BrandService,
   ) {
+    this.brand.load();
     this.currentPath = this.router.url.split('?')[0];
     this.currentQuery = this.router.url;
     // מצב כהה

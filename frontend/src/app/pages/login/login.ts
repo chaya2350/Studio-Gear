@@ -3,6 +3,7 @@ import { Component, ElementRef, OnInit, signal, ViewChild } from '@angular/core'
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { BrandService } from '../../services/brand.service';
 
 interface GoogleCredentialResponse {
   credential: string;
@@ -48,7 +49,7 @@ selector: 'app-login',
 imports: [CommonModule, FormsModule],
 template: `
 <section class="login-card">
-<img src="/logo.png" alt="לוגו סמינר גור" />
+<img src="/logo.png" alt="לוגו" />
 <h1>כניסה למערכת</h1>
 <p>{{ loginGreeting }}</p>
 <form (ngSubmit)="submit()">
@@ -193,9 +194,14 @@ constructor(
 private auth: AuthService,
 private route: ActivatedRoute,
 private router: Router,
+private brand: BrandService,
 ) {}
 
 ngOnInit() {
+// בגרסת ניסיון אין כניסה עם סיסמה: נכנסים רק דרך קישור הניסיון
+void this.brand.load().then(info => {
+if (info.demo) window.location.replace('/demo-ended');
+});
 this.auth.getGoogleAuthConfiguration().subscribe({
 next: config => {
 const clientId = config.clientId;

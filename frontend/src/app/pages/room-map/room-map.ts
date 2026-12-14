@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../services/auth.service';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { BrandService } from '../../services/brand.service';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
 interface Room {
@@ -68,7 +69,7 @@ interface BookingResults {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-3 8 3v16M2 21h20M9 21v-5h6v5M8 7h.01M12 7h.01M16 7h.01M8 11h.01M12 11h.01M16 11h.01" stroke-width="2"/></svg>
         </div>
         <div class="hero-copy">
-          <span class="eyebrow">סמינר בית יעקב גור ירושלים</span>
+          <span class="eyebrow">{{ brand.officialName() }}</span>
           <h1>מפת חדרים ושיבוצים</h1>
           <p>כל החדרים במקום אחד — בדיקת תפוסה ושיבוץ לפי קומה</p>
         </div>
@@ -450,7 +451,9 @@ export class RoomMapComponent implements OnInit, OnDestroy {
   laptopLocation = '';
   contextMenu: { x: number; y: number; room: Room } | null = null;
 
-  constructor(private http: HttpClient, private route: ActivatedRoute, public auth: AuthService, private api: ApiService) {}
+  constructor(private http: HttpClient, private route: ActivatedRoute, public auth: AuthService, private api: ApiService, public brand: BrandService) {
+    this.brand.load();
+  }
 
   readonly sides = [0, 1];
   floorList: number[] = [];

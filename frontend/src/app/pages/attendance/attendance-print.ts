@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { BrandService } from '../../services/brand.service';
 import { formatHebrewDate } from '../../hebrew-date';
 
 function getWeekStart(date: Date): string {
@@ -149,7 +150,7 @@ function addDays(dateStr: string, days: number): string {
       <!-- Sheet Header -->
       <div class="print-header">
         <div class="print-header-right">
-          <div class="print-school-name">סמינר גור ירושלים</div>
+          <div class="print-school-name">{{ brand.fullName() }}</div>
           <div class="print-sheet-title">
             @if (sheet.change_reason) {
               דף נוכחות לשיעור ששונה
@@ -387,7 +388,9 @@ export class AttendancePrintComponent implements OnInit {
   expandedSheets = new Set<number>();
   today = new Date().toLocaleDateString('he-IL');
 
-  constructor(private api: ApiService, private route: ActivatedRoute) {}
+  constructor(private api: ApiService, private route: ActivatedRoute, public brand: BrandService) {
+    this.brand.load();
+  }
 
   ngOnInit() {
     const params = this.route.snapshot.queryParamMap;
