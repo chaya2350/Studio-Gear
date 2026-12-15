@@ -40,7 +40,8 @@ const {
   validateMappings: validateSpecializationMappings, saveAliases: saveSpecializationAliases,
   registerTeacherSpecializationRoutes, validateSpecializationInput
 } = require('./teacher-specializations');
-const { initializeWeddings, updateDueWeddings, registerWedding } = require('./student-weddings');
+const { initializeWeddings, updateDueWeddings, registerWedding, validDate } = require('./student-weddings');
+const { getFamilyLeaveSettings, saveFamilyLeaveSettings, excusedAbsenceDates } = require('./family-event-leave');
 const {
   initializeStudentPromotionSchema,
   canUndoStudentYearPromotion,
@@ -1962,6 +1963,7 @@ if (!studentCols.includes('personal_phone')) db.exec('ALTER TABLE students ADD C
 if (!studentCols.includes('graduate_address')) db.exec('ALTER TABLE students ADD COLUMN graduate_address TEXT');
 if (!studentCols.includes('wedding_date'))   db.exec('ALTER TABLE students ADD COLUMN wedding_date TEXT');
 if (!studentCols.includes('wedding_venue'))  db.exec('ALTER TABLE students ADD COLUMN wedding_venue TEXT');
+if (!studentCols.includes('engagement_date')) db.exec('ALTER TABLE students ADD COLUMN engagement_date TEXT');
 initializeStudentPromotionSchema(db);
 
 initializeWeddings(db);
@@ -2495,6 +2497,17 @@ app.put('/api/students/:id_number', (req, res) => {
     ? (String(req.body.wedding_date || '').trim() || null)
     : (existing.wedding_date ?? null);
   const weddingVenue  = optionalText(req.body?.wedding_venue, existing.wedding_venue);
+  let engagementDate = req.body?.engagement_date !== undefined
+    ? (String(req.body.engagement_date || '').trim() || null)
+    : (existing.engagement_date ?? null);
+  if (engagementDate && !validDate(engagementDate)) {
+    return res.status(400).json({ error: 'יש להזין תאריך אירוסין תקין' });
+  }
+  // התארסה עכשיו ולא הוזן תאריך — תאריך האירוסין הוא היום
+  if (maritalStatus === 'מאורסת' && existing.marital_status !== 'מאורסת' && !engagementDate) {
+    engagementDate = todayInIsrael();
+  }
+  if (maritalStatus !== 'מאורסת' && maritalStatus !== 'נשואה') engagementDate = null;
 
   const updateNotice = buildStudentUpdateNotice(existing, {
     name, address, phone, phone_code: phoneCode, track, year, parallel,
@@ -2504,10 +2517,12 @@ app.put('/api/students/:id_number', (req, res) => {
   db.transaction(() => {
     db.prepare(`
     UPDATE students SET name = ?, phone = ?, phone_code = ?, track = ?, year = ?, parallel = ?, class_name = ?, extra_data = ?,
-      address = ?, birth_date = ?, birth_date_hebrew = ?, marital_status = ?, married_name = ?, personal_phone = ?, graduate_address = ?, wedding_date = ?, wedding_venue = ?
+      address = ?, birth_date = ?, birth_date_hebrew = ?, marital_status = ?, married_name = ?, personal_phone = ?, graduate_address = ?, wedding_date = ?, wedding_venue = ?,
+      engagement_date = ?
     WHERE id_number = ?
     `).run(name, phone, phoneCode, track, year, parallel, className, JSON.stringify(extraData), address,
-      birthDate, birthDateHebrew, maritalStatus, marriedName, personalPhone, graduateAddress, weddingDate, weddingVenue, req.params.id_number);
+      birthDate, birthDateHebrew, maritalStatus, marriedName, personalPhone, graduateAddress, weddingDate, weddingVenue,
+      engagementDate, req.params.id_number);
     if (maritalStatus !== existing.marital_status || weddingDate !== existing.wedding_date) {
       db.prepare('DELETE FROM scheduled_wedding_status WHERE id_number = ?').run(req.params.id_number);
     }
@@ -5212,6 +5227,23 @@ app.get('/api/schedule/kodesh-availability', (req, res) => {
   res.json({ kodesh: KODESH_CUTOFFS, instruction: INSTRUCTION_WINDOWS });
 });
 
+app.get('/api/attendance/family-leave-settings', (req, res) => {
+  res.json(getFamilyLeaveSettings(db));
+});
+
+app.put('/api/attendance/family-leave-settings', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
+  try {
+    const settings = saveFamilyLeaveSettings(db, req.body);
+    logActivity(req.user.id, 'עודכנו הגדרות חופשה לחתונה ואירוסין', 'settings', 'family_event_leave');
+    res.json(settings);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
 app.get('/api/schedule/school-year-end', (req, res) => {
   res.json({ through_date: getSchoolYearEnd() });
 });
@@ -6357,18 +6389,33 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
     ORDER BY s.lesson_date DESC
   `).all(student.id_number, student.year, student.parallel || '');
 
-  // Summarize by subject
+  // היעדרות בחופשה לחתונה / אירוסין — מאושרת ואינה נספרת באחוזים
+  const excusedDates = excusedAbsenceDates(
+    student,
+    sessions.filter(s => s.status === 'absent').map(s => s.lesson_date),
+    getFamilyLeaveSettings(db)
+  );
+  for (const sess of sessions) {
+    if (sess.status === 'absent' && excusedDates.has(sess.lesson_date)) {
+      sess.status = 'excused';
+      sess.excused_reason = excusedDates.get(sess.lesson_date);
+    }
+  }
+
+  // Summarize by subject (total = שיעורים שנספרים, בלי היעדרויות מאושרות)
   const bySubject = {};
   for (const sess of sessions) {
     const key = sess.subject || 'כללי';
-    if (!bySubject[key]) bySubject[key] = { subject: key, teacher_name: sess.teacher_name, total: 0, absent: 0, late: 0 };
+    if (!bySubject[key]) bySubject[key] = { subject: key, teacher_name: sess.teacher_name, total: 0, absent: 0, late: 0, excused: 0 };
+    if (sess.status === 'excused') { bySubject[key].excused++; continue; }
     bySubject[key].total++;
     if (sess.status === 'absent') bySubject[key].absent++;
     if (sess.status === 'late') bySubject[key].late++;
   }
 
   const summary = Object.values(bySubject);
-  const totalSessions = sessions.length;
+  const totalExcused = sessions.filter(s => s.status === 'excused').length;
+  const totalSessions = sessions.length - totalExcused;
   const totalAbsent = sessions.filter(s => s.status === 'absent').length;
   const totalLate = sessions.filter(s => s.status === 'late').length;
 
@@ -6377,6 +6424,8 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
     total_sessions: totalSessions,
     total_absent: totalAbsent,
     total_late: totalLate,
+    total_excused: totalExcused,
+    excused_days: [...excusedDates].map(([date, reason]) => ({ date, reason })),
     attendance_pct: totalSessions > 0 ? Math.round((1 - totalAbsent / totalSessions) * 100) : 100,
     by_subject: summary,
     sessions
