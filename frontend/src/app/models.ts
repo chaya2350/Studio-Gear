@@ -94,6 +94,7 @@ export interface Student {
   graduate_address?: string;
   wedding_date?: string;
   wedding_venue?: string;
+  engagement_date?: string | null;
   graduate_year?: number | null;
 }
 
