@@ -94,51 +94,52 @@ function formatHebrewDayHeading(dateStr: string): string {
   </div>
 
   <div *ngIf="!loading() && (slots().length || classOptions().length)" class="schedule-workspace">
-    <aside class="schedule-control-rail" aria-label="בקרות תצוגת מערכת השעות">
-      <div class="week-control">
-        <button type="button" class="week-arrow" (click)="prevWeek()" title="שבוע קודם" aria-label="שבוע קודם">‹</button>
-        <div class="week-control-label">
-          <strong>{{ formatHebDate(weekStart()) }} – {{ formatHebDate(weekEnd()) }}</strong>
-          <small>{{ weekStart() }}</small>
+    <div class="sched-toolbar card" aria-label="בקרות תצוגת מערכת השעות">
+      <div class="sched-toolbar-top">
+        <div class="segmented" role="group" aria-label="סוג תצוגת מערכת השעות">
+          <button type="button" [class.active]="scheduleView() === 'days'"
+                  [attr.aria-pressed]="scheduleView() === 'days'" (click)="scheduleView.set('days')">לפי יום</button>
+          <button type="button" [class.active]="scheduleView() === 'classes'"
+                  [attr.aria-pressed]="scheduleView() === 'classes'" (click)="scheduleView.set('classes')">לפי כיתה</button>
         </div>
-        <button type="button" class="week-arrow" (click)="nextWeek()" title="שבוע הבא" aria-label="שבוע הבא">›</button>
-      </div>
-      <button type="button" class="current-week-btn" (click)="goToCurrentWeek()">השבוע הנוכחי</button>
-      <div class="date-jump">
-        <input type="date" [ngModel]="weekStart()" (ngModelChange)="jumpToDate($event)" title="קפוץ לתאריך">
-      </div>
-      <div class="view-toggle" role="group" aria-label="סוג תצוגת מערכת השעות">
-        <button type="button" [class.active]="scheduleView() === 'days'"
-                [attr.aria-pressed]="scheduleView() === 'days'" (click)="scheduleView.set('days')">
-          ימים
-        </button>
-        <button type="button" [class.active]="scheduleView() === 'classes'"
-                [attr.aria-pressed]="scheduleView() === 'classes'" (click)="scheduleView.set('classes')">
-          כיתות
-        </button>
-      </div>
-      <ng-container *ngIf="scheduleView() === 'days'; else classPickerControl">
-        <div class="day-selector" role="group" aria-label="בחירת יום">
-          <button *ngFor="let d of DAYS; let i = index" type="button"
-                  [class.active]="selectedDay() === i" [attr.aria-pressed]="selectedDay() === i"
-                  (click)="selectedDay.set(i)">
-            <span>יום {{ d }}</span>
-            <small>{{ formatHebDate(addDays(weekStart(), i)) }}</small>
-          </button>
-        </div>
-      </ng-container>
-      <ng-template #classPickerControl>
-        <label class="class-picker">
-          <span>כיתה</span>
-          <select [ngModel]="selectedClassKey() || gridRows()[0]?.className || ''"
-                  (ngModelChange)="selectedClassKey.set($event)">
-            <option *ngFor="let row of gridRows()" [value]="row.className">{{ row.className }}</option>
-          </select>
-        </label>
-      </ng-template>
-    </aside>
 
-    <main class="schedule-display">
+        <div class="week-nav">
+          <button type="button" class="icon-btn" (click)="prevWeek()" title="שבוע קודם" aria-label="שבוע קודם">›</button>
+          <label class="week-label" title="קפיצה לתאריך">
+            <span class="week-range">
+              <strong>{{ formatHebDate(weekStart()) }} – {{ formatHebDate(weekEnd()) }}</strong>
+              <small>{{ weekStart() }}</small>
+            </span>
+            <input type="date" [ngModel]="weekStart()" (ngModelChange)="jumpToDate($event)" aria-label="קפיצה לתאריך">
+          </label>
+          <button type="button" class="icon-btn" (click)="nextWeek()" title="שבוע הבא" aria-label="שבוע הבא">‹</button>
+          <button type="button" class="link-btn" (click)="goToCurrentWeek()">השבוע</button>
+        </div>
+      </div>
+
+      <div class="sched-toolbar-bottom">
+        <ng-container *ngIf="scheduleView() === 'days'; else classPickerControl">
+          <div class="day-pills" role="group" aria-label="בחירת יום">
+            <button *ngFor="let d of DAYS; let i = index" type="button"
+                    [class.active]="selectedDay() === i" [attr.aria-pressed]="selectedDay() === i"
+                    (click)="selectedDay.set(i)">
+              <span>{{ d }}</span>
+              <small>{{ formatHebDate(addDays(weekStart(), i)) }}</small>
+            </button>
+          </div>
+        </ng-container>
+        <ng-template #classPickerControl>
+          <div class="class-pills" role="group" aria-label="בחירת כיתה">
+            <button *ngFor="let row of gridRows()" type="button"
+                    [class.active]="(selectedClassKey() || gridRows()[0]?.className) === row.className"
+                    [attr.aria-pressed]="(selectedClassKey() || gridRows()[0]?.className) === row.className"
+                    (click)="selectedClassKey.set(row.className)">{{ row.className }}</button>
+          </div>
+        </ng-template>
+      </div>
+    </div>
+
+    <main class="schedule-display sheet-card">
       <ng-container *ngIf="scheduleView() === 'days'; else classSchedule">
 
       <h2 class="day-table-title">{{ formatHebrewDayHeading(addDays(weekStart(), selectedDay())) }}</h2>
@@ -174,7 +175,7 @@ function formatHebrewDayHeading(dateStr: string): string {
                 </ng-container>
                 <ng-template #dayLesson>
                   <div *ngFor="let slot of slotsForPeriod(entry.row.byDay[selectedDay()], entry.period)"
-                       class="day-lesson" [class.schedule-changed]="slot.change_reason" [title]="slot.change_reason || 'גררי את השיעור לשעה אחרת'"
+                       class="day-lesson" [style.--teacher-color]="teacherAccent(slot.teacher_id)" [class.schedule-changed]="slot.change_reason" [title]="slot.change_reason || 'גררי את השיעור לשעה אחרת'"
                        draggable="true" (dragstart)="startSlotDrag($event, slot)" (dragend)="endSlotDrag()">
                     <a class="teacher-profile-link day-teacher-link" [routerLink]="['/teachers', slot.teacher_id]"
                        [style.--teacher-color]="teacherColor(slot.teacher_id)">{{ slot.teacher_name }}</a>
@@ -252,7 +253,7 @@ function formatHebrewDayHeading(dateStr: string): string {
                         <div class="day-school-event">{{ event.title }}<small>{{ event.category }}</small></div>
                       </ng-container>
                       <ng-template #classDayLesson>
-                            <div *ngFor="let slot of slotsForPeriod(selectedClass.byDay[periodCell.day], periodCell.period)" class="day-lesson"
+                            <div *ngFor="let slot of slotsForPeriod(selectedClass.byDay[periodCell.day], periodCell.period)" class="day-lesson" [style.--teacher-color]="teacherAccent(slot.teacher_id)"
                               [class.schedule-changed]="slot.change_reason" [title]="slot.change_reason || 'גררי את השיעור לשעה אחרת'"
                               draggable="true" (dragstart)="startSlotDrag($event, slot)" (dragend)="endSlotDrag()">
                           <a class="teacher-profile-link day-teacher-link" [routerLink]="['/teachers', slot.teacher_id]"
@@ -914,6 +915,149 @@ function formatHebrewDayHeading(dateStr: string): string {
   p { color: var(--text-muted); margin-bottom: 16px; }
 }
 .add-form { padding: 16px; margin-bottom: 12px; h4 { margin: 0 0 12px; } }
+
+/* ═══ עיצוב תצוגת המערכת — באותו סגנון של הדפסת המערכות ═══ */
+.schedule-workspace { display: flex; flex-direction: column; gap: 16px; height: auto; min-height: 0; }
+
+/* סרגל כלים */
+.sched-toolbar { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.sched-toolbar-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.segmented { display: inline-flex; padding: 4px; gap: 2px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.segmented button {
+  font: inherit; font-size: 0.88rem; font-weight: 700; padding: 8px 18px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--text-muted); cursor: pointer; transition: background .15s, color .15s;
+}
+.segmented button:hover { color: var(--text); }
+.segmented button.active { background: var(--surface); color: var(--primary); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+
+.week-nav { display: flex; align-items: center; gap: 6px; }
+.icon-btn {
+  width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
+  font: inherit; font-size: 1.25rem; line-height: 1; cursor: pointer; color: var(--text);
+}
+.icon-btn:hover { border-color: var(--primary); color: var(--primary); }
+.week-label { position: relative; display: flex; }
+.week-range {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 200px; padding: 5px 14px;
+  border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); cursor: pointer;
+}
+.week-range strong { font-size: 0.9rem; white-space: nowrap; }
+.week-range small { font-size: 0.7rem; color: var(--text-muted); direction: ltr; }
+.week-label input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.week-label input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.link-btn { font: inherit; font-size: 0.85rem; font-weight: 700; color: var(--primary); background: none; border: 0; cursor: pointer; padding: 6px 8px; }
+.link-btn:hover { text-decoration: underline; }
+
+.day-pills, .class-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.day-pills button, .class-pills button {
+  font: inherit; cursor: pointer; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); border-radius: 10px; transition: border-color .15s, background .15s, color .15s;
+}
+.day-pills button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 92px; padding: 6px 12px; }
+.day-pills button span { font-size: 0.9rem; font-weight: 800; }
+.day-pills button small { font-size: 0.7rem; color: var(--text-muted); }
+.class-pills button { min-width: 52px; padding: 7px 14px; font-size: 0.9rem; font-weight: 800; }
+.day-pills button:hover, .class-pills button:hover { border-color: var(--primary); }
+.day-pills button.active, .class-pills button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.day-pills button.active small { color: rgba(255, 255, 255, .85); }
+
+/* כרטיס הטבלה */
+.schedule-display.sheet-card {
+  overflow: visible; min-height: 0; padding: 20px 22px; gap: 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+.schedule-display .day-table-title {
+  margin: 0; padding-bottom: 10px; font-size: 1.35rem; border-bottom: 2px solid var(--primary);
+}
+.school-holiday-banner { padding: 14px; text-align: center; font-size: 0.95rem; }
+
+/* תצוגת יום — רשת עם קווים עדינים */
+.day-grid-wrap { overflow-x: auto; }
+.day-grid {
+  gap: 1px; background: #e2e8f0; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;
+  grid-template-columns: 92px repeat(var(--cols), minmax(120px, 1fr));
+}
+.day-grid-time-header, .day-grid-class-header {
+  border: 0; border-radius: 0; background: #f1f5f9; padding: 10px 6px;
+  font-size: 0.92rem; font-weight: 800; color: #0f172a;
+}
+.day-grid-time-header { color: #64748b; font-size: 0.8rem; }
+.day-grid-time { border: 0; border-radius: 0; background: #f8fafc; padding: 6px; }
+.day-grid-time strong { font-size: 0.82rem; color: #0f172a; }
+.day-grid-time small { font-size: 0.72rem; color: #64748b; }
+.day-grid-cell { border: 0; border-radius: 0; min-height: 62px; padding: 6px; background: #fff; gap: 5px; }
+.day-grid-cell.cell-kodesh { background: #fff; border: 0; }
+.day-grid-cell.cell-instruction, .day-grid-cell.cell-track {
+  opacity: 1; border: 0; background: repeating-linear-gradient(-45deg, #fff, #fff 6px, #f8fafc 6px, #f8fafc 12px);
+}
+
+/* תצוגת כיתה — טבלה */
+.schedule-table-wrap { overflow: auto; box-shadow: none; background: transparent; }
+.day-schedule-table.class-day-table { min-width: 600px; border: 1px solid #e2e8f0; border-radius: 10px; }
+.day-schedule-table th, .day-schedule-table td { border-right: 0; border-inline-start: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 6px; }
+.day-schedule-table tr > :first-child { border-inline-start: 0; }
+.day-schedule-table thead th {
+  position: static; background: #f1f5f9; border-bottom: 1px solid #e2e8f0; padding: 10px 6px;
+  font-size: 0.92rem; font-weight: 800; color: #0f172a;
+}
+.day-schedule-table thead th small { color: #64748b; font-weight: 500; }
+.day-schedule-table .day-time-cell { background: #f8fafc; border-right: 0; }
+.day-schedule-table .day-time-cell strong { font-size: 0.82rem; color: #0f172a; }
+.day-schedule-table td.day-class-cell { vertical-align: top; text-align: right; height: 62px; }
+.day-schedule-table td.day-class-cell.period-kodesh { background: #fff; }
+.day-schedule-table td.day-class-cell.period-track,
+.day-schedule-table td.day-class-cell.period-instruction,
+.day-schedule-table td.day-class-cell.period-empty,
+.day-schedule-table td.day-class-cell.period-holiday {
+  vertical-align: middle; text-align: center;
+  background: repeating-linear-gradient(-45deg, #fff, #fff 6px, #f8fafc 6px, #f8fafc 12px);
+}
+
+/* תוויות "הוראה" / "מסלול" */
+.day-period-label {
+  font-size: 0.72rem; font-weight: 700; color: #94a3b8; background: transparent; padding: 0; margin: auto;
+}
+
+/* כרטיסון שיעור — צבע לפי מורה */
+.day-grid-cell .day-lesson, .day-class-cell .day-lesson {
+  position: relative; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; min-width: 0;
+  border: 0; border-radius: 7px; text-align: right;
+  background: color-mix(in srgb, var(--teacher-color, #0d9488) 11%, #fff);
+  border-inline-start: 4px solid var(--teacher-color, #0d9488);
+}
+.day-grid-cell .day-teacher-link, .day-class-cell .day-teacher-link {
+  font-size: 0.86rem; font-weight: 800; white-space: normal; overflow: visible; line-height: 1.25;
+  color: color-mix(in srgb, var(--teacher-color, #0d9488) 45%, #0f172a);
+}
+.day-grid-cell .day-lesson-subject, .day-class-cell .day-lesson-subject {
+  font-size: 0.74rem; color: #475569; white-space: normal;
+}
+.day-grid-cell .day-lesson-room, .day-class-cell .day-lesson-room {
+  align-self: flex-start; font-size: 0.68rem; font-weight: 700; color: #0f172a; line-height: 1.4;
+  padding: 0 7px; border-radius: 999px; background: #fff; border: 1px solid rgba(15, 23, 42, .12);
+}
+.day-lesson.schedule-changed { border-inline-start-color: #d97706; background: #fff7ed; }
+.changed-lesson-tag { align-self: flex-start; font-size: 0.66rem; }
+
+/* כפתורי עריכה — מופיעים במעבר עכבר */
+.day-grid-cell .day-lesson-actions, .day-class-cell .day-lesson-actions {
+  position: absolute; top: 4px; inset-inline-end: 4px; display: flex; gap: 2px; margin: 0;
+  opacity: 0; transition: opacity .15s;
+}
+.day-lesson:hover .day-lesson-actions, .day-lesson:focus-within .day-lesson-actions { opacity: 1; }
+@media (hover: none) { .day-grid-cell .day-lesson-actions, .day-class-cell .day-lesson-actions { opacity: 1; } }
+.day-grid-cell .slot-icon-btn, .day-class-cell .slot-icon-btn {
+  width: 22px; height: 22px; padding: 3px; border-radius: 6px; background: #fff;
+  border: 1px solid rgba(15, 23, 42, .1); box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+}
+.day-grid-cell .slot-icon-btn svg, .day-class-cell .slot-icon-btn svg { width: 14px; height: 14px; }
+
+/* הוספת שיעור */
+.day-grid-cell .day-add-lesson, .day-class-cell .day-add-lesson {
+  align-self: center; margin: auto; width: 26px; height: 26px; font-size: 1rem; border-radius: 8px;
+  border: 1px dashed #94a3b8; background: transparent; color: #94a3b8; opacity: .55; transition: opacity .15s;
+}
+.day-grid-cell:hover .day-add-lesson, .day-class-cell:hover .day-add-lesson { opacity: 1; border-color: var(--primary); color: var(--primary); }
   `]
 })
 export class ScheduleComponent implements OnInit {
@@ -1271,6 +1415,8 @@ export class ScheduleComponent implements OnInit {
   addDays(d: string, n: number) { return addDays(d, n); }
 
   teacherColor(id: number) { return this.colors[(id - 1) % this.colors.length]; }
+  /** צבע בולט וקבוע לכל מורה, לכרטיסוני השיעורים בטבלה */
+  teacherAccent(id: number) { return `hsl(${(Number(id) * 137) % 360} 55% 48%)`; }
   slotCountForTeacher(id: number) { return this.slots().filter(s => s.teacher_id === id).length; }
 
   // Grid rows: collect unique classes
