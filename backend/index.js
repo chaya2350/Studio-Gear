@@ -5479,6 +5479,30 @@ app.post('/api/schedule', async (req, res) => {
   }
 });
 
+/**
+ * מעתיק את החדר של שיעור לשיעור החדש. אם החדר תפוס או לא זמין — השיעור נשאר בלי חדר,
+ * ופרטיו נוספים לרשימה כדי להציג למשתמשת אילו שיעורים צריך לשבץ להם חדר אחר.
+ */
+function copyRoomOrCollect(sourceId, targetId, roomConflicts) {
+  const conflict = tryCopyLessonRoom(db, sourceId, targetId);
+  if (!conflict) return;
+  const slot = db.prepare(`
+    SELECT s.*, t.name AS teacher_name FROM schedule_slots s
+    LEFT JOIN teachers t ON t.id = s.teacher_id WHERE s.id = ?
+  `).get(targetId);
+  roomConflicts.push({
+    ...conflict,
+    date: conflict.date || addDays(slot.week_start, Number(slot.day_of_week)),
+    day_of_week: Number(slot.day_of_week),
+    start_time: slot.start_time,
+    end_time: slot.end_time,
+    subject: slot.subject,
+    class_year: slot.class_year,
+    class_parallel: slot.class_parallel,
+    teacher_name: slot.teacher_name || null
+  });
+}
+
 // מילוי שבועות ריקים — ממלא כל שבוע ריק מהשבוע הנוכחי עד סוף השנה על פי הקרוב שלפניו
 app.post('/api/schedule/fill-empty-weeks', async (req, res) => {
   try {
@@ -5492,6 +5516,7 @@ app.post('/api/schedule/fill-empty-weeks', async (req, res) => {
 
     let totalCopied = 0;
     let weeksFilled = 0;
+    const roomConflicts = [];
 
     for (let week = getWeekStart(today); week <= throughDate; week = addDays(week, 7)) {
       const existing = db.prepare('SELECT COUNT(*) AS c FROM schedule_slots WHERE week_start = ?').get(week);
@@ -5512,7 +5537,7 @@ app.post('/api/schedule/fill-empty-weeks', async (req, res) => {
         validateSlot: slot => validateConfiguredKodeshSlot(slot).valid,
         isSchoolHoliday: (w, day) => Boolean(schoolHolidayForDate(addDays(w, day))),
         createSeriesId: () => randomBytes(12).toString('hex'),
-        onCopied: (newSlot, sourceId) => copyLessonRoom(db, sourceId, newSlot.id)
+        onCopied: (newSlot, sourceId) => copyRoomOrCollect(sourceId, newSlot.id, roomConflicts)
       });
       if (result.reason === 'copied') {
         totalCopied += result.copied;
@@ -5520,7 +5545,7 @@ app.post('/api/schedule/fill-empty-weeks', async (req, res) => {
       }
     }
 
-    res.json({ success: true, weeks_filled: weeksFilled, lessons_copied: totalCopied });
+    res.json({ success: true, weeks_filled: weeksFilled, lessons_copied: totalCopied, rooms_skipped: roomConflicts });
   } catch (err) {
     console.error('fill-empty-weeks failed:', err.message);
     res.status(500).json({ error: `מילוי השבועות הריקים נכשל: ${err.message}` });
@@ -5551,6 +5576,7 @@ app.post('/api/schedule/fill-past-weeks', async (req, res) => {
     const sourceCount = db.prepare('SELECT COUNT(*) AS c FROM schedule_slots WHERE week_start = ?').get(sourceWeek).c;
     if (!sourceCount) return res.status(400).json({ error: 'בשבוע המקור אין שיעורים' });
 
+    const roomConflicts = [];
     const result = fillPastScheduleWeeks(db, {
       fromDate: from_date,
       untilWeek: currentWeek,
@@ -5558,9 +5584,9 @@ app.post('/api/schedule/fill-past-weeks', async (req, res) => {
       validateSlot: slot => validateConfiguredKodeshSlot(slot).valid,
       isSchoolHoliday: (week, day) => Boolean(schoolHolidayForDate(addDays(week, day))),
       createSeriesId: () => randomBytes(12).toString('hex'),
-      onCopied: (newSlot, sourceId) => copyLessonRoom(db, sourceId, newSlot.id)
+      onCopied: (newSlot, sourceId) => copyRoomOrCollect(sourceId, newSlot.id, roomConflicts)
     });
-    res.json({ success: true, ...result });
+    res.json({ success: true, ...result, rooms_skipped: roomConflicts });
   } catch (err) {
     console.error('fill-past-weeks failed:', err.message);
     res.status(500).json({ error: `מילוי השבועות שעברו נכשל: ${err.message}` });
@@ -5594,6 +5620,7 @@ app.post('/api/schedule/copy-school-year', async (req, res) => {
 
   try {
     await ensureSchoolYearHolidays();
+    const roomConflicts = [];
     const result = copyScheduleAcrossYear(db, {
       sourceWeek,
       firstWeek,
@@ -5601,14 +5628,14 @@ app.post('/api/schedule/copy-school-year', async (req, res) => {
       validateSlot: slot => validateConfiguredKodeshSlot(slot).valid,
       isSchoolHoliday: (week, day) => Boolean(schoolHolidayForDate(addDays(week, day))),
       createSeriesId: () => randomBytes(12).toString('hex'),
-      onCopied: (sourceId, targetId) => copyLessonRoom(db, sourceId, targetId),
-      onLinked: (sourceId, targetId) => copyLessonRoom(db, sourceId, targetId)
+      onCopied: (sourceId, targetId) => copyRoomOrCollect(sourceId, targetId, roomConflicts),
+      onLinked: (sourceId, targetId) => copyRoomOrCollect(sourceId, targetId, roomConflicts)
     });
     if (result.reason === 'source_empty') return res.status(404).json({ error: 'לא נמצאו שיעורים בשבוע המקור' });
     if (result.reason === 'source_has_one_time_changes') {
       return res.status(400).json({ error: 'שבוע המקור כולל שינויים חד־פעמיים; בחרי שבוע בסיס אחר' });
     }
-    res.json({ ...result, source_week: sourceWeek, through_date: throughDate });
+    res.json({ ...result, source_week: sourceWeek, through_date: throughDate, rooms_skipped: roomConflicts });
   } catch (error) {
     console.error('School-year schedule copy failed:', error);
     if (error.message.includes('החדר')) {
@@ -5635,7 +5662,6 @@ app.post('/api/schedule/copy-week', async (req, res) => {
   // עם skip_room_conflicts — מעתיקים את כל השיעורים, והשיעורים שחדרם תפוס נשארים בלי חדר.
   const skipRoomConflicts = req.body?.skip_room_conflicts === true;
   const roomConflicts = [];
-  const teacherName = db.prepare('SELECT name FROM teachers WHERE id = ?');
   const abortForConflicts = new Error('ROOM_CONFLICTS_FOUND');
 
   let result;
@@ -5648,19 +5674,7 @@ app.post('/api/schedule/copy-week', async (req, res) => {
         isSchoolHoliday: (week, day) => Boolean(schoolHolidayForDate(addDays(week, day))),
         createSeriesId: () => randomBytes(12).toString('hex'),
         onCopied: (slot, sourceId) => {
-          const conflict = tryCopyLessonRoom(db, sourceId, slot.id);
-          if (conflict) {
-            roomConflicts.push({
-              ...conflict,
-              day_of_week: Number(slot.day_of_week),
-              start_time: slot.start_time,
-              end_time: slot.end_time,
-              subject: slot.subject,
-              class_year: slot.class_year,
-              class_parallel: slot.class_parallel,
-              teacher_name: teacherName.get(slot.teacher_id)?.name || null
-            });
-          }
+          copyRoomOrCollect(sourceId, slot.id, roomConflicts);
           db.prepare(`UPDATE schedule_slots SET change_scope = 'once', change_category = ?, change_reason = ? WHERE id = ?`)
             .run(change.category, change.reason, slot.id);
           recordScheduleChange({
@@ -6916,16 +6930,20 @@ if (process.env.NODE_ENV !== 'test') {
         if (count.c > 0) { fromWeek = candidate; break; }
       }
       if (!fromWeek) return; // לא נמצא שבוע מקור
+      const roomConflicts = [];
       const result = copyScheduleWeekIfEmpty(db, {
         fromWeek,
         toWeek,
         validateSlot: slot => validateConfiguredKodeshSlot(slot).valid,
         isSchoolHoliday: (week, day) => Boolean(schoolHolidayForDate(addDays(week, day))),
         createSeriesId: () => randomBytes(12).toString('hex'),
-        onCopied: (newSlot, sourceId) => copyLessonRoom(db, sourceId, newSlot.id)
+        onCopied: (newSlot, sourceId) => copyRoomOrCollect(sourceId, newSlot.id, roomConflicts)
       });
       if (result.reason === 'copied') {
         console.log(`[auto-copy] העתקת מערכת שעות מ-${fromWeek} ל-${toWeek}: ${result.copied} שיעורים`);
+      }
+      for (const c of roomConflicts) {
+        console.warn(`[auto-copy] שיעור הועתק בלי חדר: ${c.date} ${c.start_time} ${c.subject || ''} כיתה ${c.class_year}${c.class_parallel} — חדר ${c.room_number}: ${c.reason}${c.taken_by ? ` (${c.taken_by})` : ''}`);
       }
     } catch (err) {
       console.error('[auto-copy] שגיאה בהעתקה אוטומטית של מערכת שעות:', err.message);

@@ -525,17 +525,17 @@ export class ApiService {
     );
   }
   copySchoolYearSchedule(sourceWeek: string) {
-    return this.http.post<{ inserted: number; linked: number; skipped: number; source_week: string; through_date: string }>(
+    return this.http.post<{ inserted: number; linked: number; skipped: number; source_week: string; through_date: string; rooms_skipped?: RoomCopyConflict[] }>(
       `${this.base}/schedule/copy-school-year`, { source_week: sourceWeek }
     );
   }
   fillEmptyScheduleWeeks() {
-    return this.http.post<{ success: boolean; weeks_filled: number; lessons_copied: number }>(
+    return this.http.post<{ success: boolean; weeks_filled: number; lessons_copied: number; rooms_skipped?: RoomCopyConflict[] }>(
       `${this.base}/schedule/fill-empty-weeks`, {}
     );
   }
   fillPastScheduleWeeks(from_date: string, source_week: string) {
-    return this.http.post<{ success: boolean; weeks_filled: number; lessons_copied: number }>(
+    return this.http.post<{ success: boolean; weeks_filled: number; lessons_copied: number; rooms_skipped?: RoomCopyConflict[] }>(
       `${this.base}/schedule/fill-past-weeks`, { from_date, source_week }
     );
   }

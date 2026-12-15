@@ -431,6 +431,17 @@ function formatHebrewDayHeading(dateStr: string): string {
     </div>
     <p *ngIf="copyYearMessage()" class="success-msg">{{ copyYearMessage() }}</p>
     <p *ngIf="copyYearError()" class="error-msg">{{ copyYearError() }}</p>
+    <div *ngIf="fillRoomConflicts().length" class="room-conflicts done">
+      <strong>{{ fillRoomConflicts().length === 1 ? 'שיעור אחד הועתק בלי חדר, כי החדר היה תפוס — יש לשבץ לו חדר אחר:' : fillRoomConflicts().length + ' שיעורים הועתקו בלי חדר, כי החדר היה תפוס — יש לשבץ להם חדר אחר:' }}</strong>
+      <ul>
+        <li *ngFor="let c of fillRoomConflicts()">
+          <span class="rc-when">יום {{ dayName(c.day_of_week) }} {{ formatHebDate(c.date || '') }} · <span class="rc-time">{{ c.start_time }}–{{ c.end_time }}</span></span>
+          <span class="rc-what">{{ c.subject || 'שיעור' }} · כיתה {{ c.class_year }}{{ c.class_parallel }}<ng-container *ngIf="c.teacher_name"> · {{ c.teacher_name }}</ng-container></span>
+          <span class="rc-room">חדר {{ c.room_number }} — {{ c.reason }}<ng-container *ngIf="c.taken_by"> ({{ c.taken_by }})</ng-container></span>
+        </li>
+      </ul>
+      <button class="btn btn-secondary" (click)="fillRoomConflicts.set([])">סגירה</button>
+    </div>
   </div>
 
   <div *ngIf="showCopyWeek" class="copy-week-card card">
@@ -1038,6 +1049,8 @@ export class ScheduleComponent implements OnInit {
   /** שיעורים שחדרם תפוס בשבוע היעד (לפני ההעתקה — לבחירה; אחריה — הועתקו בלי חדר) */
   copyRoomConflicts = signal<RoomCopyConflict[]>([]);
   copyRoomsSkipped = signal(false);
+  /** שיעורים שהועתקו בלי חדר במילוי שבועות / שכפול לשנה */
+  fillRoomConflicts = signal<RoomCopyConflict[]>([]);
   copyWeekChange = { change_category: '', change_reason: '' };
   copyYearSourceWeek = getWeekStart(new Date());
   copyYearLoading = signal(false);
@@ -1287,11 +1300,13 @@ export class ScheduleComponent implements OnInit {
     this.copyYearLoading.set(true);
     this.copyYearMessage.set('');
     this.copyYearError.set('');
+    this.fillRoomConflicts.set([]);
     this.api.copySchoolYearSchedule(this.copyYearSourceWeek).subscribe({
       next: result => {
         this.copyYearLoading.set(false);
         this.copyYearMessage.set(`נוספו ${result.inserted} שיעורים עד ${result.through_date}; ${result.linked} שיעורים קיימים קושרו למערכת.` +
           (result.skipped ? ` ${result.skipped} שיעורים דולגו בגלל התנגשות או חוסר זמינות.` : ''));
+        this.fillRoomConflicts.set(result.rooms_skipped || []);
         this.loadSchedule();
       },
       error: error => {
@@ -1307,12 +1322,14 @@ export class ScheduleComponent implements OnInit {
     this.fillPastLoading.set(true);
     this.copyYearMessage.set('');
     this.copyYearError.set('');
+    this.fillRoomConflicts.set([]);
     this.api.fillPastScheduleWeeks(this.fillPastFromDate, this.copyYearSourceWeek).subscribe({
       next: result => {
         this.fillPastLoading.set(false);
         this.copyYearMessage.set(result.weeks_filled === 0
           ? 'לא נמצאו שבועות ריקים בטווח הזה.'
-          : `מולאו ${result.weeks_filled} שבועות שעברו (${result.lessons_copied} שיעורים).`);
+          : `${result.weeks_filled === 1 ? 'מולא שבוע אחד שעבר' : `מולאו ${result.weeks_filled} שבועות שעברו`} (${result.lessons_copied} שיעורים).`);
+        this.fillRoomConflicts.set(result.rooms_skipped || []);
         this.loadSchedule();
       },
       error: err => {
@@ -1328,14 +1345,16 @@ export class ScheduleComponent implements OnInit {
     this.fillEmptyLoading.set(true);
     this.copyYearMessage.set('');
     this.copyYearError.set('');
+    this.fillRoomConflicts.set([]);
     this.api.fillEmptyScheduleWeeks().subscribe({
       next: result => {
         this.fillEmptyLoading.set(false);
         if (result.weeks_filled === 0) {
           this.copyYearMessage.set('לא נמצאו שבועות ריקים — המערכת מלאה.');
         } else {
-          this.copyYearMessage.set(`מולאו ${result.weeks_filled} שבועות ריקים (${result.lessons_copied} שיעורים).`);
+          this.copyYearMessage.set(`${result.weeks_filled === 1 ? 'מולא שבוע ריק אחד' : `מולאו ${result.weeks_filled} שבועות ריקים`} (${result.lessons_copied} שיעורים).`);
         }
+        this.fillRoomConflicts.set(result.rooms_skipped || []);
         this.loadSchedule();
       },
       error: err => {
