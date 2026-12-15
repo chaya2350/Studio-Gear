@@ -272,6 +272,13 @@ import { filter, takeUntil } from 'rxjs/operators';
             </svg>
             <span>מערכת שעות</span>
           </a>
+          <a *ngIf="auth.hasPermission('schedule')" routerLink="/schedule/now" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'לוח רוחבי' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <polyline points="12 7 12 12 15.5 14"/>
+            </svg>
+            <span>לוח רוחבי</span>
+          </a>
           <a *ngIf="auth.hasPermission('schedule')" routerLink="/schedule/rooms" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'מפת חדרים' : ''" (click)="clearSearch()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="3" width="18" height="18" rx="2"/>

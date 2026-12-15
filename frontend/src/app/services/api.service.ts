@@ -41,6 +41,38 @@ export interface CalendarImportResult {
   warnings: string[];
 }
 
+export interface DayBoardLesson {
+  key: string;
+  kind: 'class' | 'track' | 'manual';
+  teacher_id: number | null;
+  teacher_name: string;
+  group: string;
+  class_year?: string;
+  class_parallel?: string;
+  track_name?: string;
+  study_year?: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  subject: string;
+  room_number: string | null;
+  cancelled: boolean;
+}
+
+export interface ScheduleDayBoard {
+  date: string;
+  today: string;
+  day_of_week: number;
+  day_name: string;
+  week_start: string;
+  holiday: string | null;
+  events: { id: number; title: string; category: string | null; all_day: number; start_time: string | null; end_time: string | null;
+    class_scope: string; class_year: string | null; class_parallel: string | null }[];
+  lessons: DayBoardLesson[];
+  periods: { name: string; start_time: string; end_time: string; is_break: number }[];
+  rooms: { number: string; name: string; floor: number }[];
+}
+
 export interface ScheduleRoomDefaults {
   rooms: { number: string; name: string }[];
   classes: { class_year: string; class_parallel: string }[];
@@ -447,6 +479,9 @@ export class ApiService {
     }>(`${this.base}/schedule/kodesh-availability`);
   }
   getSchedule(week?: string) { return this.http.get<{week_start:string; slots:any[]; events: CalendarEvent[]}>(`${this.base}/schedule${week ? '?week=' + week : ''}`); }
+  getScheduleDayBoard(date?: string) {
+    return this.http.get<ScheduleDayBoard>(`${this.base}/schedule/day-board`, { params: date ? { date } : {} });
+  }
   getScheduleRoomDefaults() { return this.http.get<ScheduleRoomDefaults>(`${this.base}/schedule/room-defaults`); }
   updateScheduleRoomDefault(data: {
     kind: 'class' | 'track'; class_year?: string; class_parallel?: string;

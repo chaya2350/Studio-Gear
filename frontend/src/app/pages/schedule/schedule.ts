@@ -68,6 +68,7 @@ function formatHebrewDayHeading(dateStr: string): string {
     <h1>מערכת שעות</h1>
   </div>
   <div class="header-actions">
+    <a routerLink="/schedule/now" class="btn btn-secondary">לוח רוחבי · מה קורה עכשיו</a>
     <a routerLink="/schedule/tracks" class="btn btn-secondary">מערכות שעות למסלולים</a>
     <button *ngIf="activeTab() === 'grid'" type="button" class="btn btn-secondary" (click)="activeTab.set('manage')">ניהול שיעורים</button>
     <button *ngIf="activeTab() === 'manage'" type="button" class="btn btn-secondary" (click)="activeTab.set('grid')">חזרה למערכת</button>

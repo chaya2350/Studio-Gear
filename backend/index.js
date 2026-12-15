@@ -68,7 +68,7 @@ const { countStudentsToReorder, normalizeStudentNameOrder, nameSearchCondition }
 const { initializeStudentFees, registerStudentFeeRoutes } = require('./student-fees');
 const { initializePaymentSchema, paymentConfigFromEnv, computeLoanCharge, createPaymentProvider, createPaymentService, registerPublicPaymentPages } = require('./payments');
 const {
-  buildPrintData, smtpConfigFromEnv, emailTeacherSchedules,
+  buildPrintData, buildDayBoard, smtpConfigFromEnv, emailTeacherSchedules,
   weekStartOf: schedulePrintWeekStart, isValidDate: isValidPrintDate
 } = require('./schedule-print');
 const { initializeUserActivity, createPresenceTracker, israelToday } = require('./user-presence');
@@ -5099,6 +5099,20 @@ app.get('/api/schedule/print-data', (req, res) => {
   if (!weekStart) return res.status(400).json({ error: 'תאריך לא תקין' });
   res.setHeader('Cache-Control', 'no-store');
   res.json({ ...buildPrintData(db, weekStart, { classLabel: buildClassName }), email_configured: Boolean(smtpConfigFromEnv()) });
+});
+
+// לוח רוחבי: כל מה שקורה בסמינר ביום אחד
+app.get('/api/schedule/day-board', async (req, res) => {
+  const date = req.query.date === undefined || req.query.date === '' ? todayInIsrael() : String(req.query.date);
+  if (!isValidPrintDate(date)) return res.status(400).json({ error: 'תאריך לא תקין' });
+  try {
+    await ensureSchoolYearHolidays();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ...buildDayBoard(db, date, { classLabel: buildClassName }), today: todayInIsrael() });
+  } catch (error) {
+    console.error('Day board error:', error);
+    res.status(500).json({ error: 'שגיאה בטעינת הלוח הרוחבי' });
+  }
 });
 
 app.post('/api/schedule/email-teachers', async (req, res) => {

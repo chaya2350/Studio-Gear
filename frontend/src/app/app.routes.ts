@@ -178,6 +178,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/schedule/schedule').then((m) => m.ScheduleComponent),
       },
       {
+        path: 'schedule/now',
+        loadComponent: () => import('./pages/schedule/day-board').then((m) => m.DayBoardComponent),
+      },
+      {
         path: 'schedule/print-sheets',
         loadComponent: () => import('./pages/schedule/schedule-print-sheets').then((m) => m.SchedulePrintSheetsComponent),
       },

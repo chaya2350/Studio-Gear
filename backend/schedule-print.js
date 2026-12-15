@@ -4,6 +4,8 @@
 // חוזרים כל שבוע. החדר של שיעור כיתה הוא השיבוץ שלו (room_lesson_bookings), ואם אין —
 // החדר הקבוע של הכיתה ממפת החדרים.
 
+const { calendarEventAffectsLesson } = require('./calendar-event-schedule');
+
 const DAY_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -60,6 +62,8 @@ function collectWeekLessons(db, weekStart, { classLabel = (y, p) => `${y}${p}` }
         teacher_name: row.teacher_name,
         teacher_email: row.teacher_email || null,
         group: classLabel(row.class_year, row.class_parallel) || `${row.class_year}${row.class_parallel}`,
+        class_year: row.class_year,
+        class_parallel: row.class_parallel,
         day_of_week: Number(row.day_of_week),
         start_time: row.start_time,
         end_time: row.end_time || '',
@@ -86,6 +90,8 @@ function collectWeekLessons(db, weekStart, { classLabel = (y, p) => `${y}${p}` }
         teacher_name: row.teacher_name,
         teacher_email: row.teacher_email || null,
         group: `${row.track_name} · שנה ${row.study_year}׳`,
+        track_name: row.track_name,
+        study_year: row.study_year,
         day_of_week: Number(row.day_of_week),
         start_time: row.start_time,
         end_time: row.end_time || '',
@@ -147,6 +153,59 @@ function buildPrintData(db, weekStart, options) {
     rooms,
     periods,
     teachers,
+  };
+}
+
+// ── לוח רוחבי ליום אחד ─────────────────────────────────────────────
+
+/**
+ * כל מה שקורה ביום אחד: שיעורי כיתות, שיעורי מסלולים ושיבוצי חדרים ידניים,
+ * עם סימון שיעורים שבוטלו (חופשה, או אירוע ידני בלוח השנה שחל על הכיתה בשעה הזו),
+ * ואירועי לוח השנה של אותו יום.
+ */
+function buildDayBoard(db, date, options = {}) {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const weekStart = weekStartOf(date);
+  const hasEvents = hasTable(db, 'calendar_events');
+  const events = hasEvents ? db.prepare(`
+    SELECT id, title, category, all_day, start_time, end_time, class_scope, class_year, class_parallel,
+      is_school_holiday, source_sheet
+    FROM calendar_events WHERE event_date = ?
+    ORDER BY all_day DESC, start_time, title
+  `).all(date) : [];
+  const holiday = events.find(e => e.is_school_holiday) || null;
+  // כמו במפת החדרים: רק אירועים שהוזנו ידנית מבטלים שיעורים
+  const cancellingEvents = events.filter(e => e.source_sheet === 'ידני' && e.class_scope !== 'none');
+
+  const lessons = collectWeekLessons(db, weekStart, options)
+    .filter(l => l.day_of_week === day)
+    .map(({ teacher_email, ...lesson }) => {
+      let cancelled = false;
+      if (lesson.kind !== 'manual' && holiday) cancelled = true;
+      if (lesson.kind === 'class' && !cancelled) {
+        cancelled = cancellingEvents.some(e => calendarEventAffectsLesson(
+          { ...e, event_date: date }, date, lesson.class_year, lesson.class_parallel, lesson.start_time, lesson.end_time
+        ));
+      }
+      return { ...lesson, cancelled };
+    });
+
+  const periods = hasTable(db, 'lesson_periods')
+    ? db.prepare('SELECT name, start_time, end_time, is_break FROM lesson_periods ORDER BY start_time').all()
+    : [];
+  const rooms = hasTable(db, 'rooms')
+    ? db.prepare('SELECT number, name, floor FROM rooms ORDER BY floor DESC, number').all()
+    : [];
+  return {
+    date,
+    day_of_week: day,
+    day_name: DAY_NAMES[day],
+    week_start: weekStart,
+    holiday: holiday ? holiday.title : null,
+    events: events.filter(e => !e.is_school_holiday).map(({ source_sheet, is_school_holiday, ...e }) => e),
+    lessons,
+    periods,
+    rooms,
   };
 }
 
@@ -261,6 +320,7 @@ module.exports = {
   isValidDate,
   collectWeekLessons,
   buildPrintData,
+  buildDayBoard,
   buildTeacherEmail,
   smtpConfigFromEnv,
   emailTeacherSchedules,
