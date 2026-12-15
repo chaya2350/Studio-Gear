@@ -5523,7 +5523,7 @@ app.post('/api/schedule/fill-empty-weeks', async (req, res) => {
     res.json({ success: true, weeks_filled: weeksFilled, lessons_copied: totalCopied });
   } catch (err) {
     console.error('fill-empty-weeks failed:', err.message);
-    res.status(500).json({ error: 'מילוי השבועות הריקים נכשל' });
+    res.status(500).json({ error: `מילוי השבועות הריקים נכשל: ${err.message}` });
   }
 });
 
@@ -5563,7 +5563,7 @@ app.post('/api/schedule/fill-past-weeks', async (req, res) => {
     res.json({ success: true, ...result });
   } catch (err) {
     console.error('fill-past-weeks failed:', err.message);
-    res.status(500).json({ error: 'מילוי השבועות שעברו נכשל' });
+    res.status(500).json({ error: `מילוי השבועות שעברו נכשל: ${err.message}` });
   }
 });
 
