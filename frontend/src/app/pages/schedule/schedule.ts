@@ -657,16 +657,6 @@ function formatHebrewDayHeading(dateStr: string): string {
 .schedule-page-header { margin-bottom: 8px; align-items: center; }
 .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
-.tab-bar {
-  display: flex; gap: 4px; margin-bottom: 16px; background: var(--surface-2);
-  border: 1px solid var(--border); border-radius: var(--radius); padding: 4px;
-  button { flex: 1; padding: 8px 12px; border: none; border-radius: var(--radius-sm);
-    background: transparent; font: inherit; font-size: 0.88rem; cursor: pointer;
-    color: var(--text-muted); transition: all var(--transition);
-    &.active { background: var(--surface); color: var(--primary); font-weight: 700;
-      box-shadow: var(--shadow-xs); } }
-}
-
 /* Day grid (replaces table in days view) */
 .day-grid-wrap { overflow-x: auto; }
 .day-grid {
@@ -758,58 +748,7 @@ function formatHebrewDayHeading(dateStr: string): string {
 .changed-lesson-tag { flex: 0 0 auto; padding: 2px 6px; border-radius: 4px; background: #f5e8c8; color: #76520c; font-size: 0.64rem; font-weight: 700; }
 .schedule-row-changed { background: #fff7e6; box-shadow: inset -3px 0 #d97706; }
 .slot-icon-print { color: #a45b08; }
-.class-schedule-table { min-width: 900px; }
-.class-schedule-table .class-heading { width: 90px; text-align: center; }
-.class-schedule-cell { min-width: 145px; vertical-align: top !important; padding: 8px !important; }
-.class-period {
-  display: grid; align-content: start; gap: 8px; margin-bottom: 8px; padding: 9px;
-  border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2);
-  transition: box-shadow 0.16s ease, transform 0.16s ease;
-}
-.class-period:last-child { margin-bottom: 0; }
-.period-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
-.period-heading strong { font-size: 0.76rem; color: var(--text); white-space: nowrap; }
-.period-status-label { color: var(--text-muted); font-size: 0.68rem; font-weight: 700; }
-.class-period .period-status-label {
-  padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,0.72);
-}
-.period-track .period-status-label { color: #707780; }
-.period-instruction .period-status-label { color: #815b18; }
-.period-kodesh .period-status-label { color: #277347; }
-.class-period.period-track { min-height: 64px; align-content: center; padding: 12px; border-color: #d8dee8; background: linear-gradient(140deg, #f7f8fc, #edf1f7); color: #667085; }
-.class-period.period-track .period-status-label { background: #e4e9f1; }
-.class-period.period-instruction { min-height: 64px; align-content: center; padding: 12px; border-color: #f1d89e; background: linear-gradient(140deg, #fffaf0, #fff1d2); color: #815b18; }
-.class-period.period-instruction .period-status-label { background: #ffebbd; }
-.class-period.period-kodesh { border-color: #b8dfc7; background: linear-gradient(140deg, #f2fbf5, #e8f6ed); }
-.class-period.period-kodesh .period-status-label { background: #dff1e5; }
-.add-period-btn {
-  justify-self: start; width: auto; height: auto; margin: 0; padding: 4px 8px;
-  border: 1px dashed #6ba982; border-radius: 6px; background: rgba(255,255,255,0.65);
-  color: #277347; font: inherit; font-size: 0.7rem; font-weight: 700; cursor: pointer;
-  &:hover { background: white; }
-}
-.class-slot { display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
-.class-slot {
-  gap: 6px; min-width: 0;
-  margin-bottom: 2px; padding: 5px 7px; border: 1px solid #dce8e1;
-  border-inline-start: 3px solid var(--primary); border-radius: 8px; background: #fff;
-  font-size: 0.72rem;
-}
-.class-slot-teacher { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; }
-.class-slot-teacher-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; }
-.class-slot-teacher .teacher-profile-link { overflow: hidden; color: #263b32; font-weight: 700; text-overflow: ellipsis; }
-.class-slot-subject {
-  overflow: hidden; flex: 0 1 auto; max-width: 25%; color: #5b6d63;
-  font-size: 0.66rem; text-overflow: ellipsis;
-}
-.class-slot-actions { display: flex; flex: 0 0 auto; flex-wrap: nowrap; gap: 4px; }
-.slot-del, .slot-edit-btn { padding: 2px 5px; border-radius: 6px; font: inherit; font-size: 0.62rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
-.slot-del { border: 1px solid #f1d6d6; background: #fff7f7; color: #a34646; }
-.add-slot-btn {
-  width: 26px; height: 26px; border: 1px dashed var(--primary); border-radius: 50%;
-  background: transparent; color: var(--primary); font-size: 1rem; cursor: pointer;
-  &:hover { background: var(--primary-light); }
-}
+
 .schedule-time { white-space: nowrap; font-weight: 700; color: var(--primary); }
 .availability-hint { color: var(--text-muted); font-size: 0.8rem; }
 .quick-class-picker {
@@ -820,13 +759,10 @@ function formatHebrewDayHeading(dateStr: string): string {
 .quick-class-picker label { display: inline-flex; align-items: center; gap: 5px; font-size: 0.85rem; }
 .quick-class-option { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(140px, 1.2fr); align-items: center; gap: 10px; margin: 6px 0; }
 .quick-class-option select { min-width: 0; width: 100%; }
-.schedule-teacher { display: inline-flex; align-items: center; gap: 8px; }
-.schedule-teacher .teacher-color { width: 10px; height: 10px; }
+
 .teacher-profile-link { color: inherit; text-decoration: none; }
 .teacher-profile-link:hover { color: var(--primary); text-decoration: underline; }
-.schedule-delete { padding: 5px 10px; font-size: 0.78rem; }
-.schedule-edit { padding: 5px 10px; font-size: 0.78rem; }
-.slot-edit-btn { border: 1px solid #cfe4d6; background: #f1f8f3; color: #277347; }
+
 .edit-slot-modal { width: 420px; }
 .edit-slot-modal .locked-class { margin: -8px 0 0; color: var(--text-muted); font-size: 0.85rem; }
 .edit-time-fields { display: grid; grid-template-columns: 1fr; gap: 10px; }
@@ -834,22 +770,8 @@ function formatHebrewDayHeading(dateStr: string): string {
 .edit-time-fields select { min-width: 0; border: 1.5px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; }
 .schedule-empty { padding: 28px !important; text-align: center !important; color: var(--text-muted); }
 /* Teachers */
-.teachers-list { display: flex; flex-direction: column; gap: 8px; }
-.teacher-search { display: block; margin-bottom: 12px; }
-.teacher-search input {
-  width: 100%; max-width: 420px; padding: 10px 12px; border: 1px solid var(--border);
-  border-radius: 10px; background: var(--surface); color: var(--text); font: inherit;
-}
-.teacher-row { padding: 12px 16px; }
-.teacher-info { display: flex; align-items: center; gap: 12px; }
+
 .teacher-color { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
-.teacher-name-link { color: var(--text); text-decoration: none; &:hover { color: var(--primary); text-decoration: underline; } }
-.teacher-subject { color: var(--text-muted); font-size: 0.82rem; margin-right: 8px; }
-.teacher-specialization { background: var(--primary-light); color: var(--primary); border-radius: 10px; padding: 1px 8px; font-size: 0.75rem; font-weight: 600; margin-right: 8px; }
-.teacher-count { margin-inline-start: auto; font-size: 0.8rem; color: var(--text-muted); }
-.teacher-actions { display: flex; gap: 6px; }
-.teacher-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
-  input { border: 1.5px solid var(--border); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 0.88rem; } }
 
 /* Lesson type toggle */
 .lesson-type-bar { display: flex; gap: 4px; margin-bottom: 12px; background: var(--surface-2);
@@ -868,9 +790,7 @@ function formatHebrewDayHeading(dateStr: string): string {
     font: inherit; font-size: 0.9rem; background: var(--surface-2);
     &:focus { outline: none; border-color: var(--primary); } } }
 .form-actions { display: flex; gap: 8px; margin-top: 12px; }
-.form-row { display: flex; gap: 12px; flex-wrap: wrap;
-  label { flex: 1; min-width: 160px; display: grid; gap: 5px; font-size: 0.85rem; font-weight: 600;
-    input { border: 1.5px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 0.9rem; } } }
+
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .error-msg { color: var(--danger); font-size: 0.85rem; margin-top: 8px; }
 .success-msg { color: #059669; font-size: 0.85rem; margin-top: 8px; }
@@ -902,19 +822,11 @@ function formatHebrewDayHeading(dateStr: string): string {
       font: inherit; font-size: 0.9rem; width: 100%; box-sizing: border-box; } }
 }
 
-.date-jump input {
-  border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px;
-  font: inherit; font-size: 0.82rem; background: var(--surface); color: var(--text);
-  width: 100%;
-  &:focus { outline: none; border-color: var(--primary); }
-}
-
 .loading-state { text-align: center; padding: 40px; color: var(--text-muted); }
 .empty-state { text-align: center; padding: 48px 20px;
   .empty-icon { font-size: 2.5rem; margin-bottom: 12px; }
   p { color: var(--text-muted); margin-bottom: 16px; }
 }
-.add-form { padding: 16px; margin-bottom: 12px; h4 { margin: 0 0 12px; } }
 
 /* ═══ עיצוב תצוגת המערכת — באותו סגנון של הדפסת המערכות ═══ */
 .schedule-workspace { display: flex; flex-direction: column; gap: 16px; height: auto; min-height: 0; }
@@ -1004,10 +916,7 @@ function formatHebrewDayHeading(dateStr: string): string {
 .day-schedule-table .day-time-cell { background: #f8fafc; border-right: 0; }
 .day-schedule-table .day-time-cell strong { font-size: 0.82rem; color: #0f172a; }
 .day-schedule-table td.day-class-cell { vertical-align: top; text-align: right; height: 62px; }
-.day-schedule-table td.day-class-cell.period-kodesh { background: #fff; }
-.day-schedule-table td.day-class-cell.period-track,
-.day-schedule-table td.day-class-cell.period-instruction,
-.day-schedule-table td.day-class-cell.period-empty,
+
 .day-schedule-table td.day-class-cell.period-holiday {
   vertical-align: middle; text-align: center;
   background: repeating-linear-gradient(-45deg, #fff, #fff 6px, #f8fafc 6px, #f8fafc 12px);
