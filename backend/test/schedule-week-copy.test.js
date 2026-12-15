@@ -127,3 +127,62 @@ test('skips copied lessons that land on a school holiday', () => {
   assert.equal(db.prepare('SELECT COUNT(*) AS count FROM schedule_slots WHERE week_start = ?').get('2026-11-08').count, 0);
   db.close();
 });
+
+test('fillPastScheduleWeeks fills only empty past weeks and skips one-off lessons', () => {
+  const { fillPastScheduleWeeks } = require('../schedule-week-copy');
+  const db = createDatabase();
+  db.exec('ALTER TABLE schedule_slots ADD COLUMN change_scope TEXT');
+  const insert = db.prepare(`
+    INSERT INTO schedule_slots
+      (teacher_id, class_year, class_parallel, day_of_week, start_time, end_time, subject, week_start, series_id, change_scope)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  insert.run(1, 'ה', '1', 1, '08:30', '09:10', 'הלכה', '2026-11-15', 's1', null);
+  insert.run(2, 'ה', '2', 2, '08:30', '09:10', 'חד-פעמי', '2026-11-15', 's2', 'once');
+  insert.run(3, 'ו', '1', 3, '08:30', '09:10', 'קיים', '2026-11-08', 's3', null);
+
+  const result = fillPastScheduleWeeks(db, {
+    fromDate: '2026-10-25',
+    untilWeek: '2026-11-22',
+    sourceWeek: '2026-11-15',
+    isSchoolHoliday: week => week === '2026-11-01'
+  });
+
+  assert.deepEqual(result, { weeks_filled: 1, lessons_copied: 1 });
+  assert.deepEqual(
+    db.prepare('SELECT week_start, subject FROM schedule_slots ORDER BY week_start, subject').all(),
+    [
+      { week_start: '2026-10-25', subject: 'הלכה' },
+      { week_start: '2026-11-08', subject: 'קיים' },
+      { week_start: '2026-11-15', subject: 'הלכה' },
+      { week_start: '2026-11-15', subject: 'חד-פעמי' }
+    ]
+  );
+  db.close();
+});
+
+test('fillPastScheduleWeeks creates no lessons before the first school day', () => {
+  const { fillPastScheduleWeeks } = require('../schedule-week-copy');
+  const db = createDatabase();
+  db.exec('ALTER TABLE schedule_slots ADD COLUMN change_scope TEXT');
+  const insert = db.prepare(`
+    INSERT INTO schedule_slots
+      (teacher_id, class_year, class_parallel, day_of_week, start_time, end_time, subject, week_start, series_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  insert.run(1, 'ה', '1', 0, '08:30', '09:10', 'ראשון', '2026-09-13', 's1');
+  insert.run(2, 'ה', '1', 3, '08:30', '09:10', 'רביעי', '2026-09-13', 's2');
+
+  // 2026-09-01 is a Tuesday: Sunday 2026-08-30 is before school starts
+  fillPastScheduleWeeks(db, { fromDate: '2026-09-01', untilWeek: '2026-09-13', sourceWeek: '2026-09-13' });
+
+  assert.deepEqual(
+    db.prepare("SELECT week_start, subject FROM schedule_slots WHERE week_start < '2026-09-13' ORDER BY week_start, subject").all(),
+    [
+      { week_start: '2026-08-30', subject: 'רביעי' },
+      { week_start: '2026-09-06', subject: 'ראשון' },
+      { week_start: '2026-09-06', subject: 'רביעי' }
+    ]
+  );
+  db.close();
+});

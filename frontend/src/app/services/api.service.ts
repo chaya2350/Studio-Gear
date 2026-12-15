@@ -516,6 +516,11 @@ export class ApiService {
       `${this.base}/schedule/fill-empty-weeks`, {}
     );
   }
+  fillPastScheduleWeeks(from_date: string, source_week: string) {
+    return this.http.post<{ success: boolean; weeks_filled: number; lessons_copied: number }>(
+      `${this.base}/schedule/fill-past-weeks`, { from_date, source_week }
+    );
+  }
   deleteWeekSchedule(week: string, change: { change_category: string; change_reason: string }) {
     return this.http.request<{deleted:number}>('DELETE', `${this.base}/schedule/week/${week}`, { body: change });
   }

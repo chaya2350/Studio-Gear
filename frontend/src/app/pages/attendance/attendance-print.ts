@@ -1,7 +1,7 @@
 import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { formatHebrewDate } from '../../hebrew-date';
 
@@ -19,7 +19,7 @@ function addDays(dateStr: string, days: number): string {
 
 @Component({
   selector: 'app-attendance-print',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   template: `
 <div class="no-print">
   <!-- Week selector -->
@@ -127,6 +127,9 @@ function addDays(dateStr: string, days: number): string {
           <span class="day-label">יום {{ day.day_name }} {{ day.lesson_date }}</span>
           <span *ngIf="day.subject" class="subject-label">{{ day.subject }}</span>
           <span class="barcode-code">{{ day.barcode }}</span>
+          <a *ngIf="day.barcode?.startsWith('ATT-')" class="btn btn-secondary btn-sm manual-fill-btn"
+             routerLink="/attendance/scan" [queryParams]="{ barcode: day.barcode }"
+             title="רישום נוכחות לשיעור זה בלי סריקה">✏️ מילוי ידני</a>
         </div>
         <div *ngIf="sheet.change_reason" class="change-preview">
           <strong>שינוי מערכת</strong>
@@ -261,6 +264,7 @@ function addDays(dateStr: string, days: number): string {
 .subject-label { color: var(--text-muted); }
 .barcode-code { margin-inline-start: auto; font-family: monospace; font-size: 0.75rem;
   color: var(--text-muted); }
+.manual-fill-btn { text-decoration: none; white-space: nowrap; }
 .student-count-preview { font-size: 0.82rem; color: var(--text-muted); padding: 4px 10px; }
 
 .loading-state { text-align: center; padding: 40px; color: var(--text-muted); }

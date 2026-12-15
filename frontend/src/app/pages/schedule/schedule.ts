@@ -417,6 +417,17 @@ function formatHebrewDayHeading(dateStr: string): string {
       <span *ngIf="fillEmptyLoading()" class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
       <ng-container *ngIf="!fillEmptyLoading()">מלא שבועות ריקים</ng-container>
     </button>
+    <div class="fill-past">
+      <label class="field">
+        <span>תחילת הלימודים</span>
+        <input type="date" [(ngModel)]="fillPastFromDate">
+      </label>
+      <button class="btn btn-secondary" [disabled]="fillPastLoading() || !fillPastFromDate" (click)="fillPastWeeks()"
+              title="ממלא כל שבוע ריק מתחילת הלימודים ועד השבוע הנוכחי לפי שבוע המקור, כדי שאפשר יהיה להזין נוכחות לאחור">
+        <span *ngIf="fillPastLoading()" class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <ng-container *ngIf="!fillPastLoading()">מלא שבועות שעברו</ng-container>
+      </button>
+    </div>
     <p *ngIf="copyYearMessage()" class="success-msg">{{ copyYearMessage() }}</p>
     <p *ngIf="copyYearError()" class="error-msg">{{ copyYearError() }}</p>
   </div>
@@ -862,6 +873,8 @@ function formatHebrewDayHeading(dateStr: string): string {
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .error-msg { color: var(--danger); font-size: 0.85rem; margin-top: 8px; }
 .success-msg { color: #059669; font-size: 0.85rem; margin-top: 8px; }
+.fill-past { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 12px;
+  padding-top: 12px; border-top: 1px dashed var(--border); }
 
 /* Week actions */
 .week-actions { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
@@ -952,6 +965,8 @@ export class ScheduleComponent implements OnInit {
   copyYearMessage = signal('');
   copyYearError = signal('');
   fillEmptyLoading = signal(false);
+  fillPastLoading = signal(false);
+  fillPastFromDate = '';
 
   // Quick add from grid
   quickAddSlot: any = null;
@@ -1203,6 +1218,27 @@ export class ScheduleComponent implements OnInit {
       error: error => {
         this.copyYearLoading.set(false);
         this.copyYearError.set(error.error?.error || 'השלמת המערכת השנתית נכשלה');
+      }
+    });
+  }
+
+  fillPastWeeks() {
+    if (this.fillPastLoading() || !this.fillPastFromDate || !this.copyYearSourceWeek) return;
+    if (!confirm(`למלא כל שבוע ריק מ-${this.fillPastFromDate} ועד השבוע הנוכחי לפי שבוע המקור ${this.copyYearSourceWeek}?\nשבועות שכבר יש בהם שיעורים לא ישתנו, וימי חג ידולגו.`)) return;
+    this.fillPastLoading.set(true);
+    this.copyYearMessage.set('');
+    this.copyYearError.set('');
+    this.api.fillPastScheduleWeeks(this.fillPastFromDate, this.copyYearSourceWeek).subscribe({
+      next: result => {
+        this.fillPastLoading.set(false);
+        this.copyYearMessage.set(result.weeks_filled === 0
+          ? 'לא נמצאו שבועות ריקים בטווח הזה.'
+          : `מולאו ${result.weeks_filled} שבועות שעברו (${result.lessons_copied} שיעורים).`);
+        this.loadSchedule();
+      },
+      error: err => {
+        this.fillPastLoading.set(false);
+        this.copyYearError.set(err.error?.error || 'מילוי השבועות שעברו נכשל');
       }
     });
   }

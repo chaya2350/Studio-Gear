@@ -24,7 +24,7 @@ const {
   studentHasTrack, resolveStudentTrackIds, buildClassName
 } = require('./database-report');
 const { getWeekStart, collectTeacherUpcomingLessons, collectTeacherTrackOccurrences } = require('./teacher-profile');
-const { copyScheduleWeekIfEmpty } = require('./schedule-week-copy');
+const { copyScheduleWeekIfEmpty, fillPastScheduleWeeks } = require('./schedule-week-copy');
 const { copyScheduleAcrossYear } = require('./schedule-year-copy');
 const { findClassTimeConflict, findTeacherTimeConflicts } = require('./schedule-conflicts');
 let generatedHolidayRange = '';
@@ -919,7 +919,7 @@ app.get('/api/calendar-events/:id', (req, res) => {
 // עדכון ארוע
 app.put('/api/calendar-events/:id', async (req, res) => {
   try {
-    if (!getUserPermissions(req.user.role).calendar?.change) {
+    if (!getUserPermissions(req.user.role).calendar?.edit) {
       return res.status(403).json({ error: 'אין לך הרשאת שינוי בלוח השנה' });
     }
     const id = Number(req.params.id);
@@ -1036,7 +1036,7 @@ app.post('/api/calendar-events', async (req, res) => {
 
 // מחיקת אירוע ידני
 app.delete('/api/calendar-events/:id', (req, res) => {
-  if (!getUserPermissions(req.user.role).calendar?.change) {
+  if (!getUserPermissions(req.user.role).calendar?.delete) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בלוח השנה' });
   }
   const event = db.prepare('SELECT id FROM calendar_events WHERE id = ? AND source_sheet = ?')
@@ -2587,7 +2587,7 @@ app.post('/api/students/:id_number/documents', xlsxUpload.single('file'), (req, 
 });
 
 app.delete('/api/students/:id_number/documents/:doc_id', (req, res) => {
-  if (!getUserPermissions(req.user.role).students?.change) {
+  if (!getUserPermissions(req.user.role).students?.delete) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בתלמידות' });
   }
   const document = db.prepare('SELECT id FROM student_documents WHERE id = ? AND id_number = ?')
@@ -2609,7 +2609,7 @@ app.get('/api/students/:id_number/notices', (req, res) => {
 });
 
 app.post('/api/students/:id_number/notices', (req, res) => {
-  if (!getUserPermissions(req.user.role).students?.change) {
+  if (!getUserPermissions(req.user.role).students?.create) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בתלמידות' });
   }
   const title = String(req.body?.title || '').trim();
@@ -2629,7 +2629,7 @@ app.post('/api/students/:id_number/notices', (req, res) => {
 });
 
 app.delete('/api/students/:id_number/notices/:notice_id', (req, res) => {
-  if (!getUserPermissions(req.user.role).students?.change) {
+  if (!getUserPermissions(req.user.role).students?.delete) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בתלמידות' });
   }
   const notice = db.prepare('SELECT title FROM student_notices WHERE id = ? AND id_number = ?')
@@ -2642,7 +2642,7 @@ app.delete('/api/students/:id_number/notices/:notice_id', (req, res) => {
 });
 
 app.delete('/api/students/:id_number', (req, res) => {
-  if (!getUserPermissions(req.user.role).students?.change) {
+  if (!getUserPermissions(req.user.role).students?.delete) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בתלמידות' });
   }
   const idNumber = String(req.params.id_number || '').trim();
@@ -2675,7 +2675,7 @@ app.post('/api/admin/reset-database', (req, res) => {
     return res.status(400).json({ error: 'יש לאשר במפורש את המחיקה' });
   }
   const permissions = getUserPermissions(req.user.role);
-  if (['students', 'tracks', 'exams'].some(feature => !permissions[feature]?.change)) {
+  if (['students', 'tracks', 'exams'].some(feature => !permissions[feature]?.delete)) {
     return res.status(403).json({ error: 'נדרשת הרשאת שינוי בכל התחומים שיימחקו' });
   }
   const count = (table) => db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c;
@@ -3583,7 +3583,7 @@ app.get('/api/loans/equipment/:equipmentId', (req, res) => {
 });
 
 app.post('/api/loans', (req, res) => {
-  if (!getUserPermissions(req.user.role).loans?.change) {
+  if (!getUserPermissions(req.user.role).loans?.create) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בהשאלות' });
   }
   const { equipment_id, borrower_name, borrower_phone, borrower_id_number, loan_date, expected_return, notes,
@@ -3685,7 +3685,7 @@ app.post('/api/loans', (req, res) => {
 });
 
 app.put('/api/loans/:id/return', (req, res) => {
-  if (!getUserPermissions(req.user.role).loans?.change) {
+  if (!getUserPermissions(req.user.role).loans?.edit) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בהשאלות' });
   }
   const today = new Date().toISOString().split('T')[0];
@@ -3710,7 +3710,7 @@ app.put('/api/loans/:id/return', (req, res) => {
 });
 
 app.put('/api/loans/:id/charge', async (req, res) => {
-  if (!getUserPermissions(req.user.role).loans?.change) {
+  if (!getUserPermissions(req.user.role).loans?.edit) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בהשאלות' });
   }
   const today = new Date().toISOString().split('T')[0];
@@ -3752,7 +3752,7 @@ app.put('/api/loans/:id/charge', async (req, res) => {
 });
 
 app.delete('/api/loans/:id', (req, res) => {
-  if (!getUserPermissions(req.user.role).loans?.change) {
+  if (!getUserPermissions(req.user.role).loans?.delete) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בהשאלות' });
   }
   const id = Number(req.params.id);
@@ -5088,6 +5088,45 @@ registerTrackScheduleRoutes(app, db, {
 registerTrackScheduleImportRoutes(app, db, { upload: xlsxUpload });
 registerStudentFeeRoutes(app, db, { logActivity, paymentService: payments });
 
+// ── הדפסת מערכות (לפי מורה / חדר / יום) ושליחה למורות במייל ──
+function printWeekFromQuery(value) {
+  const date = value === undefined || value === '' ? todayInIsrael() : String(value);
+  return isValidPrintDate(date) ? schedulePrintWeekStart(date) : null;
+}
+
+app.get('/api/schedule/print-data', (req, res) => {
+  const weekStart = printWeekFromQuery(req.query.week);
+  if (!weekStart) return res.status(400).json({ error: 'תאריך לא תקין' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ...buildPrintData(db, weekStart, { classLabel: buildClassName }), email_configured: Boolean(smtpConfigFromEnv()) });
+});
+
+app.post('/api/schedule/email-teachers', async (req, res) => {
+  const config = smtpConfigFromEnv();
+  if (!config) {
+    return res.status(503).json({ error: 'שליחת מיילים לא הוגדרה בשרת. יש להגדיר את משתני הסביבה SMTP_HOST, SMTP_USER, SMTP_PASS ו-SMTP_FROM.' });
+  }
+  const weekStart = printWeekFromQuery(req.body?.week);
+  if (!weekStart) return res.status(400).json({ error: 'תאריך לא תקין' });
+  let teacherIds = null;
+  if (req.body?.teacher_ids !== undefined) {
+    if (!Array.isArray(req.body.teacher_ids) || req.body.teacher_ids.length > 1000 ||
+        !req.body.teacher_ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+      return res.status(400).json({ error: 'רשימת המורות אינה תקינה' });
+    }
+    teacherIds = req.body.teacher_ids;
+  }
+  const nodemailer = require('nodemailer');
+  const transport = nodemailer.createTransport({ host: config.host, port: config.port, secure: config.secure, auth: config.auth });
+  try {
+    const result = await emailTeacherSchedules({ db, weekStart, teacherIds, transport, from: config.from, classLabel: buildClassName });
+    logActivity(req.user.id, 'שלחה מערכות למורות', 'schedule', weekStart, `נשלחו ${result.sent.length}, נכשלו ${result.failed.length}`);
+    res.json({ week_start: weekStart, ...result });
+  } finally {
+    transport.close?.();
+  }
+});
+
 // Seed default lesson periods if the table is empty
 {
   const count = db.prepare('SELECT COUNT(*) AS c FROM lesson_periods').get();
@@ -5485,6 +5524,46 @@ app.post('/api/schedule/fill-empty-weeks', async (req, res) => {
   } catch (err) {
     console.error('fill-empty-weeks failed:', err.message);
     res.status(500).json({ error: 'מילוי השבועות הריקים נכשל' });
+  }
+});
+
+// מילוי שבועות שעברו — מעתיק שבוע מקור לכל שבוע ריק מתאריך תחילת הלימודים ועד השבוע הנוכחי
+// (לצורך הזנת נוכחות לאחור). שינויים חד-פעמיים בשבוע המקור לא מועתקים.
+app.post('/api/schedule/fill-past-weeks', async (req, res) => {
+  try {
+    if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+      return res.status(403).json({ error: 'הרשאה נדרשת' });
+    }
+    const { from_date, source_week } = req.body || {};
+    const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+    if (!isDate(from_date) || !isDate(source_week)) {
+      return res.status(400).json({ error: 'יש לבחור תאריך התחלה ושבוע מקור' });
+    }
+    await ensureSchoolYearHolidays();
+    const currentWeek = getWeekStart(todayInIsrael());
+    const sourceWeek = getWeekStart(source_week);
+    if (from_date >= currentWeek) {
+      return res.status(400).json({ error: 'תאריך ההתחלה צריך להיות לפני השבוע הנוכחי' });
+    }
+    if (from_date < addDays(currentWeek, -366)) {
+      return res.status(400).json({ error: 'אפשר למלא לכל היותר שנה אחורה' });
+    }
+    const sourceCount = db.prepare('SELECT COUNT(*) AS c FROM schedule_slots WHERE week_start = ?').get(sourceWeek).c;
+    if (!sourceCount) return res.status(400).json({ error: 'בשבוע המקור אין שיעורים' });
+
+    const result = fillPastScheduleWeeks(db, {
+      fromDate: from_date,
+      untilWeek: currentWeek,
+      sourceWeek,
+      validateSlot: slot => validateConfiguredKodeshSlot(slot).valid,
+      isSchoolHoliday: (week, day) => Boolean(schoolHolidayForDate(addDays(week, day))),
+      createSeriesId: () => randomBytes(12).toString('hex'),
+      onCopied: (newSlot, sourceId) => copyLessonRoom(db, sourceId, newSlot.id)
+    });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('fill-past-weeks failed:', err.message);
+    res.status(500).json({ error: 'מילוי השבועות שעברו נכשל' });
   }
 });
 
@@ -6113,7 +6192,7 @@ app.get('/api/attendance/sessions/:id', (req, res) => {
 
 // Record absent students from barcode scan
 app.post('/api/attendance/sessions/:id/absent', (req, res) => {
-  if (!getUserPermissions(req.user.role).attendance?.change) {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
   }
   const session = db.prepare('SELECT * FROM attendance_sessions WHERE id=?').get(req.params.id);
@@ -6137,7 +6216,7 @@ app.post('/api/attendance/sessions/:id/absent', (req, res) => {
 
 // Record late students from barcode scan
 app.post('/api/attendance/sessions/:id/late', (req, res) => {
-  if (!getUserPermissions(req.user.role).attendance?.change) {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
   }
   const session = db.prepare('SELECT * FROM attendance_sessions WHERE id=?').get(req.params.id);
@@ -6161,7 +6240,7 @@ app.post('/api/attendance/sessions/:id/late', (req, res) => {
 
 // Lock/finalize a session (mark as done)
 app.post('/api/attendance/sessions/:id/lock', (req, res) => {
-  if (!getUserPermissions(req.user.role).attendance?.change) {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
   }
   const session = db.prepare('SELECT id FROM attendance_sessions WHERE id=?').get(req.params.id);
@@ -6172,7 +6251,7 @@ app.post('/api/attendance/sessions/:id/lock', (req, res) => {
 
 // Bulk update: submit full session results at once
 app.put('/api/attendance/sessions/:id/records', (req, res) => {
-  if (!getUserPermissions(req.user.role).attendance?.change) {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
   }
   const session = db.prepare('SELECT * FROM attendance_sessions WHERE id=?').get(req.params.id);
