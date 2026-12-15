@@ -32,7 +32,7 @@ const { collectFutureScheduleOccurrences, scheduleOccurrenceWeeks } = require('.
 const { validateScheduleChange, occurrenceChangeMetadata } = require('./schedule-change');
 const { validateCalendarEventSettings, validateOptionalTimeRange, calendarEventAffectsLesson } = require('./calendar-event-schedule');
 const { initializeRoomMap, registerRoomMapRoutes, getRoomDefault } = require('./room-map');
-const { initializeRoomBookings, registerRoomBookingRoutes, assignLesson, copyLessonRoom } = require('./room-bookings');
+const { initializeRoomBookings, registerRoomBookingRoutes, assignLesson, copyLessonRoom, tryCopyLessonRoom } = require('./room-bookings');
 const { initializeTrackSchedule, registerTrackScheduleRoutes } = require('./track-schedule');
 const { registerTrackScheduleImportRoutes } = require('./track-schedule-import');
 const {
@@ -5631,30 +5631,59 @@ app.post('/api/schedule/copy-week', async (req, res) => {
   const existing = db.prepare('SELECT COUNT(*) AS c FROM schedule_slots WHERE week_start = ?').get(to_week);
   if (existing.c > 0) return res.status(400).json({ error: 'שבוע היעד כבר מכיל שיעורים' });
 
+  // כשחדר תפוס בשבוע היעד: בלי skip_room_conflicts — לא מעתיקים כלום ומחזירים את רשימת ההתנגשויות;
+  // עם skip_room_conflicts — מעתיקים את כל השיעורים, והשיעורים שחדרם תפוס נשארים בלי חדר.
+  const skipRoomConflicts = req.body?.skip_room_conflicts === true;
+  const roomConflicts = [];
+  const teacherName = db.prepare('SELECT name FROM teachers WHERE id = ?');
+  const abortForConflicts = new Error('ROOM_CONFLICTS_FOUND');
+
   let result;
   try {
-  result = copyScheduleWeekIfEmpty(db, {
-    fromWeek: from_week,
-    toWeek: to_week,
-    validateSlot: slot => validateConfiguredKodeshSlot(slot).valid,
-    isSchoolHoliday: (week, day) => Boolean(schoolHolidayForDate(addDays(week, day))),
-    createSeriesId: () => randomBytes(12).toString('hex'),
-    onCopied: (slot, sourceId) => {
-      copyLessonRoom(db, sourceId, slot.id);
-      db.prepare(`UPDATE schedule_slots SET change_scope = 'once', change_category = ?, change_reason = ? WHERE id = ?`)
-        .run(change.category, change.reason, slot.id);
-      recordScheduleChange({
-        slot, action: 'add', change, fromTeacherId: slot.teacher_id,
-        toTeacherId: slot.teacher_id, userId: req.user?.id
+    result = db.transaction(() => {
+      const copyResult = copyScheduleWeekIfEmpty(db, {
+        fromWeek: from_week,
+        toWeek: to_week,
+        validateSlot: slot => validateConfiguredKodeshSlot(slot).valid,
+        isSchoolHoliday: (week, day) => Boolean(schoolHolidayForDate(addDays(week, day))),
+        createSeriesId: () => randomBytes(12).toString('hex'),
+        onCopied: (slot, sourceId) => {
+          const conflict = tryCopyLessonRoom(db, sourceId, slot.id);
+          if (conflict) {
+            roomConflicts.push({
+              ...conflict,
+              day_of_week: Number(slot.day_of_week),
+              start_time: slot.start_time,
+              end_time: slot.end_time,
+              subject: slot.subject,
+              class_year: slot.class_year,
+              class_parallel: slot.class_parallel,
+              teacher_name: teacherName.get(slot.teacher_id)?.name || null
+            });
+          }
+          db.prepare(`UPDATE schedule_slots SET change_scope = 'once', change_category = ?, change_reason = ? WHERE id = ?`)
+            .run(change.category, change.reason, slot.id);
+          recordScheduleChange({
+            slot, action: 'add', change, fromTeacherId: slot.teacher_id,
+            toTeacherId: slot.teacher_id, userId: req.user?.id
+          });
+        }
+      });
+      if (roomConflicts.length && !skipRoomConflicts) throw abortForConflicts; // מבטל את כל ההעתקה
+      return copyResult;
+    })();
+  } catch (error) {
+    if (error === abortForConflicts) {
+      return res.status(409).json({
+        error: `העתקת השבוע נכשלה: ${roomConflicts.length === 1 ? 'חדר אחד תפוס' : `${roomConflicts.length} חדרים תפוסים`} בשבוע היעד`,
+        room_conflicts: roomConflicts
       });
     }
-  });
-  } catch (error) {
     console.error('Schedule week copy failed:', error);
     return res.status(409).json({ error: `העתקת השבוע נכשלה: ${error.message}` });
   }
   if (result.reason === 'source_empty') return res.status(404).json({ error: 'לא נמצאו שיעורים בשבוע המקור' });
-  res.json({ copied: result.copied, skipped: result.skipped, to_week });
+  res.json({ copied: result.copied, skipped: result.skipped, to_week, rooms_skipped: roomConflicts });
 });
 
 app.put('/api/schedule/:id', async (req, res) => {

@@ -126,6 +126,21 @@ export interface ScopedStudentReport {
   exams: { id: number; name: string; year: string | null }[];
 }
 
+/** שיעור שחדרו תפוס בשבוע היעד בהעתקת שבוע */
+export interface RoomCopyConflict {
+  room_number: string;
+  reason: string;
+  taken_by?: string | null;
+  date?: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  subject: string | null;
+  class_year: string;
+  class_parallel: number | string;
+  teacher_name: string | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private base = '/api';
@@ -503,8 +518,11 @@ export class ApiService {
       years: { track: string; study_year: string; lessons: number }[]; warnings: string[];
     }>(`${this.base}/track-schedules/import`, form);
   }
-  copyWeekSchedule(from: string, to: string, change: { change_category: string; change_reason: string }) {
-    return this.http.post<{copied:number; skipped:number; to_week:string}>(`${this.base}/schedule/copy-week`, { from_week: from, to_week: to, ...change });
+  copyWeekSchedule(from: string, to: string, change: { change_category: string; change_reason: string }, skipRoomConflicts = false) {
+    return this.http.post<{copied:number; skipped:number; to_week:string; rooms_skipped?: RoomCopyConflict[]}>(
+      `${this.base}/schedule/copy-week`,
+      { from_week: from, to_week: to, ...change, skip_room_conflicts: skipRoomConflicts }
+    );
   }
   copySchoolYearSchedule(sourceWeek: string) {
     return this.http.post<{ inserted: number; linked: number; skipped: number; source_week: string; through_date: string }>(

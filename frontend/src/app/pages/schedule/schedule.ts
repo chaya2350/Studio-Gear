@@ -2,7 +2,7 @@ import { Component, OnInit, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { ApiService } from '../../services/api.service';
+import { ApiService, RoomCopyConflict } from '../../services/api.service';
 import { Observable } from 'rxjs';
 import { formatHebrewDate, todayLocalDate } from '../../hebrew-date';
 import { getPeriodAvailability } from '../../utils/schedule-availability';
@@ -457,6 +457,22 @@ function formatHebrewDayHeading(dateStr: string): string {
     </div>
     <p *ngIf="copyError()" class="error-msg">{{ copyError() }}</p>
     <p *ngIf="copySuccess()" class="success-msg">{{ copySuccess() }}</p>
+    <div *ngIf="copyRoomConflicts().length" class="room-conflicts" [class.done]="copyRoomsSkipped()">
+      <strong *ngIf="!copyRoomsSkipped()">החדרים האלה תפוסים בשבוע היעד:</strong>
+      <strong *ngIf="copyRoomsSkipped()">השיעורים האלה הועתקו בלי חדר, כי החדר היה תפוס — יש לשבץ להם חדר אחר:</strong>
+      <ul>
+        <li *ngFor="let c of copyRoomConflicts()">
+          <span class="rc-when">יום {{ dayName(c.day_of_week) }} · <span class="rc-time">{{ c.start_time }}–{{ c.end_time }}</span></span>
+          <span class="rc-what">{{ c.subject || 'שיעור' }} · כיתה {{ c.class_year }}{{ c.class_parallel }}<ng-container *ngIf="c.teacher_name"> · {{ c.teacher_name }}</ng-container></span>
+          <span class="rc-room">חדר {{ c.room_number }} — {{ c.reason }}<ng-container *ngIf="c.taken_by"> ({{ c.taken_by }})</ng-container></span>
+        </li>
+      </ul>
+      <div *ngIf="!copyRoomsSkipped()" class="copy-actions">
+        <button class="btn btn-primary" [disabled]="copyLoading()" (click)="doCopyWeek(true)">העתק בלי החדרים התפוסים</button>
+        <button class="btn btn-secondary" (click)="copyRoomConflicts.set([])">ביטול</button>
+      </div>
+      <button *ngIf="copyRoomsSkipped()" class="btn btn-secondary" (click)="showCopyWeek=false; copyRoomConflicts.set([])">סגירה</button>
+    </div>
   </div>
 
   <!-- Current week slots list -->
@@ -967,7 +983,14 @@ function formatHebrewDayHeading(dateStr: string): string {
   border: 1px dashed #94a3b8; background: transparent; color: #94a3b8; opacity: .55; transition: opacity .15s;
 }
 .day-grid-cell:hover .day-add-lesson, .day-class-cell:hover .day-add-lesson { opacity: 1; border-color: var(--primary); color: var(--primary); }
-  `]
+  
+.room-conflicts { margin-top: 10px; padding: 10px 12px; border: 1px solid #f3c7c7; background: #fff6f6; border-radius: 10px; font-size: 0.82rem; }
+.room-conflicts.done { border-color: #f1dca7; background: #fffaeb; }
+.room-conflicts ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.room-conflicts li { display: grid; gap: 1px; padding: 6px 8px; background: #fff; border-radius: 8px; border: 1px solid #eee; }
+.rc-when { font-weight: 700; } .rc-time { direction: ltr; unicode-bidi: isolate; }
+.rc-room { color: #b42318; } .room-conflicts.done .rc-room { color: #8a5a00; }
+`]
 })
 export class ScheduleComponent implements OnInit {
   readonly formatHebrewDate = formatHebrewDate;
@@ -1012,6 +1035,9 @@ export class ScheduleComponent implements OnInit {
   copyLoading = signal(false);
   copyError = signal('');
   copySuccess = signal('');
+  /** שיעורים שחדרם תפוס בשבוע היעד (לפני ההעתקה — לבחירה; אחריה — הועתקו בלי חדר) */
+  copyRoomConflicts = signal<RoomCopyConflict[]>([]);
+  copyRoomsSkipped = signal(false);
   copyWeekChange = { change_category: '', change_reason: '' };
   copyYearSourceWeek = getWeekStart(new Date());
   copyYearLoading = signal(false);
@@ -1764,23 +1790,38 @@ export class ScheduleComponent implements OnInit {
     });
   }
 
-  doCopyWeek() {
+  doCopyWeek(skipRoomConflicts = false) {
     if (!this.copyFromWeek) { this.copyError.set('בחרי שבוע מקור'); return; }
     const changeError = this.validateChangeDraft({ ...this.copyWeekChange, change_scope: 'once' });
     if (changeError) { this.copyError.set(changeError); return; }
     // Normalize to week start
     const from = getWeekStart(new Date(this.copyFromWeek));
     this.copyLoading.set(true); this.copyError.set(''); this.copySuccess.set('');
-    this.api.copyWeekSchedule(from, this._weekStart(), this.copyWeekChange).subscribe({
+    this.copyRoomConflicts.set([]); this.copyRoomsSkipped.set(false);
+    this.api.copyWeekSchedule(from, this._weekStart(), this.copyWeekChange, skipRoomConflicts).subscribe({
       next: r => {
         this.copyLoading.set(false);
         const skipped = r.skipped ? `; ${r.skipped} שיעורים לא הועתקו כי אינם בשעות הקודש של הכיתה` : '';
-        this.copySuccess.set(`הועתקו ${r.copied} שיעורים${skipped}`);
-        this.showCopyWeek = false;
+        const withoutRoom = r.rooms_skipped?.length ? `; ${r.rooms_skipped.length} מהם בלי חדר` : '';
+        this.copySuccess.set(`הועתקו ${r.copied} שיעורים${withoutRoom}${skipped}`);
+        if (r.rooms_skipped?.length) {
+          // משאירים את החלון פתוח כדי שיראו לאילו שיעורים צריך לשבץ חדר
+          this.copyRoomConflicts.set(r.rooms_skipped);
+          this.copyRoomsSkipped.set(true);
+        } else {
+          this.showCopyWeek = false;
+        }
         this.loadSchedule();
       },
-      error: e => { this.copyLoading.set(false); this.copyError.set(e.error?.error || 'שגיאה'); }
+      error: e => {
+        this.copyLoading.set(false);
+        this.copyError.set(e.error?.error || 'שגיאה');
+        this.copyRoomConflicts.set(e.error?.room_conflicts || []);
+      }
     });
   }
+
+  dayName(day: number) { return DAYS[day] ?? ''; }
+
 
 }
