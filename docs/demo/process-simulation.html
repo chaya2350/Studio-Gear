@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הדמיית תהליכים</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --primary: #0d9488; --primary-dark: #115e59; --primary-light: #f0fdfa; --primary-glow: rgba(13,148,136,.18);
+    --success: #10b981; --warning: #f59e0b; --danger: #e11d48;
+    --bg: #f6f8fb; --surface: #fff; --surface-2: #f3f6fa;
+    --success-soft: #dcfce7; --warning-soft: #fef3c7; --danger-soft: #ffe4e6;
+    --text: #1e293b; --text-muted: #64748b; --border: #e5eaf1;
+    --shadow-sm: 0 1px 4px rgba(15,23,42,.05);
+    --shadow: 0 4px 20px rgba(15,23,42,.08), 0 2px 6px rgba(15,23,42,.04);
+    --radius-sm: 10px; --radius: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body { font-family: 'Heebo', system-ui, sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; overflow: hidden; }
+
+  /* ---------- מעטפת האתר ---------- */
+  .topbar { display: flex; align-items: center; gap: 14px; height: 60px; padding: 0 18px; background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: var(--shadow-sm); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; color: var(--primary-dark); }
+  .brand img { height: 36px; }
+  .search { width: 240px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text-muted); font-size: .88rem; }
+  .shell { display: grid; grid-template-columns: 220px 1fr; flex: 1; min-height: 0; }
+  @media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .sidebar { display: none; } }
+  .sidebar { background: var(--surface); border-inline-start: 1px solid var(--border); padding: 8px 10px; overflow-y: auto; min-height: 0; font-size: .84rem; }
+  .group { font-size: .72rem; color: var(--text-muted); font-weight: 800; letter-spacing: .03em; padding: 9px 10px 3px; }
+  .item.sub { padding-inline-start: 26px; font-size: .8rem; color: var(--text-muted); }
+  .item { display: block; padding: 5px 10px; border-radius: var(--radius-sm); color: var(--text); font-size: .92rem; font-weight: 500; transition: background .35s, color .35s, box-shadow .35s; }
+  .item.active { background: var(--primary-light); color: var(--primary-dark); font-weight: 800; box-shadow: inset 4px 0 0 var(--primary); animation: glow 1.4s ease 2; }
+  @keyframes glow { 50% { box-shadow: inset 4px 0 0 var(--primary), 0 0 0 4px rgba(13,148,136,.2); } }
+  main { padding: 16px 22px; min-width: 0; min-height: 0; overflow: hidden; }
+  #stage { transform-origin: top right; }
+
+  /* ---------- כותרות וכרטיסים ---------- */
+  .page-header h1 { font-size: 1.55rem; font-weight: 900; }
+  .page-header .subtitle { color: var(--text-muted); margin-top: 4px; }
+  .eyebrow { font-size: .78rem; font-weight: 800; color: var(--primary); letter-spacing: .04em; }
+  .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; border: 1px solid var(--border); }
+  .section-title { font-weight: 800; margin-bottom: 8px; }
+  .muted { color: var(--text-muted); font-size: .88rem; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; font: inherit; font-weight: 800; font-size: .95rem; border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 10px 18px; border-radius: 12px; transition: transform .15s, background .3s, opacity .3s, box-shadow .3s; }
+  .btn-primary { background: linear-gradient(135deg, #0d9488, #0891b2); color: #fff; border: 0; box-shadow: 0 8px 22px rgba(13,148,136,.3); }
+  .btn.pressed { transform: scale(.94); }
+  .btn.done { background: var(--success-soft); color: #166534; border-color: #bbf7d0; }
+  .btn:disabled, .btn.off { opacity: .45; }
+  .field { display: grid; gap: 5px; margin-top: 10px; }
+  .field label { font-size: .8rem; color: var(--text-muted); font-weight: 700; }
+  .input { min-height: 40px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: .95rem; font-weight: 600; display: flex; align-items: center; }
+  .input.typing::after { content: '|'; margin-inline-start: 2px; color: var(--primary); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .input.hot { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-glow); }
+
+  .pill { display: inline-block; font-size: .78rem; font-weight: 800; padding: 4px 11px; border-radius: 999px; transition: background .4s, color .4s; }
+  .pill.ok { background: var(--success-soft); color: #166534; }
+  .pill.late { background: var(--warning-soft); color: #92400e; }
+  .pill.abs { background: var(--danger-soft); color: #9f1239; }
+  .pill.exc { background: #dbeafe; color: #1e3a8a; }
+  .pill.pend { background: var(--warning-soft); color: #92400e; }
+  .pill.appr { background: #dbeafe; color: #1e3a8a; }
+  .pill.iss, .pill.paid { background: var(--success-soft); color: #166534; }
+  .pill.due { background: var(--danger-soft); color: #9f1239; }
+  .tag { display: inline-block; font-size: .74rem; font-weight: 800; padding: 3px 9px; border-radius: 999px; background: var(--warning-soft); color: #92400e; }
+
+  .notice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--primary-light); border: 1px solid #ccfbf1; margin-top: 14px; }
+  .notice .ok { width: 24px; height: 24px; border-radius: 50%; background: var(--success); color: #fff; display: grid; place-items: center; font-weight: 900; flex: none; }
+
+  /* ---------- מפת חדרים ---------- */
+  .hero { padding: 18px; border-radius: var(--radius); background: linear-gradient(135deg, #f0fdfa, #ecfeff); border: 1px solid #ccfbf1; }
+  .hero h2 { font-size: 1.35rem; color: var(--primary-dark); font-weight: 900; }
+  .rooms { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .room { padding: 12px 6px; border-radius: 12px; text-align: center; font-size: .95rem; font-weight: 900; background: var(--surface-2); border: 1px solid var(--border); transition: background .35s, color .35s, box-shadow .35s; cursor: pointer; opacity: 0; }
+  .room small { display: block; font-weight: 600; color: var(--text-muted); font-size: .7rem; margin-top: 2px; }
+  .room.in { opacity: 1; }
+  .room.free { background: var(--success-soft); border-color: #bbf7d0; color: #166534; }
+  .room.busy { background: var(--danger-soft); border-color: #fecdd3; color: #9f1239; }
+  .room.pick { box-shadow: 0 0 0 4px var(--primary-glow), 0 0 0 2px var(--primary); }
+  .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--text-muted); margin-top: 10px; }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-inline-end: 5px; vertical-align: middle; }
+  .loading { display: flex; gap: 6px; margin-top: 12px; }
+  .loading i { width: 9px; height: 9px; border-radius: 50%; background: var(--primary); animation: pulse 0.9s infinite; }
+  .loading i:nth-child(2) { animation-delay: .15s; } .loading i:nth-child(3) { animation-delay: .3s; }
+  @keyframes pulse { 0%, 100% { opacity: .25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+
+  /* ---------- נוכחות ---------- */
+  .mode { display: inline-flex; background: var(--surface-2); padding: 4px; border-radius: 12px; gap: 4px; }
+  .mode span { padding: 8px 14px; border-radius: 9px; font-size: .87rem; font-weight: 800; color: var(--text-muted); }
+  .mode span.active { background: var(--surface); color: var(--primary-dark); box-shadow: var(--shadow-sm); }
+  .cam { position: relative; height: 230px; border-radius: 14px; background: linear-gradient(160deg, #0f172a, #1e293b); overflow: hidden; margin-top: 14px; }
+  .frame { position: absolute; inset: 26px 56px; border: 2px solid rgba(45,212,191,.85); border-radius: 14px; box-shadow: 0 0 24px rgba(45,212,191,.25) inset; }
+  .barcode { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 180px; height: 74px; background: repeating-linear-gradient(90deg, #fff 0 2px, #0f172a 2px 4px, #fff 4px 9px, #0f172a 9px 11px); border-radius: 4px; }
+  .sline { position: absolute; left: 56px; right: 56px; height: 3px; background: #f43f5e; box-shadow: 0 0 14px #f43f5e; top: 26px; opacity: 0; }
+  .sline.on { opacity: 1; animation: sweep 1.3s ease-in-out infinite; }
+  @keyframes sweep { 0%, 100% { top: 28px; } 50% { top: 196px; } }
+  .phase { display: flex; flex-direction: column; gap: 6px; }
+  .step { font-size: .8rem; color: var(--primary); font-weight: 900; letter-spacing: .05em; }
+  .scanned { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; min-height: 36px; }
+  .scanned span { padding: 7px 13px; border-radius: 999px; background: var(--success-soft); color: #166534; font-size: .88rem; font-weight: 800; }
+  .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; opacity: 0; }
+  .stat { background: var(--surface-2); border-radius: 12px; padding: 14px 8px; text-align: center; }
+  .stat b { display: block; font-size: 1.8rem; font-weight: 900; color: var(--primary-dark); }
+  .stat span { font-size: .8rem; color: var(--text-muted); font-weight: 700; }
+
+  /* ---------- תשלומים ---------- */
+  .list-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 6px; border-bottom: 1px solid var(--border); }
+  .list-row:last-child { border-bottom: 0; }
+  .overlay { position: absolute; inset: 0; background: rgba(15,23,42,.4); display: flex; align-items: center; justify-content: center; border-radius: var(--radius); opacity: 0; pointer-events: none; transition: opacity .4s; }
+  .overlay.show { opacity: 1; pointer-events: auto; }
+  .dialog { background: var(--surface); border-radius: var(--radius); box-shadow: 0 20px 60px rgba(15,23,42,.3); padding: 22px; width: min(440px, 92%); }
+  .testbar { background: #fef9c3; color: #713f12; border-radius: 10px; padding: 9px 12px; font-size: .9rem; font-weight: 800; }
+  .secure { margin-top: 14px; background: #0f172a; color: #e2e8f0; border-radius: 12px; padding: 16px; font-size: .9rem; opacity: 0; transform: translateY(14px); transition: opacity .4s, transform .4s; }
+  .secure.show { opacity: 1; transform: none; }
+  .secure .dots { font-family: Consolas, monospace; letter-spacing: 3px; color: #94a3b8; margin-top: 10px; min-height: 22px; }
+  .stage-rel { position: relative; }
+
+  /* ---------- אישורים ---------- */
+  .flow { font-size: .95rem; color: var(--text-muted); margin-top: 4px; font-weight: 700; }
+  .stats-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-top: 16px; }
+  @media (max-width: 800px) { .stats-cards { grid-template-columns: repeat(2, 1fr); } }
+  .sc { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; text-align: center; box-shadow: var(--shadow-sm); transition: box-shadow .4s, transform .4s; }
+  .sc b { display: block; font-size: 1.7rem; font-weight: 900; }
+  .sc span { font-size: .82rem; color: var(--text-muted); font-weight: 700; }
+  .sc.on { box-shadow: 0 0 0 3px var(--primary-glow), 0 0 0 1px var(--primary); transform: translateY(-2px); }
+  .req { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; margin-top: 10px; background: var(--surface); flex-wrap: wrap; }
+  .req .who { font-weight: 800; }
+  .req .act { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+  /* ---------- אנימציות כלליות ---------- */
+  .hide { opacity: 0; }
+  .show { opacity: 1; }
+  .pop { animation: pop .55s cubic-bezier(.3,1.4,.6,1) both; }
+  @keyframes pop { 0% { transform: scale(.55); opacity: 0; } 70% { transform: scale(1.07); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+  .slide { animation: slide .6s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes slide { from { transform: translateY(26px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .shake { animation: shake .45s; }
+  @keyframes shake { 20% { transform: translateX(-7px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+  .fadeout { animation: fadeout .5s forwards; }
+  @keyframes fadeout { to { opacity: 0; transform: scale(.97); } }
+
+  /* ---------- סמן עכבר, טבעת, גלים, קונפטי ---------- */
+  #cursor { position: fixed; left: 0; top: 0; z-index: 90; pointer-events: none; transition: transform .85s cubic-bezier(.45,0,.2,1); transform: translate(60vw, 45vh); filter: drop-shadow(0 4px 6px rgba(0,0,0,.35)); }
+  #cursor svg { display: block; transition: transform .12s; transform-origin: 4px 2px; }
+  #cursor.down svg { transform: scale(.82); }
+  #ring { position: fixed; z-index: 80; pointer-events: none; border: 3px solid var(--warning); border-radius: 14px; opacity: 0; transition: opacity .25s, left .35s, top .35s, width .35s, height .35s; box-shadow: 0 0 0 6px rgba(245,158,11,.25); }
+  #ring.on { opacity: 1; animation: ringpulse 1s infinite; }
+  @keyframes ringpulse { 50% { box-shadow: 0 0 0 14px rgba(245,158,11,0); } }
+  .ripple { position: fixed; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; border: 4px solid var(--primary); z-index: 85; pointer-events: none; animation: rip .7s ease-out forwards; }
+  @keyframes rip { to { transform: scale(2.6); opacity: 0; } }
+  .conf { position: fixed; width: 9px; height: 15px; border-radius: 2px; z-index: 95; pointer-events: none; animation: cf 1.2s ease-out forwards; }
+  @keyframes cf { to { transform: translate(var(--dx), var(--dy)) rotate(640deg); opacity: 0; } }
+  #banner { position: fixed; top: 42%; left: 50%; z-index: 70; pointer-events: none; transform: translate(-50%, -50%) scale(.6); opacity: 0; transition: transform .45s cubic-bezier(.3,1.4,.6,1), opacity .35s; background: linear-gradient(135deg, #0d9488, #0891b2); color: #fff; font-size: clamp(28px, 4vw, 48px); font-weight: 900; padding: 22px 44px; border-radius: 22px; box-shadow: 0 20px 60px rgba(13,148,136,.45); white-space: nowrap; }
+  #banner.show { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+
+  /* ---------- כיתוב גדול ובולט למטה ---------- */
+  .caption { flex: none; position: relative; z-index: 75; background: linear-gradient(135deg, #0f172a, #134e4a); color: #fff; border-top: 4px solid #2dd4bf; padding: 8px 20px 10px; box-shadow: 0 -10px 30px rgba(0,0,0,.2); }
+  .cap-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+  .cap-num { font-size: .85rem; font-weight: 900; color: #5eead4; letter-spacing: .08em; }
+  .cap-dots { display: flex; gap: 6px; }
+  .cap-dots i { width: 26px; height: 6px; border-radius: 4px; background: rgba(255,255,255,.22); transition: background .4s; }
+  .cap-dots i.on { background: #2dd4bf; }
+  .cap-text { font-size: clamp(17px, 1.9vw, 24px); font-weight: 900; line-height: 1.3; }
+  .cap-text.in { animation: capin .5s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes capin { from { transform: translateY(18px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .ctrl { display: flex; gap: 6px; }
+  .ctrl button { font: inherit; font-size: .8rem; font-weight: 800; border: 0; border-radius: 8px; padding: 5px 11px; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; }
+  .ctrl button:hover { background: rgba(255,255,255,.26); }
+  .bar { position: fixed; top: 0; inset-inline: 0; height: 4px; background: linear-gradient(90deg, #2dd4bf, #0891b2); width: 0; transition: width .5s; z-index: 97; }
+</style>
+</head>
+<body>
+
+<div class="bar" id="bar"></div>
+
+<div id="cursor"><svg width="30" height="30" viewBox="0 0 24 24"><path d="M4 2l15 9-6.6 1.6L16 20l-3 1.3-3.4-7.2L4 17z" fill="#fff" stroke="#0f172a" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
+<div id="ring"></div>
+<div id="banner"></div>
+
+<header class="topbar">
+  <div class="search">חיפוש… (Ctrl+B)</div>
+</header>
+
+<div class="shell">
+  <aside class="sidebar">
+    <a class="item">בית</a>
+    <a class="item">מועדפים</a>
+    <div class="group">תלמידות</div>
+    <a class="item">תלמידות</a>
+    <a class="item">טבלת תלמידות</a>
+    <a class="item">בוגרות</a>
+    <a class="item" data-k="fees">תשלומים</a>
+    <a class="item">מורות</a>
+    <a class="item">מערכת שעות</a>
+    <a class="item">לוח רוחבי</a>
+    <a class="item" data-k="rooms">מפת חדרים</a>
+    <a class="item">הדפסת מערכות</a>
+    <div class="group">ציוד</div>
+    <a class="item">קיוסק</a>
+    <a class="item">השאלת ציוד</a>
+    <a class="item">סריקה</a>
+    <a class="item">השאלות</a>
+    <div class="group">לוח שנה</div>
+    <a class="item">לוח שנה</a>
+    <a class="item" data-k="att">סריקת נוכחות</a>
+    <div class="group">ניהול</div>
+    <a class="item" data-k="appr">אישורים</a>
+    <a class="item sub">בקשות אישורים</a>
+    <a class="item">מבחנים</a>
+    <a class="item">דפים</a>
+    <a class="item">הודעות</a>
+    <a class="item">מסד נתונים</a>
+    <a class="item">דוחות</a>
+    <a class="item">ניהול מערכת</a>
+    <a class="item">חיפוש מתקדם</a>
+    <a class="item">גיבויים</a>
+    <a class="item">אינטגרציות</a>
+  </aside>
+  <main><div id="stage"></div></main>
+</div>
+
+<div class="caption">
+  <div class="cap-top">
+    <span class="cap-num" id="capnum" dir="ltr">1 / 5</span>
+    <span class="cap-dots" id="capdots"></span>
+    <div class="ctrl">
+      <button id="prev">הקודם</button>
+      <button id="toggle">השהה</button>
+      <button id="restart">מההתחלה</button>
+      <button id="next">הבא</button>
+    </div>
+  </div>
+  <div class="cap-text" id="cap"></div>
+</div>
+
+<!-- ================= סצנה 1: מפת חדרים ושיבוץ ================= -->
+<template id="t-rooms">
+  <div class="page-header">
+    <div class="hero">
+      <h2>מפת חדרים ושיבוצים</h2>
+      <p class="muted">כל החדרים במקום אחד: בדיקת תפוסה ושיבוץ לפי קומה</p>
+    </div>
+  </div>
+  <div class="grid2">
+    <section class="card">
+      <div class="section-title">בדיקת תפוסה</div>
+      <p class="muted">בחרי תאריך וטווח שעות כדי לראות אילו חדרים פנויים</p>
+      <div class="field"><label>תאריך</label><div class="input">16.12.2026</div></div>
+      <div class="field"><label>משעה</label><div class="input">10:00</div></div>
+      <div class="field"><label>עד שעה</label><div class="input">11:30</div></div>
+      <div style="margin-top:14px"><button class="btn btn-primary" id="btn-check">בדיקת תפוסה</button></div>
+      <div id="loading" class="loading hide"><i></i><i></i><i></i></div>
+      <div id="result" class="notice hide"><span class="ok">✓</span><div><b>תוצאות לתאריך 16.12.2026 · 10:00–11:30</b><div class="muted">הזמינות מבוססת על השיבוצים במערכת</div></div></div>
+      <div class="rooms" id="rooms"></div>
+      <div class="legend"><span><i style="background:var(--success-soft);border:1px solid #bbf7d0"></i>פנוי</span><span><i style="background:var(--danger-soft);border:1px solid #fecdd3"></i>תפוס</span></div>
+    </section>
+    <section class="card">
+      <div class="section-title">שיעור חדש</div>
+      <div class="field"><label>כיתה</label><div class="input typing" id="f-class"></div></div>
+      <div class="field"><label>נושא</label><div class="input typing" id="f-subject"></div></div>
+      <div class="field"><label>יום ושעה</label><div class="input">יום ד' · 10:00–11:30</div></div>
+      <div class="field"><label>חדר</label><div class="input" id="f-room">בחרי חדר</div></div>
+      <div id="def" class="muted hide" style="margin-top:8px">חדר 209 הוא ברירת המחדל של הכיתה ה'2</div>
+      <div style="margin-top:14px"><button class="btn btn-primary" id="btn-save">שמירה</button></div>
+      <div id="saved" class="notice hide"><span class="ok">✓</span><div><b>השיעור נשמר עם חדר 209 · ה'2</b><div class="muted">אם החדר תפוס בזמן השמירה, השמירה נכשלת</div></div></div>
+    </section>
+  </div>
+</template>
+
+<!-- ================= סצנה 2: רישום נוכחות ================= -->
+<template id="t-att">
+  <div class="page-header">
+    <h1>רישום נוכחות</h1>
+    <p class="subtitle">סרקי ברקוד שיעור מהדף השבועי</p>
+  </div>
+  <div class="grid2">
+    <section class="card">
+      <div class="mode"><span class="active" id="m-cam">📷 מצלמה</span><span>⌨ סורק / הקלדה</span></div>
+      <div class="cam">
+        <div class="frame"></div>
+        <div class="barcode"></div>
+        <div class="sline" id="sline"></div>
+      </div>
+      <p class="muted" id="hint" style="margin-top:10px">כווני לברקוד שיעור</p>
+    </section>
+    <section class="card phase" id="phase">
+      <div class="step" id="step">שלב 1 · שיעור</div>
+      <h2 style="font-size:1.25rem;font-weight:900" id="ptitle">סרקי ברקוד שיעור</h2>
+      <p class="muted" id="psub">סרקי את הברקוד מהדף השבועי (ברקוד היום-כיתה)</p>
+      <div class="scanned" id="scanned"></div>
+      <div class="stat-row" id="stats">
+        <div class="stat"><b id="s-pres">0</b><span>נוכחות</span></div>
+        <div class="stat"><b id="s-abs">0</b><span>נעדרת</span></div>
+        <div class="stat"><b id="s-late">0</b><span>איחור</span></div>
+      </div>
+      <div class="notice hide" id="done"><span class="ok">✓</span><div><b>הנוכחות נשמרה</b><div class="muted">הדף ננעל אחרי הסיום</div></div></div>
+    </section>
+  </div>
+</template>
+
+<!-- ================= סצנה 3: תשלום בכרטיס ================= -->
+<template id="t-pay">
+  <div class="page-header">
+    <h1>פרקטיקום · שנה ב'</h1>
+    <p class="subtitle">מעקב תשלומים לתלמידות</p>
+  </div>
+  <div class="stage-rel">
+    <section class="card" style="margin-top:16px">
+      <div class="list-row">
+        <div><div style="font-weight:800">כהן רחל</div><div class="muted">סכום לתשלום: ₪ 120</div></div>
+        <div style="display:flex;gap:10px;align-items:center"><span class="pill due" id="p-state">יתרה לתשלום</span><button class="btn btn-primary" id="btn-card">💳 שלם בכרטיס</button></div>
+      </div>
+      <div class="list-row"><div><div style="font-weight:800">לוי שרה</div><div class="muted">סכום לתשלום: ₪ 120</div></div><span class="pill paid">שולם</span></div>
+    </section>
+    <div class="overlay" id="ov">
+      <div class="dialog">
+        <div class="section-title">תשלום בכרטיס</div>
+        <div class="testbar">מצב בדיקה · אין חיוב אמיתי</div>
+        <p class="muted" style="margin-top:12px">עמוד התשלום המאובטח ייפתח בחלון נפרד.</p>
+        <div style="margin-top:12px"><button class="btn btn-primary" id="btn-open">פתיחת עמוד התשלום</button></div>
+        <div class="secure" id="secure">
+          <div>עמוד התשלום המאובטח · חלון נפרד</div>
+          <div class="dots" id="dots"></div>
+        </div>
+        <div class="notice hide" id="okpay"><span class="ok">✓</span><div><b>חויב סך ₪ 120</b><div class="muted">מספר אישור לדוגמה</div></div></div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<!-- ================= סצנה 4: בקשות אישורים ================= -->
+<template id="t-appr">
+  <div class="page-header">
+    <h1>בקשות אישורים</h1>
+    <p class="flow">זרימת עבודה: הגשה → אישור → הפקה</p>
+  </div>
+  <div class="stats-cards">
+    <div class="sc" id="c-pend"><b id="n-pend">2</b><span>ממתינות</span></div>
+    <div class="sc" id="c-appr"><b id="n-appr">0</b><span>אושרו</span></div>
+    <div class="sc"><b>0</b><span>נדחו</span></div>
+    <div class="sc" id="c-iss"><b id="n-iss">3</b><span>הופקו</span></div>
+    <div class="sc"><b id="n-all">5</b><span>הכל</span></div>
+  </div>
+  <section class="card" style="margin-top:14px">
+    <div class="req" id="r-new" style="display:none"><div><div class="who">לוי שרה</div><div class="muted">אישור נוכחות · הוגש עכשיו</div></div>
+      <div class="act"><span class="pill pend" id="s-new">ממתינה</span><button class="btn btn-primary" id="btn-approve">אישור</button><button class="btn off" id="btn-issue">סימון כהופק</button></div></div>
+    <div class="req"><div><div class="who">כהן רחל</div><div class="muted">אישור לימודים</div></div><span class="pill pend">ממתינה</span></div>
+    <div class="req"><div><div class="who">אברהם מרים</div><div class="muted">אישור 12 שנות לימוד</div></div><span class="pill iss">הופקה</span></div>
+  </section>
+  <p class="muted" style="margin-top:12px">כפילות: אי אפשר להגיש בקשה חדשה לאותו סוג אם יש בקשה פתוחה או מאושרת לאותה תלמידה.</p>
+</template>
+
+<!-- ================= סצנה 5: תהליכים נוספים ================= -->
+<template id="t-more">
+  <div class="page-header">
+    <h1>תהליכים נוספים</h1>
+    <p class="subtitle">רצים לבד או לפי דרישה</p>
+  </div>
+  <div class="grid2" style="grid-template-columns:repeat(3,1fr)">
+    <div class="card hide"><div class="section-title">בחינות וציונים</div><p class="muted">ברקוד אישי לכל תלמידה בכל מבחן. ציון בין 0 ל-100 נרשם בסריקה.</p></div>
+    <div class="card hide"><div class="section-title">קידום שנתון</div><p class="muted">העלאה בלחיצה אחת, עם אפשרות לבטל.</p></div>
+    <div class="card hide"><div class="section-title">חתונות</div><p class="muted">מאורסת נעשית נשואה ביום החתונה, ונוצרת הערת צוות.</p></div>
+    <div class="card hide"><div class="section-title">גיבוי</div><p class="muted">גיבוי יומי בשעה 02:00. מנהלת יכולה ליצור, להוריד ולשחזר.</p></div>
+    <div class="card hide"><div class="section-title">התראות</div><p class="muted">ב-07:00 משימות להיום, וב-09:00 תזכורת נוספת, בימים א'–ה'.</p></div>
+    <div class="card hide"><div class="section-title">השאלות ציוד</div><p class="muted">חיוב לפי ימים, ואיחור מחושב מהמועד שנקבע.</p></div>
+  </div>
+</template>
+
+<script>
+  const stage = document.getElementById('stage');
+  const cap = document.getElementById('cap');
+  const cursor = document.getElementById('cursor');
+  const ring = document.getElementById('ring');
+  const banner = document.getElementById('banner');
+  const bar = document.getElementById('bar');
+  const toggleBtn = document.getElementById('toggle');
+  const CANCEL = { cancel: true };
+  const SCENES = ['t-rooms', 't-att', 't-pay', 't-appr', 't-more'];
+  const TITLES = ['מפת חדרים ושיבוץ', 'רישום נוכחות', 'תשלום בכרטיס', 'בקשות אישורים', 'תהליכים נוספים'];
+  const SIDE = ['rooms', 'att', 'fees', 'appr', 'more'];
+  let idx = 0, paused = false, token = 0;
+
+  const tick = ms => new Promise(r => setTimeout(r, ms));
+  async function wait(ms) {
+    const my = token;
+    let left = ms;
+    while (left > 0) {
+      if (my !== token) throw CANCEL;
+      if (paused) { await tick(100); continue; }
+      const s = Math.min(100, left);
+      await tick(s);
+      left -= s;
+    }
+  }
+  const $s = sel => stage.querySelector(sel);
+  const $$ = sel => [...stage.querySelectorAll(sel)];
+  const restart = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+
+  // ---- כיתוב גדול ----
+  // התאמת התוכן לחלון: מקטין את הסצנה כך שכל המסך ייכנס בלי גלילה ובלי להסתיר את הכיתוב
+  function fitStage() {
+    stage.style.zoom = 1;
+    const main = document.querySelector('main');
+    const cs = getComputedStyle(main);
+    const availH = main.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const availW = main.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const z = Math.min(1, availH / stage.scrollHeight, availW / stage.scrollWidth);
+    stage.style.zoom = Math.max(0.4, z).toFixed(3);
+  }
+  window.addEventListener('resize', () => fitStage());
+
+  async function say(text, ms = 2200) {
+    fitStage();
+    restart(cap, 'in');
+    cap.textContent = text;
+    await wait(ms);
+  }
+
+  // ---- כותרת מעבר לסצנה ----
+  async function showBanner(text) {
+    banner.textContent = text;
+    banner.classList.add('show');
+    await wait(1500);
+    banner.classList.remove('show');
+    await wait(300);
+  }
+
+  // ---- סמן עכבר: זז אל היעד, טבעת מהבהבת, לחיצה וגל ----
+  function moveTo(el) {
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    cursor.style.transform = `translate(${x}px, ${y}px)`;
+    return { x, y, r };
+  }
+  function setRing(el) {
+    const r = el.getBoundingClientRect();
+    ring.style.left = (r.left - 7) + 'px';
+    ring.style.top = (r.top - 7) + 'px';
+    ring.style.width = (r.width + 14) + 'px';
+    ring.style.height = (r.height + 14) + 'px';
+    ring.classList.add('on');
+  }
+  function clearRing() { ring.classList.remove('on'); }
+  function ripple(x, y) {
+    const d = document.createElement('div');
+    d.className = 'ripple';
+    d.style.left = x + 'px'; d.style.top = y + 'px';
+    document.body.appendChild(d);
+    setTimeout(() => d.remove(), 800);
+  }
+  async function hover(el, ms = 850) {
+    moveTo(el);
+    setRing(el);
+    await wait(ms);
+  }
+  async function click(el) {
+    const { x, y } = moveTo(el);
+    setRing(el);
+    await wait(900);
+    cursor.classList.add('down');
+    ripple(x, y);
+    el.classList.add('pressed');
+    await wait(160);
+    el.classList.remove('pressed');
+    cursor.classList.remove('down');
+    await wait(180);
+    clearRing();
+  }
+
+  // ---- אפקטים ----
+  function confetti(el) {
+    const r = el.getBoundingClientRect();
+    const colors = ['#2dd4bf', '#f59e0b', '#f43f5e', '#60a5fa', '#34d399', '#a78bfa'];
+    for (let i = 0; i < 46; i++) {
+      const c = document.createElement('span');
+      c.className = 'conf';
+      c.style.left = (r.left + r.width / 2) + 'px';
+      c.style.top = (r.top + r.height / 2) + 'px';
+      c.style.background = colors[i % colors.length];
+      c.style.setProperty('--dx', (Math.random() * 360 - 180) + 'px');
+      c.style.setProperty('--dy', (Math.random() * -260 + 40) + 'px');
+      document.body.appendChild(c);
+      setTimeout(() => c.remove(), 1300);
+    }
+  }
+  async function countTo(el, to, ms = 700) {
+    const from = Number(el.textContent) || 0;
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      el.textContent = Math.round(from + (to - from) * (i / steps));
+      await wait(ms / steps);
+    }
+    restart(el, 'pop');
+  }
+  async function typeInto(el, text, speed = 90) {
+    el.textContent = '';
+    el.classList.add('typing');
+    for (const ch of text) { el.textContent += ch; await wait(speed); }
+    el.classList.remove('typing');
+  }
+  function setDots(n) {
+    const box = document.getElementById('capdots');
+    box.innerHTML = SCENES.map((_, i) => `<i class="${i <= n ? 'on' : ''}"></i>`).join('');
+  }
+
+  // ================= סצנה 1 =================
+  async function runRooms() {
+    await showBanner(TITLES[0]);
+    await say('נכנסים למפת החדרים ובודקים מי פנוי בשעות השיעור החדש', 2400);
+
+    await click($s('#btn-check'));
+    $s('#loading').classList.remove('hide');
+    await wait(1200);
+    $s('#loading').classList.add('hide');
+    restart($s('#result'), 'pop');
+    $s('#result').classList.remove('hide');
+
+    const rooms = [
+      { n: 209, name: "ה'2" }, { n: 210, name: "ד'1" }, { n: 301, name: 'מעבדה' }, { n: 302, name: 'ספריה' },
+      { n: 306, name: 'הקבצה 1' }, { n: 304, name: 'הנדסת אנרגיה' }, { n: 303, name: "אדריכלות א'" }, { n: 305, name: 'הקבצה 2' },
+    ];
+    const BUSY = [301, 302, 306];
+    $s('#rooms').innerHTML = rooms.map(r => `<div class="room" data-n="${r.n}">${r.n}<small>${r.name}</small></div>`).join('');
+    await say('המערכת צובעת כל חדר: ירוק פנוי, אדום תפוס', 1800);
+    for (const el of $$('.room')) {
+      el.classList.add('in', BUSY.includes(Number(el.dataset.n)) ? 'busy' : 'free', 'pop');
+      moveTo(el);
+      await wait(170);
+    }
+
+    await say('מזכירה לוחצת על חדר תפוס: המערכת לא מאפשרת לשבץ אותו', 2300);
+    const busy = $s('.room[data-n="301"]');
+    await click(busy);
+    busy.classList.add('shake');
+    await say('חדר 301 תפוס בשעה הזו. בוחרים חדר אחר', 2000);
+
+    await say('עכשיו חדר פנוי: 209, חדר ברירת המחדל של הכיתה', 2000);
+    const free = $s('.room[data-n="209"]');
+    await click(free);
+    free.classList.add('pick');
+
+    await hover($s('#f-class'), 500);
+    $s('#f-class').classList.add('hot');
+    await typeInto($s('#f-class'), "ה'2", 140);
+    await hover($s('#f-subject'), 400);
+    await typeInto($s('#f-subject'), 'הלכה', 140);
+    $s('#f-class').classList.remove('hot');
+
+    $s('#f-room').textContent = "209 · ה'2 · 36 מקומות";
+    restart($s('#f-room'), 'pop');
+    $s('#def').classList.remove('hide');
+    restart($s('#def'), 'slide');
+
+    await click($s('#btn-save'));
+    confetti($s('#btn-save'));
+    $s('#btn-save').classList.add('done');
+    $s('#btn-save').textContent = 'נשמר ✓';
+    $s('#saved').classList.remove('hide');
+    restart($s('#saved'), 'pop');
+    await say('השיעור נכנס למערכת עם החדר, בלי התנגשות', 2600);
+  }
+
+  // ================= סצנה 2 =================
+  async function scanOnce(text, cls = 'ok') {
+    $s('#sline').classList.add('on');
+    await wait(1500);
+    $s('#sline').classList.remove('on');
+    const c = document.createElement('span');
+    c.textContent = text;
+    c.className = cls;
+    $s('#scanned').appendChild(c);
+    restart(c, 'pop');
+    confetti(c);
+  }
+
+  async function runAttendance() {
+    await showBanner(TITLES[1]);
+    await click($s('#m-cam'));
+    await say('המורה סורקת את ברקוד השיעור מהדף המודפס', 1800);
+    await scanOnce("ה'2 · הלכה · 10:00");
+
+    await say('השיעור נפתח. עכשיו סורקים תלמידות נעדרות, וכל השאר נשאר נוכח', 2500);
+    $s('#step').textContent = 'שלב 2 · נעדרות';
+    $s('#ptitle').textContent = 'סרקי ברקוד תלמידה נעדרת';
+    $s('#psub').textContent = 'תלמידות שלא הגיעו לשיעור';
+    $s('#hint').textContent = 'כווני לברקוד תלמידה נעדרת';
+    restart($s('#phase'), 'slide');
+    await scanOnce('הררי נעמי · נעדרת', 'ok');
+
+    await say('סורקים את התלמידות שאיחרו, ונרשם איחור', 2300);
+    $s('#step').textContent = 'שלב 3 · איחורים';
+    $s('#ptitle').textContent = 'סרקי ברקוד תלמידה שאיחרה';
+    $s('#psub').textContent = 'תלמידות שהגיעו אחרי תחילת השיעור';
+    $s('#hint').textContent = 'כווני לברקוד תלמידה שאיחרה';
+    restart($s('#phase'), 'slide');
+    await scanOnce('לוי שרה · איחור', 'ok');
+
+    $s('#stats').style.opacity = 1;
+    restart($s('#stats'), 'slide');
+    await say('בסיום מוצגים הסיכום, והנוכחות נשמרת', 1500);
+    countTo($s('#s-pres'), 5);
+    countTo($s('#s-abs'), 1);
+    await countTo($s('#s-late'), 1);
+    $s('#step').textContent = 'סיום';
+    $s('#ptitle').textContent = 'הרישום הושלם';
+    $s('#psub').textContent = '';
+    $s('#done').classList.remove('hide');
+    restart($s('#done'), 'pop');
+    confetti($s('#done'));
+    await say('הדף ננעל אחרי הסיום. חתונה במשפחה לא נספרת באחוזי הנוכחות', 2600);
+  }
+
+  // ================= סצנה 3 =================
+  async function runPayments() {
+    await showBanner(TITLES[2]);
+    await say('בדף התשלומים של הפרקטיקום לוחצים על תשלום בכרטיס', 1800);
+    await click($s('#btn-card'));
+    $s('#ov').classList.add('show');
+    await wait(600);
+
+    await say('מצב בדיקה: אין חיוב אמיתי. עמוד התשלום נפתח בחלון נפרד', 2400);
+    await click($s('#btn-open'));
+    $s('#secure').classList.add('show');
+    const dots = $s('#dots');
+    for (let i = 1; i <= 4; i++) { dots.textContent = '•••• '.repeat(i).trim(); await wait(420); }
+
+    await say('המערכת לא רואה את מספר הכרטיס, רק טוקן. החלון נסגר לבד בסיום', 2600);
+    $s('#secure').classList.remove('show');
+    await wait(400);
+    $s('#ov').classList.remove('show');
+    await wait(400);
+
+    const pill = $s('#p-state');
+    pill.className = 'pill paid';
+    pill.textContent = 'שולם';
+    restart(pill, 'pop');
+    confetti(pill);
+    await say('החיוב הושלם. נעילה מונעת חיוב כפול של אותה עסקה', 2600);
+  }
+
+  // ================= סצנה 4 =================
+  async function runApprovals() {
+    await showBanner(TITLES[3]);
+    await say('תלמידה מגישה בקשה לאישור. הבקשה נכנסת לממתינות', 2000);
+    const r = $s('#r-new');
+    r.style.display = 'flex';
+    restart(r, 'slide');
+    $s('#c-pend').classList.add('on');
+    await countTo($s('#n-pend'), 3);
+    await countTo($s('#n-all'), 6);
+
+    await say('המזכירות מקבלות התראה. אם כבר יש בקשה פתוחה לאותו סוג, אי אפשר להגיש שוב', 2800);
+
+    await click($s('#btn-approve'));
+    $s('#s-new').className = 'pill appr';
+    $s('#s-new').textContent = 'אושרה';
+    $s('#btn-issue').classList.remove('off');
+    $s('#c-pend').classList.remove('on');
+    $s('#c-appr').classList.add('on');
+    await countTo($s('#n-pend'), 2);
+    await countTo($s('#n-appr'), 1);
+    await say('מזכירה מאשרת. הבקשה עוברת ל"אושרה", ואפשר להפיק את האישור', 2400);
+
+    await click($s('#btn-issue'));
+    $s('#s-new').className = 'pill iss';
+    $s('#s-new').textContent = 'הופקה';
+    $s('#btn-issue').classList.add('done');
+    $s('#btn-issue').textContent = 'הופק ✓';
+    $s('#c-appr').classList.remove('on');
+    $s('#c-iss').classList.add('on');
+    await countTo($s('#n-appr'), 0);
+    await countTo($s('#n-iss'), 4);
+    confetti($s('#btn-issue'));
+    await say('אחרי ההדפסה מסמנים שהאישור הופק, והבקשה נסגרת', 2600);
+  }
+
+  // ================= סצנה 5 =================
+  async function runMore() {
+    await showBanner(TITLES[4]);
+    await say('תהליכים נוספים שרצים לבד או לפי דרישה', 1800);
+    for (const card of $$('.card')) {
+      card.classList.remove('hide');
+      restart(card, 'pop');
+      await wait(420);
+    }
+    await say('סוף ההדמיה. אפשר לחזור לכל תהליך מהתפריט או מהלחצנים למעלה', 3000);
+  }
+
+  const RUN = [runRooms, runAttendance, runPayments, runApprovals, runMore];
+
+  function resetStage() {
+    clearRing();
+    cursor.style.transform = 'translate(60vw, 40vh)';
+    document.querySelectorAll('.item').forEach(i => i.classList.remove('active'));
+    const side = document.querySelector(`.item[data-k="${SIDE[idx]}"]`);
+    if (side) side.classList.add('active');
+  }
+
+  function updateChrome() {
+    document.getElementById('capnum').textContent = `${idx + 1} / ${SCENES.length}`;
+    bar.style.width = ((idx + 1) / SCENES.length * 100) + '%';
+    toggleBtn.textContent = paused ? 'המשך' : 'השהה';
+    setDots(idx);
+  }
+
+  async function playScene() {
+    const my = ++token;
+    stage.innerHTML = '';
+    stage.appendChild(document.getElementById(SCENES[idx]).content.cloneNode(true));
+    resetStage();
+    updateChrome();
+    fitStage();
+    try {
+      await RUN[idx]();
+      await wait(1800);
+      if (my === token && idx < SCENES.length - 1) { idx++; playScene(); }
+    } catch (e) {
+      if (e !== CANCEL) throw e;
+    }
+  }
+
+  function goTo(i) {
+    idx = Math.max(0, Math.min(SCENES.length - 1, i));
+    paused = false;
+    playScene();
+  }
+
+  document.getElementById('prev').onclick = () => goTo(idx - 1);
+  document.getElementById('next').onclick = () => goTo(idx + 1);
+  document.getElementById('restart').onclick = () => goTo(idx);
+  toggleBtn.onclick = () => { paused = !paused; updateChrome(); };
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); toggleBtn.click(); }
+  });
+
+  playScene();
+</script>
+</body>
+</html>
