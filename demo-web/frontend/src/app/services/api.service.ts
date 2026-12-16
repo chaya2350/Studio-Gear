@@ -41,6 +41,38 @@ export interface CalendarImportResult {
   warnings: string[];
 }
 
+export interface DayBoardLesson {
+  key: string;
+  kind: 'class' | 'track' | 'manual';
+  teacher_id: number | null;
+  teacher_name: string;
+  group: string;
+  class_year?: string;
+  class_parallel?: string;
+  track_name?: string;
+  study_year?: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  subject: string;
+  room_number: string | null;
+  cancelled: boolean;
+}
+
+export interface ScheduleDayBoard {
+  date: string;
+  today: string;
+  day_of_week: number;
+  day_name: string;
+  week_start: string;
+  holiday: string | null;
+  events: { id: number; title: string; category: string | null; all_day: number; start_time: string | null; end_time: string | null;
+    class_scope: string; class_year: string | null; class_parallel: string | null }[];
+  lessons: DayBoardLesson[];
+  periods: { name: string; start_time: string; end_time: string; is_break: number }[];
+  rooms: { number: string; name: string; floor: number }[];
+}
+
 export interface ScheduleRoomDefaults {
   rooms: { number: string; name: string }[];
   classes: { class_year: string; class_parallel: string }[];
@@ -124,6 +156,21 @@ export interface ScopedStudentReport {
   count: number;
   rows: Record<string, string | number>[];
   exams: { id: number; name: string; year: string | null }[];
+}
+
+/** שיעור שחדרו תפוס בשבוע היעד בהעתקת שבוע */
+export interface RoomCopyConflict {
+  room_number: string;
+  reason: string;
+  taken_by?: string | null;
+  date?: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  subject: string | null;
+  class_year: string;
+  class_parallel: number | string;
+  teacher_name: string | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -265,7 +312,7 @@ export class ApiService {
   updateStudentPhoto(id_number: string, photo_url: string) {
     return this.http.patch<{ success: boolean }>(`${this.base}/students/${encodeURIComponent(id_number)}/photo`, { photo_url });
   }
-  updateStudent(id_number: string, data: Pick<Student, 'name' | 'phone' | 'track' | 'year' | 'phone_code' | 'extra_data'> & Partial<Pick<Student, 'address' | 'birth_date' | 'birth_date_hebrew' | 'marital_status' | 'married_name' | 'personal_phone' | 'graduate_address' | 'wedding_date' | 'wedding_venue'>> & { parallel?: string }) {
+  updateStudent(id_number: string, data: Pick<Student, 'name' | 'phone' | 'track' | 'year' | 'phone_code' | 'extra_data'> & Partial<Pick<Student, 'address' | 'birth_date' | 'birth_date_hebrew' | 'marital_status' | 'married_name' | 'personal_phone' | 'graduate_address' | 'wedding_date' | 'wedding_venue' | 'engagement_date'>> & { parallel?: string }) {
     return this.http.put(`${this.base}/students/${encodeURIComponent(id_number)}`, data);
   }
   deleteStudent(id_number: string) {
@@ -432,6 +479,9 @@ export class ApiService {
     }>(`${this.base}/schedule/kodesh-availability`);
   }
   getSchedule(week?: string) { return this.http.get<{week_start:string; slots:any[]; events: CalendarEvent[]}>(`${this.base}/schedule${week ? '?week=' + week : ''}`); }
+  getScheduleDayBoard(date?: string) {
+    return this.http.get<ScheduleDayBoard>(`${this.base}/schedule/day-board`, { params: date ? { date } : {} });
+  }
   getScheduleRoomDefaults() { return this.http.get<ScheduleRoomDefaults>(`${this.base}/schedule/room-defaults`); }
   updateScheduleRoomDefault(data: {
     kind: 'class' | 'track'; class_year?: string; class_parallel?: string;
@@ -503,17 +553,25 @@ export class ApiService {
       years: { track: string; study_year: string; lessons: number }[]; warnings: string[];
     }>(`${this.base}/track-schedules/import`, form);
   }
-  copyWeekSchedule(from: string, to: string, change: { change_category: string; change_reason: string }) {
-    return this.http.post<{copied:number; skipped:number; to_week:string}>(`${this.base}/schedule/copy-week`, { from_week: from, to_week: to, ...change });
+  copyWeekSchedule(from: string, to: string, change: { change_category: string; change_reason: string }, skipRoomConflicts = false) {
+    return this.http.post<{copied:number; skipped:number; to_week:string; rooms_skipped?: RoomCopyConflict[]}>(
+      `${this.base}/schedule/copy-week`,
+      { from_week: from, to_week: to, ...change, skip_room_conflicts: skipRoomConflicts }
+    );
   }
   copySchoolYearSchedule(sourceWeek: string) {
-    return this.http.post<{ inserted: number; linked: number; skipped: number; source_week: string; through_date: string }>(
+    return this.http.post<{ inserted: number; linked: number; skipped: number; source_week: string; through_date: string; rooms_skipped?: RoomCopyConflict[] }>(
       `${this.base}/schedule/copy-school-year`, { source_week: sourceWeek }
     );
   }
   fillEmptyScheduleWeeks() {
-    return this.http.post<{ success: boolean; weeks_filled: number; lessons_copied: number }>(
+    return this.http.post<{ success: boolean; weeks_filled: number; lessons_copied: number; rooms_skipped?: RoomCopyConflict[] }>(
       `${this.base}/schedule/fill-empty-weeks`, {}
+    );
+  }
+  fillPastScheduleWeeks(from_date: string, source_week: string) {
+    return this.http.post<{ success: boolean; weeks_filled: number; lessons_copied: number; rooms_skipped?: RoomCopyConflict[] }>(
+      `${this.base}/schedule/fill-past-weeks`, { from_date, source_week }
     );
   }
   deleteWeekSchedule(week: string, change: { change_category: string; change_reason: string }) {

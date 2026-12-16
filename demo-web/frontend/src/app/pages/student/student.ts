@@ -235,6 +235,12 @@ template: `
 <input name="personal_phone" [(ngModel)]="studentDraft.personal_phone" placeholder="050-0000000">
 </label>
 </div>
+<div *ngIf="studentDraft.marital_status === 'מאורסת' || studentDraft.marital_status === 'נשואה'" class="wedding-date-row">
+  <label class="field">
+    <span>תאריך אירוסין</span>
+    <input type="date" name="engagement_date" [(ngModel)]="studentDraft.engagement_date">
+  </label>
+</div>
 <div *ngIf="studentDraft.marital_status === 'מאורסת'" class="wedding-date-row">
   <label class="field">
     <span>💍 תאריך חתונה</span>
@@ -370,6 +376,10 @@ template: `
 <div class="info-row" *ngIf="student()!.personal_phone">
 <span class="info-label">טלפון אישי</span>
 <span class="info-value">{{ student()!.personal_phone }}</span>
+</div>
+<div class="info-row" *ngIf="student()!.engagement_date">
+<span class="info-label">תאריך אירוסין</span>
+<span class="info-value">{{ formatWeddingDate(student()!.engagement_date!) }}</span>
 </div>
 <div class="info-row" *ngIf="student()!.wedding_date">
 <span class="info-label">💍 תאריך חתונה</span>
@@ -617,6 +627,10 @@ type="checkbox"
       <span>{{ att.total_sessions }} שיעורים | {{ att.total_absent }} היעדרויות | {{ att.total_late }} איחורים</span>
     </div>
   </div>
+  <p *ngIf="att.total_excused > 0" class="req-note">
+    💍 {{ att.total_excused }} שיעורים ב־{{ att.excused_days.length }} ימי חופשה מאושרים
+    ({{ excusedDaysLabel(att.excused_days) }}) — אינם נספרים באחוז הנוכחות.
+  </p>
 
   <!-- By subject -->
   <div class="att-subjects" *ngIf="att.by_subject.length">
@@ -628,6 +642,7 @@ type="checkbox"
       <div class="subj-stats">
         <span *ngIf="subj.absent > 0" class="stat-chip absent">חסרה {{ subj.absent }}</span>
         <span *ngIf="subj.late > 0" class="stat-chip late">איחרה {{ subj.late }}</span>
+        <span *ngIf="subj.excused > 0" class="stat-chip excused">חופשה מאושרת {{ subj.excused }}</span>
         <span class="stat-chip total">{{ subj.total }} שיעורים</span>
       </div>
     </div>
@@ -1115,6 +1130,7 @@ background: var(--bg); border: 1px solid var(--border); border-radius: var(--rad
 border-radius: 12px; padding: 3px 10px; font-size: 0.78rem; font-weight: 700;
 &.absent { background: #fef2f2; color: #b91c1c; }
 &.late { background: #fffbeb; color: #d97706; }
+&.excused { background: #ecfdf5; color: #047857; }
 &.total { background: var(--surface-2); color: var(--text-muted); }
 }
 .student-timeline-card { margin-top:20px; padding:20px; }
@@ -1183,7 +1199,7 @@ editing = signal(false);
 saving = signal(false);
 deleting = signal(false);
 editError = signal('');
-studentDraft = { name: '', phone: '', address: '', graduate_address: '', birth_date: '', birth_date_hebrew: '', phone_code: '', phone_extension: '', username: '', print_password: '', track: '', year: '', parallel: '', marital_status: '', married_name: '', personal_phone: '', wedding_date: '', wedding_venue: '' };
+studentDraft = { name: '', phone: '', address: '', graduate_address: '', birth_date: '', birth_date_hebrew: '', phone_code: '', phone_extension: '', username: '', print_password: '', track: '', year: '', parallel: '', marital_status: '', married_name: '', personal_phone: '', wedding_date: '', wedding_venue: '', engagement_date: '' };
 editingExtraFields: { key: string; value: string }[] = [];
 newExtraField = { key: '', value: '' };
 today = new Date().toISOString().split('T')[0];
@@ -1696,6 +1712,12 @@ private gradeCategory(exam: any): 'קודש' | 'מסלול' {
 return exam.track ? 'מסלול' : 'קודש';
 }
 
+excusedDaysLabel(days: { date: string; reason: string }[]): string {
+const byReason = new Map<string, string[]>();
+for (const day of days) byReason.set(day.reason, [...(byReason.get(day.reason) || []), day.date.split('-').reverse().join('/')]);
+return [...byReason].map(([reason, dates]) => `${reason}: ${dates.join(', ')}`).join('; ');
+}
+
 private attendanceCategory(subject: string): 'קודש' | 'מסלול' | 'תפילה' | null {
 const normalized = subject.toLocaleLowerCase('he');
 if (/תפילה|שחרית|מנחה|ערבית/.test(normalized)) return 'תפילה';
@@ -2005,7 +2027,8 @@ marital_status: current.marital_status || '',
 married_name:   current.married_name   || '',
 personal_phone: current.personal_phone || '',
 wedding_date:   current.wedding_date   || '',
-wedding_venue:  current.wedding_venue  || ''
+wedding_venue:  current.wedding_venue  || '',
+engagement_date: current.engagement_date || ''
 };
 this.editingExtraFields = this.extraFields().map((field) => ({ ...field }));
 this.newExtraField = { key: '', value: '' };

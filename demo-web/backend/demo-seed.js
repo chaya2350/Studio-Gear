@@ -19,7 +19,7 @@ function ensureDemoUser(db) {
   return db.prepare(`INSERT INTO users (name, email, password_salt, password_hash, role, active, created_at)
     VALUES (?, ?, ?, ?, 'admin', 1, ?)`).run('מנהלת (דמו)', DEMO_EMAIL, salt, hash, new Date().toISOString()).lastInsertRowid;
 }
-const { validateKodeshSlot } = require('./schedule-availability');
+const { validateKodeshSlot, getPeriodAvailability } = require('./schedule-availability');
 
 const DATA_TABLES = [
   'activity_log', 'approval_requests', 'approval_types', 'attendance_records', 'attendance_sessions',
@@ -37,17 +37,28 @@ const DATA_TABLES = [
 
 const FIRST = ['מירי', 'חני', 'שירה', 'רחל', 'לאה', 'אסתי', 'דבורה', 'טובי', 'שרה', 'רבקי',
   'נחמה', 'ברכה', 'מלכי', 'חיה', 'פנינה', 'הדסה', 'יהודית', 'מרים', 'בתיה', 'נעמי'];
+// 40 שמות משפחה שונים: אין שתי תלמידות עם אותו שם משפחה
 const FAMILY = ['כהן', 'לוי', 'פרידמן', 'גולדברג', 'רוזנברג', 'שטרן', 'וייס', 'קליין', 'ברגר', 'הורוביץ',
-  'שפירא', 'פולק', 'גרוס', 'לנדאו', 'אדלר', 'רוט', 'זילבר', 'ויינברג', 'קפלן', 'מרקוביץ'];
+  'שפירא', 'פולק', 'גרוס', 'לנדאו', 'אדלר', 'רוט', 'זילבר', 'ויינברג', 'קפלן', 'מרקוביץ',
+  'אלפרט', 'בלום', 'גרינברג', 'דויטש', 'הלפרין', 'וולך', 'זלמנוביץ', 'טננבוים', 'יעקובוביץ', 'כץ',
+  'ליכטנשטיין', 'מנדלסון', 'נוימן', 'סגל', 'עוזר', 'פישר', 'צוקר', 'קורן', 'רבינוביץ', 'שולמן'];
 const TRACKS = ['גרפיקה', 'הוראה', 'חינוך מיוחד', 'אדריכלות'];
 const CITIES = ['ירושלים', 'בני ברק', 'בית שמש', 'מודיעין עילית', 'ביתר עילית', 'אלעד'];
 const STREETS = ['רח\' הרב קוק', 'רח\' רבי עקיבא', 'רח\' חזון איש', 'רח\' הנביאים', 'רח\' דובב מישרים', 'רח\' בעל שם טוב'];
 
+// מורות קודש (מערכת הכיתות) ומורות מסלולים (מערכת המסלולים). שמות המשפחה שונים משל התלמידות
 const TEACHERS = [
-  ['רבקה פרידמן', 'תנ"ך'], ['לאה שטרנברג', 'הלכה'], ['מרים גוטמן', 'השקפה'], ['שרה וולף', 'פדגוגיה'],
-  ['חנה ברוידא', 'פסיכולוגיה התפתחותית'], ['אסתר לוינשטיין', 'גרפיקה ממוחשבת'], ['דבורה רייך', 'עיצוב'],
-  ['יהודית אורבך', 'אנגלית'], ['ברכה זלצמן', 'הבעה'], ['נחמה גרינפלד', 'היסטוריה']
+  ['רבקה אהרונסון', 'תנ"ך'], ['לאה שטרנברג', 'הלכה'], ['מרים גוטמן', 'השקפה'], ['שרה וולף', 'פדגוגיה'],
+  ['חנה ברוידא', 'פסיכולוגיה התפתחותית'], ['יהודית אורבך', 'אנגלית'], ['ברכה זלצמן', 'הבעה'], ['נחמה גרינפלד', 'היסטוריה']
 ];
+const TRACK_TEACHERS = {
+  'גרפיקה': [['אסתר לוינשטיין', ['גרפיקה ממוחשבת', 'טיפוגרפיה', 'עיצוב לוגו']], ['דבורה רייך', ['פוטושופ', 'עיצוב אריזות', 'תיק עבודות']]],
+  'הוראה': [['פנינה שוורץ', ['דידקטיקה', 'הוראת קריאה', 'ניהול כיתה']], ['טובה ברנשטיין', ['פרקטיקום', 'הערכה ומדידה', 'הוראת חשבון']]],
+  'חינוך מיוחד': [['גיטל אפשטיין', ['לקויות למידה', 'אבחון דידקטי', 'הוראה מתקנת']], ['שושנה פרנקל', ['התפתחות הילד', 'תוכנית חינוכית אישית', 'פרקטיקום']]],
+  'אדריכלות': [['רחל הירשמן', ['שרטוט אדריכלי', 'AutoCAD', 'תולדות האדריכלות']], ['מלכה טייטלבאום', ['עיצוב פנים', 'הדמיות תלת ממד', 'פרויקט תכנון']]]
+};
+const TRACK_ROOMS = { 'גרפיקה': ['308', '310'], 'הוראה': ['305', '206'], 'חינוך מיוחד': ['306', '205'], 'אדריכלות': ['307', '309'] };
+const CLASS_ROOMS = { 'ה1': '210', 'ה2': '209', 'ו1': '208', 'ו2': '207' };
 
 const EQUIPMENT = [
   ['מצלמה Canon EOS R50', 'ציוד צילום', 'מצלמות', 40, 25], ['מצלמה Canon EOS R50', 'ציוד צילום', 'מצלמות', 40, 25],
@@ -85,6 +96,14 @@ function addDays(date, days) {
   const d = new Date(`${date}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+// מזיז תאריך שנופל בשישי או בשבת ליום חול סמוך (שישי לחמישי, שבת לראשון)
+function weekdayDate(date) {
+  const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
+  if (dow === 5) return addDays(date, -1);
+  if (dow === 6) return addDays(date, 1);
+  return date;
 }
 
 function weekStart(date) {
@@ -151,14 +170,14 @@ function seed(db, today) {
   for (const [year, parallel] of classes) {
     for (let i = 0; i < 10; i++) {
       const first = FIRST[(n * 7) % FIRST.length];
-      const family = FAMILY[(n * 3 + Math.floor(n / FAMILY.length)) % FAMILY.length];
+      const family = FAMILY[n];
       const idNumber = israeliId(31000000 + n * 7919);
       const track = TRACKS[(n + (year === 'ו' ? 1 : 0)) % TRACKS.length];
       const birthYear = year === 'ה' ? 2007 : 2006;
       const birth = `${birthYear}-${String(1 + (n % 12)).padStart(2, '0')}-${String(1 + (n * 5) % 28).padStart(2, '0')}`;
       const phone = `05${pick(['0', '2', '3', '4', '7'])}-${String(4100000 + n * 37193).slice(0, 7)}`;
       const address = `${pick(STREETS)} ${1 + Math.floor(rand() * 60)}, ${pick(CITIES)}`;
-      const married = year === 'ו' && n % 9 === 0 ? 'נשואה' : 'רווקה';
+      const married = 'רווקה';
       insStudent.run(idNumber, `${family} ${first}`, phone, track, year, birth, address, year, parallel, married);
       students.push({ idNumber, name: `${family} ${first}`, phone, track, year, parallel });
       n++;
@@ -167,6 +186,31 @@ function seed(db, today) {
   // היום הולדת של תלמידה אחת היום — כדי שתופיע ברכה בדף הבית
   db.prepare('UPDATE students SET birth_date = ? WHERE id_number = ?')
     .run(`2007-${today.slice(5)}`, students[3].idNumber);
+  // ימי הולדת בשבועיים הקרובים, ללוח השנה ולשמחות
+  [[9, 2, 2006], [17, 4, 2007], [24, 6, 2006], [33, 9, 2006], [38, 12, 2006]].forEach(([i, offset, y]) => {
+    db.prepare('UPDATE students SET birth_date = ? WHERE id_number = ?').run(`${y}-${addDays(today, offset).slice(5)}`, students[i].idNumber);
+  });
+
+  // שמחות: נשואות, ומאורסות עם תאריך חתונה קרוב
+  const hasEngagement = db.prepare("SELECT 1 FROM pragma_table_info('students') WHERE name = 'engagement_date'").get();
+  const setWedding = db.prepare(`UPDATE students SET marital_status = ?, wedding_date = ?, wedding_venue = ?, married_name = ?${hasEngagement ? ', engagement_date = ?' : ''} WHERE id_number = ?`);
+  const weddings = [
+    [21, 'נשואה', -40, 'אולמי הדוגמה, ירושלים', 'ברגמן', -120],
+    [27, 'נשואה', -12, 'אולם השמחות, בני ברק', 'גלבוע', -95],
+    [12, 'מאורסת', 9, 'היכל הדוגמה, ירושלים', null, -60],
+    [30, 'מאורסת', 23, 'אולמי שמחת עולם, בית שמש', null, -45],
+    [35, 'מאורסת', 41, 'אולם הדוגמה, מודיעין עילית', null, -20],
+    [6, 'מאורסת', 64, 'אולמי הגן, אלעד', null, -7]
+  ];
+  for (const [i, status, offset, venue, marriedName, engaged] of weddings) {
+    const weddingDate = weekdayDate(addDays(today, offset));
+    const args = [status, weddingDate, venue, marriedName];
+    if (hasEngagement) args.push(weekdayDate(addDays(today, engaged)));
+    setWedding.run(...args, students[i].idNumber);
+    if (status === 'מאורסת' && tableExists(db, 'scheduled_wedding_status')) {
+      db.prepare('INSERT OR REPLACE INTO scheduled_wedding_status (id_number, wedding_date) VALUES (?, ?)').run(students[i].idNumber, weddingDate);
+    }
+  }
 
   const insStudentReq = db.prepare('INSERT INTO student_requirements (id_number, requirement_id, completed_at, completed_by) VALUES (?, ?, ?, ?)');
   for (const s of students) {
@@ -180,7 +224,15 @@ function seed(db, today) {
   const insTeacher = db.prepare(`INSERT INTO teachers (name, subject, specialization, phone, email, active)
     VALUES (?, ?, ?, ?, ?, 1)`);
   const teacherIds = TEACHERS.map(([name, subject], i) =>
-    insTeacher.run(name, subject, i >= 5 ? pick(TRACKS) : '', `052-76${String(10000 + i * 731).slice(0, 5)}`, `teacher${i + 1}@demo.example`).lastInsertRowid);
+    insTeacher.run(name, subject, '', `052-76${String(10000 + i * 731).slice(0, 5)}`, `teacher${i + 1}@demo.example`).lastInsertRowid);
+  const trackTeacherIds = {};
+  let tn = TEACHERS.length;
+  for (const track of TRACKS) {
+    trackTeacherIds[track] = TRACK_TEACHERS[track].map(([name, subjects]) => {
+      tn++;
+      return insTeacher.run(name, subjects[0], track, `052-76${String(10000 + tn * 731).slice(0, 5)}`, `teacher${tn}@demo.example`).lastInsertRowid;
+    });
+  }
 
   // מערכת שעות: שבוע קודם, נוכחי והבא
   const periods = db.prepare('SELECT start_time, end_time FROM lesson_periods WHERE is_break = 0 ORDER BY start_time').all();
@@ -188,14 +240,16 @@ function seed(db, today) {
     (teacher_id, class_year, class_parallel, day_of_week, start_time, end_time, subject, week_start, series_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const slotsToday = [];
-  for (const offset of [-7, 0, 7]) {
+  for (let w = -4; w <= 8; w++) {
+    const offset = w * 7;
     const ws = addDays(thisWeek, offset);
     classes.forEach(([year, parallel], c) => {
       for (let day = 0; day <= 4; day++) {
         let first = true;
         periods.forEach((p, k) => {
           if (!validateKodeshSlot({ class_year: year, day_of_week: day, start_time: p.start_time, end_time: p.end_time }).valid) return;
-          const t = (day * 4 + k + c) % teacherIds.length;
+          // ארבע כיתות באותה שעה מקבלות ארבע מורות שונות
+          const t = (day * 3 + k + c * 2) % teacherIds.length;
           const id = insSlot.run(teacherIds[t], year, parallel, day, p.start_time, p.end_time, TEACHERS[t][1], ws,
             `demo-${c}-${day}-${k}`).lastInsertRowid;
           const isFirst = first;
@@ -205,6 +259,49 @@ function seed(db, today) {
         });
       }
     });
+  }
+
+  // מערכת שעות למסלולים: כל שעה פנויה מקודש בכל יום, לכל מסלול ושנה
+  if (tableExists(db, 'track_schedule_slots')) {
+    const allPeriods = db.prepare('SELECT name, start_time, end_time FROM lesson_periods WHERE is_break = 0 ORDER BY start_time').all();
+    const insTrackSlot = db.prepare(`INSERT INTO track_schedule_slots
+      (track_id, study_year, teacher_id, day_of_week, period_name, start_time, end_time, subject, room_number, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const roomExists = db.prepare('SELECT 1 FROM rooms WHERE number = ?');
+    for (const track of TRACKS) {
+      ['ה', 'ו'].forEach((studyYear, y) => {
+        const [, subjects] = TRACK_TEACHERS[track][y];
+        const room = TRACK_ROOMS[track][y];
+        let lesson = 0;
+        for (let day = 0; day <= 4; day++) {
+          for (const [pi, p] of allPeriods.entries()) {
+            if (getPeriodAvailability(studyYear, day, p) !== 'track') continue;
+            // שעה שחופפת לשעה הבאה אחריה לא משובצת, כדי שלא יופיעו שני שיעורים זה על זה
+            const next = allPeriods[pi + 1];
+            if (next && p.end_time > next.start_time) continue;
+            const subject = subjects[Math.floor(lesson / 2) % subjects.length];
+            lesson++;
+            insTrackSlot.run(trackIds[track], studyYear, trackTeacherIds[track][y], day, p.name, p.start_time, p.end_time,
+              subject, roomExists.get(room) ? room : null, null);
+          }
+        }
+      });
+    }
+  }
+  if (tableExists(db, 'schedule_room_defaults')) {
+    const roomExists = db.prepare('SELECT 1 FROM rooms WHERE number = ?');
+    const insDefault = db.prepare(`INSERT OR REPLACE INTO schedule_room_defaults
+      (kind, class_year, class_parallel, track_id, study_year, room_number) VALUES (?, ?, ?, ?, ?, ?)`);
+    for (const [year, parallel] of classes) {
+      const room = CLASS_ROOMS[year + parallel];
+      if (roomExists.get(room)) insDefault.run('class', year, parallel, 0, '', room);
+    }
+    for (const track of TRACKS) {
+      ['ה', 'ו'].forEach((studyYear, y) => {
+        const room = TRACK_ROOMS[track][y];
+        if (roomExists.get(room)) insDefault.run('track', '', '', trackIds[track], studyYear, room);
+      });
+    }
   }
 
   // נוכחות: לימים שכבר עברו השבוע
@@ -231,7 +328,7 @@ function seed(db, today) {
     ['מבחן פדגוגיה', 'הוראה', 'ה', -3, 'פדגוגיה'], ['מבחן מעשי — גרפיקה ממוחשבת', 'גרפיקה', 'ו', 6, 'גרפיקה ממוחשבת']
   ];
   for (const [name, track, year, offset, subject] of exams) {
-    const examId = insExam.run(name, track, year, addDays(today, offset), '09:00', '10:30', subject).lastInsertRowid;
+    const examId = insExam.run(name, track, year, weekdayDate(addDays(today, offset)), '09:00', '10:30', subject).lastInsertRowid;
     for (const s of students.filter(st => st.year === year && (!track || st.track === track))) {
       const code = `EX${examId}-${s.idNumber}`;
       insCode.run(code, examId, s.idNumber);
@@ -275,7 +372,7 @@ function seed(db, today) {
     ['כנס מורות', -4, 'כללי', '', 0, '16:00', '18:00', 'none', null]
   ];
   for (const [title, offset, cat, notes, allDay, start, end, scope, year] of events) {
-    const date = addDays(today, offset);
+    const date = weekdayDate(addDays(today, offset));
     insEvent.run(title, date, approxHebrewYear(date), cat, nowIso, notes, allDay, start, end, scope, year);
   }
 
@@ -285,6 +382,7 @@ function seed(db, today) {
   const typeIds = [
     insType.run('אישור לימודים', `לכל המעוניין,\n\nהריני לאשר כי התלמידה {{שם}}, ת.ז. {{תז}},\nלומדת כתלמידה מן המניין ב${org}\nבשנת הלימודים {{שנה}}, במסלול {{מסלול}}.\n\nבברכה,\nההנהלה`, 'principal', 'regular').lastInsertRowid,
     insType.run('אישור נוכחות', `לכל המעוניין,\n\nהנני לאשר שהתלמידה {{שם}}\nמספר זהות: {{תז}}\nלומדת ב${org}\nבשנת הלימודים {{שנה}}.`, 'secretary', 'regular').lastInsertRowid,
+    insType.run('אישור כללי', `לכל המעוניין,\n\nהריני לאשר כי {{שם}}, ת.ז. {{תז}},\nהיא תלמידה ב${org} בשנת הלימודים {{שנה}}.\n\nבברכה,\nההנהלה`, 'secretary', 'regular').lastInsertRowid,
     insType.run('אישור רווקה', `מוסד לימודים: ${org}\nשנת לימודים: {{שנה}}\n\nמאשרים בזאת כי הגב' {{שם}}, ת.ז. {{תז}},\nילידת {{תאריך לידה}}, המתגוררת ב{{כתובת}},\nהינה תלמידה במוסדנו במסלול {{מסלול}}\nולמיטב ידיעתנו הינה רווקה.`, 'principal', 'single').lastInsertRowid
   ];
   const insApproval = db.prepare(`INSERT INTO approval_requests (approval_type_id, student_id_number, requester_note, status, created_by)
@@ -324,6 +422,58 @@ function seed(db, today) {
   insTask.run(demoId, 'להכין דפי נוכחות לשבוע הבא', addDays(today, 1), nowIso, 'private');
   insTask.run(demoId, 'לאשר בקשות לאישורי לימודים', today, nowIso, 'private');
   insTask.run(demoId, 'לעדכן את לוח המבחנים לסוף הסמסטר', addDays(today, 3), nowIso, 'private');
+
+  // דפים: חלק פרטיים וחלק ציבוריים
+  if (tableExists(db, 'page_topics') && tableExists(db, 'personal_pages')) {
+    const insTopic = db.prepare('INSERT INTO page_topics (name, created_by) VALUES (?, ?)');
+    const insPage = db.prepare('INSERT INTO personal_pages (topic_id, title, body, visibility, created_by) VALUES (?, ?, ?, ?, ?)');
+    const topics = {
+      'נהלים': insTopic.run('נהלים', demoId).lastInsertRowid,
+      'מזכירות': insTopic.run('מזכירות', secretaryId).lastInsertRowid,
+      'ציוד': insTopic.run('ציוד', laborantId).lastInsertRowid,
+      'אירועים': insTopic.run('אירועים', demoId).lastInsertRowid
+    };
+    const pages = [
+      ['נהלים', 'נוהל איחורים', 'תלמידה שמאחרת יותר מ-10 דקות נרשמת כמאחרת.\nשלושה איחורים בחודש נחשבים כהיעדרות אחת.\nבמקרים מיוחדים יש לפנות לרכזת המסלול.', 'public', demoId],
+      ['נהלים', 'נוהל יציאה באמצע היום', 'יציאה באמצע היום רק עם פתק חתום מהמזכירות.\nהמזכירות מעדכנת את המורה של השיעור הבא.', 'public', demoId],
+      ['נהלים', 'סדר עדיפויות לישיבת הנהלה', '1. סיכום מבחני אמצע\n2. תכנון יום העיון\n3. תקציב ציוד לשנה הבאה', 'private', demoId],
+      ['מזכירות', 'שעות קבלה במזכירות', 'ימים א\'-ה\': 08:00 עד 14:00\nיום ו\': סגור\nבקשות לאישורים מטופלות תוך שלושה ימי עבודה.', 'public', secretaryId],
+      ['מזכירות', 'טלפונים חשובים', 'הסעות: 00-0000001\nתחזוקה: 00-0000002\nמחשוב: 00-0000003', 'private', secretaryId],
+      ['ציוד', 'הוראות השאלת מצלמה', 'בודקים שהסוללה טעונה ושיש כרטיס זיכרון.\nמחזירים את המצלמה בתיק המקורי.\nאיחור בהחזרה מחויב לפי המחירון.', 'public', laborantId],
+      ['ציוד', 'רשימת ציוד להזמנה', 'שתי חצובות נוספות\nסוללות למיקרופונים\nכרטיסי זיכרון 64GB', 'private', laborantId],
+      ['אירועים', 'תוכנית יום העיון', '09:00 התכנסות\n09:30 הרצאה פותחת\n11:00 סדנאות לפי מסלולים\n13:00 סיכום', 'public', demoId],
+      ['אירועים', 'רעיונות למסיבת סיום', 'הצגה של שנה ו\'\nתערוכת עבודות גמר\nמצגת תמונות מהשנה', 'private', demoId]
+    ];
+    for (const [topic, title, body, visibility, by] of pages) insPage.run(topics[topic], title, body, visibility, by);
+  }
+
+  // לוח מודעות אישי לתלמידות
+  if (tableExists(db, 'student_notices')) {
+    const insNotice = db.prepare(`INSERT INTO student_notices (id_number, title, body, notice_date, visibility, created_by)
+      VALUES (?, ?, ?, ?, ?, ?)`);
+    const notices = [
+      ['תזכורת: הגשת עבודה', 'יש להגיש את העבודה בתנ"ך עד יום חמישי.', 'student'],
+      ['מזל טוב!', 'ברכות חמות לרגל האירוסין. כל הצוות שמח בשמחתך.', 'all'],
+      ['חסר אישור רפואי', 'נא להביא אישור רפואי למזכירות עד סוף החודש.', 'student'],
+      ['פגישה עם היועצת', 'נקבעה פגישה עם היועצת ביום שלישי בשעה 12:30.', 'student'],
+      ['כל הכבוד!', 'ציון מצוין במבחן הפדגוגיה. המשיכי כך!', 'all'],
+      ['מעקב צוות', 'לשים לב לעומס לקראת תקופת המבחנים.', 'staff'],
+      ['השאלת ציוד', 'המצלמה שהושאלה צריכה לחזור עד מחר.', 'student'],
+      ['תשלום פרקטיקום', 'נותרה יתרה לתשלום עבור הפרקטיקום.', 'student']
+    ];
+    // לכל תלמידה יש לפחות מודעה אחת, ולמאורסות גם ברכת מזל טוב
+    const engaged = new Set(weddings.filter(w => w[1] === 'מאורסת').map(w => w[0]));
+    const regular = notices.filter((_, k) => k !== 1);
+    students.forEach((st, i) => {
+      const first = regular[i % regular.length];
+      insNotice.run(st.idNumber, first[0], first[1], addDays(today, -(i % 6)), first[2], i % 2 ? secretaryId : demoId);
+      if (i % 3 === 0) {
+        const second = regular[(i + 3) % regular.length];
+        insNotice.run(st.idNumber, second[0], second[1], addDays(today, -((i % 4) + 7)), second[2], demoId);
+      }
+      if (engaged.has(i)) insNotice.run(st.idNumber, notices[1][0], notices[1][1], addDays(today, -2), notices[1][2], demoId);
+    });
+  }
 }
 
 // הגנה: איפוס הדמו מוחק נתונים, ולכן היא פועלת רק על מסד שסומן כמסד דמו

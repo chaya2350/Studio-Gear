@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, ElementRef, ChangeDetectorRef, inject } from '@angular/core';
+import { MonoTypeOperatorFunction, tap } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../services/auth.service';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -450,6 +451,13 @@ export class RoomMapComponent implements OnInit, OnDestroy {
   laptopLocation = '';
   contextMenu: { x: number; y: number; room: Room } | null = null;
 
+  // המערכת רצה בלי zone.js, ולכן אחרי כל תשובה מהשרת מבקשים לרענן את התצוגה
+  private cdr = inject(ChangeDetectorRef);
+  private refreshView<T>(): MonoTypeOperatorFunction<T> {
+    const refresh = () => queueMicrotask(() => this.cdr.markForCheck());
+    return tap<T>({ next: refresh, error: refresh });
+  }
+
   constructor(private http: HttpClient, private route: ActivatedRoute, public auth: AuthService, private api: ApiService) {}
 
   readonly sides = [0, 1];
@@ -502,7 +510,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
   load(): void {
     this.loading = true;
     this.error = '';
-    this.http.get<Room[]>('/api/schedule/room-map').subscribe({
+    this.http.get<Room[]>('/api/schedule/room-map').pipe(this.refreshView()).subscribe({
       next: rooms => { this.rooms = rooms; this.loading = false; this.buildRoomIndex(); },
       error: () => { this.loading = false; this.error = 'לא ניתן לטעון את מפת החדרים. נסי לרענן את הדף.'; },
     });
@@ -528,7 +536,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
     }
     const date = this.date, start = this.start, end = this.end;
     this.bookingLoading = true;
-    this.http.get<BookingResults>('/api/schedule/room-bookings', { params: { date, start, end } }).subscribe({
+    this.http.get<BookingResults>('/api/schedule/room-bookings', { params: { date, start, end } }).pipe(this.refreshView()).subscribe({
       next: result => {
         this.bookings = result.bookings;
         this.lessons = result.lessons;
@@ -580,7 +588,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
     const request = this.editingBooking
       ? this.http.put(`/api/schedule/room-bookings/manual/${this.editingBooking.id}`, body)
       : this.http.post('/api/schedule/room-bookings', body);
-    request.subscribe({
+    request.pipe(this.refreshView()).subscribe({
       next: () => { this.savingBooking = false; this.bookingRoom = null; this.search(); },
       error: (error: HttpErrorResponse) => {
         this.savingBooking = false;
@@ -594,7 +602,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
       ? 'השיבוץ השבועי וכל המופעים העתידיים שלו'
       : booking.kind === 'track' ? 'שיוך החדר הקבוע לשיעור המסלול' : 'שיבוץ החדר לשיעור זה';
     if (!window.confirm(`להסיר את ${description}?`)) return;
-    this.http.delete(`/api/schedule/room-bookings/${booking.kind}/${booking.id}`).subscribe({
+    this.http.delete(`/api/schedule/room-bookings/${booking.kind}/${booking.id}`).pipe(this.refreshView()).subscribe({
       next: () => this.search(),
       error: (error: HttpErrorResponse) => { this.error = error.error?.error || 'הסרת השיבוץ נכשלה.'; },
     });
@@ -628,7 +636,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
     if (!barcode) return;
     this.laptopBarcodeError = false;
     this.laptopScannedItem = null;
-    this.api.getEquipmentByBarcode(barcode).subscribe({
+    this.api.getEquipmentByBarcode(barcode).pipe(this.refreshView()).subscribe({
       next: item => {
         if (item.category !== 'מחשב נייד') {
           this.laptopBarcodeError = true; return;
@@ -667,7 +675,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
     this.laptopSelectedStudent = null;
     const q = this.laptopStudentQuery.trim();
     if (!q) { this.laptopStudentSuggestions = []; return; }
-    this.api.getStudents(q).subscribe(s => this.laptopStudentSuggestions = s.slice(0, 5));
+    this.api.getStudents(q).pipe(this.refreshView()).subscribe(s => this.laptopStudentSuggestions = s.slice(0, 5));
   }
 
   selectLaptopStudent(s: any): void {
@@ -701,7 +709,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
       payment_status: 'none',
       track,
       location: this.laptopLocation,
-    } as any).subscribe({
+    } as any).pipe(this.refreshView()).subscribe({
       next: () => {
         this.laptopLoanSaving = false;
         this.laptopLoanSuccess = true;
@@ -737,7 +745,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
     if (!this.editing || !this.draft || this.saving) return;
     this.saving = true;
     this.editError = '';
-    this.http.put('/api/schedule/room-map/' + encodeURIComponent(this.editing.number), this.draft).subscribe({
+    this.http.put('/api/schedule/room-map/' + encodeURIComponent(this.editing.number), this.draft).pipe(this.refreshView()).subscribe({
       next: () => { this.saving = false; this.cancelEdit(); this.load(); },
       error: (error: HttpErrorResponse) => {
         this.saving = false;

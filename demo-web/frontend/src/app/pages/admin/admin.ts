@@ -10,6 +10,16 @@ import { SpecializationPickerComponent } from '../../components/specialization-p
 import { SpecializationMapperComponent } from '../../components/specialization-mapper/specialization-mapper';
 type AdminSection = 'tracks' | 'students' | 'approvals' | 'users' | 'teachers' | 'schedule_admin' | 'permissions';
 
+type FamilyLeaveEvent = 'wedding' | 'engagement';
+interface FamilyLeaveRule {
+enabled: boolean;
+days_before: number;
+days_after: number;
+until_wedding: boolean;
+max_days: number | null;
+}
+type FamilyLeaveSettings = Record<FamilyLeaveEvent, FamilyLeaveRule>;
+
 interface UserAccount {
 id: number;
 name: string;
@@ -519,6 +529,43 @@ class="section-tab"
 </div>
 </div>
 
+<div *ngIf="activeSection() === 'students' && canEditFamilyLeave()" class="card" style="max-width:760px; margin-top:20px;">
+  <div class="section-title">💍 חופשה לחתונה ולאירוסין</div>
+  <p class="import-hint">
+    היעדרות של תלמידה בתקופה שמוגדרת כאן תיחשב מאושרת ולא תיספר באחוזי ההיעדרות.
+    הימים נספרים בימים קלנדריים ביחס לתאריך החתונה או האירוסין שבכרטיס התלמידה.
+    במגבלת ימים נספרים ימי היעדרות שונים לפי סדר הופעתם; שדה ריק — כל ימי התקופה מאושרים.
+  </p>
+  <ng-container *ngFor="let ev of familyLeaveEvents">
+    <fieldset class="family-leave-rule">
+      <legend>
+        <label><input type="checkbox" [(ngModel)]="familyLeave[ev.key].enabled"> {{ ev.label }}</label>
+      </legend>
+      <div class="period-row period-form" *ngIf="familyLeave[ev.key].enabled">
+        <label class="field-label">ימים לפני
+          <input type="number" min="0" max="120" class="admin-input" [(ngModel)]="familyLeave[ev.key].days_before">
+        </label>
+        <label class="field-label" *ngIf="!familyLeave[ev.key].until_wedding">ימים אחרי
+          <input type="number" min="0" max="120" class="admin-input" [(ngModel)]="familyLeave[ev.key].days_after">
+        </label>
+        <label class="field-label" *ngIf="ev.key === 'engagement'">
+          <span><input type="checkbox" [(ngModel)]="familyLeave.engagement.until_wedding"> עד החתונה</span>
+        </label>
+        <label class="field-label">מקסימום ימי היעדרות מאושרים
+          <input type="number" min="1" max="120" class="admin-input" placeholder="ללא הגבלה" [(ngModel)]="familyLeave[ev.key].max_days">
+        </label>
+      </div>
+      <p class="import-hint" *ngIf="familyLeave[ev.key].enabled">{{ familyLeaveSummary(ev.key) }}</p>
+    </fieldset>
+  </ng-container>
+  <button class="btn btn-primary" type="button" [disabled]="savingFamilyLeave()" (click)="saveFamilyLeave()">
+    <span *ngIf="savingFamilyLeave()" class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    <ng-container *ngIf="!savingFamilyLeave()">שמירת הגדרות</ng-container>
+  </button>
+  <div *ngIf="familyLeaveMessage()" class="import-status success" role="status">{{ familyLeaveMessage() }}</div>
+  <div *ngIf="familyLeaveError()" class="import-status error" role="alert">{{ familyLeaveError() }}</div>
+</div>
+
 <div *ngIf="activeSection() === 'students' && canDeleteAllStudents()" class="card admin-card admin-danger-card">
   <div>
     <div class="section-title">פעולות בלתי הפיכות</div>
@@ -922,16 +969,26 @@ class="section-tab"
 </div>
 `,
 styles: [`
-.section-tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
-.section-tab {
-display: flex; align-items: center; gap: 8px; padding: 12px 22px; cursor: pointer;
-background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius-sm);
-font: inherit; font-weight: 700; color: var(--text-muted); box-shadow: var(--shadow-xs);
-transition: all var(--transition);
+:host { display: block; max-width: 1120px; margin-inline: auto; }
+.page-header { padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+/* פס לשוניות אחד ומסודר במקום כפתורים נפרדים */
+.section-tabs {
+display: flex; gap: 4px; padding: 6px; margin-bottom: 24px; overflow-x: auto;
+background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-xs);
+position: sticky; top: 64px; z-index: 5;
 }
-.section-tab:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
-.section-tab.active { background: var(--grad-primary); border-color: transparent; color: #fff; box-shadow: var(--shadow-primary); }
-.tab-icon { font-size: 1.15rem; }
+.section-tab {
+flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 8px;
+padding: 10px 18px; cursor: pointer; white-space: nowrap;
+background: transparent; border: 0; border-radius: 10px;
+font: inherit; font-weight: 700; color: var(--text-muted);
+transition: background var(--transition), color var(--transition);
+}
+.section-tab:hover { color: var(--primary); background: var(--primary-light); }
+.section-tab.active { background: var(--grad-primary); color: #fff; box-shadow: var(--shadow-primary); }
+.tab-icon { font-size: 1.05rem; }
+.tab-icon:empty { display: none; }
+.users-tab, .user-management { max-width: none; }
 .upload-area {
 border: 2px dashed var(--border); border-radius: var(--radius); padding: 40px 20px;
 text-align: center; cursor: pointer; transition: all var(--transition);
@@ -1074,6 +1131,8 @@ color: var(--text-muted); cursor: pointer; transition: color var(--transition), 
 
 /* Teachers tab */
 .teachers-admin { max-width: 640px; }
+.family-leave-rule { border: 1.5px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
+.family-leave-rule legend { font-weight: 700; padding: 0 6px; }
 .import-hint { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.7; }
 /* Registration form */
 .reg-section-title {
@@ -1419,6 +1478,47 @@ this.loadTeachers();
 this.loadPeriods();
 this.loadSchoolYearEnd();
 if (auth.user()?.role === 'admin') this.loadRoomDefaults();
+if (this.canEditFamilyLeave()) this.loadFamilyLeave();
+}
+
+canEditFamilyLeave() {
+  const role = this.auth.user()?.role;
+  return role === 'admin' || role === 'secretary';
+}
+
+loadFamilyLeave() {
+  this.http.get<FamilyLeaveSettings>('/api/attendance/family-leave-settings').subscribe({
+    next: settings => this.familyLeave = settings,
+    error: () => this.familyLeaveError.set('טעינת הגדרות החופשה נכשלה')
+  });
+}
+
+familyLeaveSummary(key: FamilyLeaveEvent): string {
+  const rule = this.familyLeave[key];
+  const event = key === 'wedding' ? 'החתונה' : 'האירוסין';
+  const before = Number(rule.days_before) || 0;
+  const start = before ? `${before} ימים לפני ${event}` : `יום ${event}`;
+  const end = rule.until_wedding ? 'יום החתונה' : `${Number(rule.days_after) || 0} ימים אחרי ${event}`;
+  const limit = rule.max_days ? `עד ${rule.max_days} ימי היעדרות מאושרים` : 'כל ימי ההיעדרות מאושרים';
+  return `${before ? 'מ־' : 'מ'}${start} ועד ${end} — ${limit}.`;
+}
+
+saveFamilyLeave() {
+  if (this.savingFamilyLeave()) return;
+  this.savingFamilyLeave.set(true);
+  this.familyLeaveMessage.set('');
+  this.familyLeaveError.set('');
+  this.http.put<FamilyLeaveSettings>('/api/attendance/family-leave-settings', this.familyLeave).subscribe({
+    next: settings => {
+      this.familyLeave = settings;
+      this.savingFamilyLeave.set(false);
+      this.familyLeaveMessage.set('ההגדרות נשמרו');
+    },
+    error: error => {
+      this.savingFamilyLeave.set(false);
+      this.familyLeaveError.set(error.error?.error || 'שמירת ההגדרות נכשלה');
+    }
+  });
 }
 
 loadSchoolYearEnd() {
@@ -2060,6 +2160,18 @@ draggingSchedule = signal(false);
 importingSchedule = signal(false);
 scheduleImportResult = signal<any>(null);
 scheduleImportWeek = '';
+
+familyLeaveEvents: { key: FamilyLeaveEvent; label: string }[] = [
+  { key: 'wedding', label: 'חופשה לחתונה' },
+  { key: 'engagement', label: 'חופשה לאירוסין' },
+];
+familyLeave: FamilyLeaveSettings = {
+  wedding: { enabled: false, days_before: 7, days_after: 7, until_wedding: false, max_days: null },
+  engagement: { enabled: false, days_before: 0, days_after: 6, until_wedding: false, max_days: 2 },
+};
+savingFamilyLeave = signal(false);
+familyLeaveMessage = signal('');
+familyLeaveError = signal('');
 
 schoolYearEndDate = '2027-08-31';
 savingSchoolYearEnd = signal(false);

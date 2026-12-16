@@ -51,8 +51,11 @@ function registerWedding(db, student, date, venue, today, createdBy = null) {
   db.transaction(() => {
     const before = db.prepare('SELECT * FROM students WHERE id_number = ?').get(student.id_number);
     if (!before) throw new Error('תלמידה לא נמצאה');
-    db.prepare('UPDATE students SET wedding_date = ?, wedding_venue = ?, marital_status = ? WHERE id_number = ?')
-      .run(date, venue.trim() || null, date <= today ? 'נשואה' : 'מאורסת', student.id_number);
+    const status = date <= today ? 'נשואה' : 'מאורסת';
+    // התארסה עכשיו — תאריך האירוסין (לחישוב חופשת אירוסין) הוא היום, אם לא הוגדר
+    const engagementDate = before.engagement_date || (status === 'מאורסת' ? today : null);
+    db.prepare('UPDATE students SET wedding_date = ?, wedding_venue = ?, marital_status = ?, engagement_date = ? WHERE id_number = ?')
+      .run(date, venue.trim() || null, status, engagementDate, student.id_number);
     const after = db.prepare('SELECT * FROM students WHERE id_number = ?').get(student.id_number);
     const notice = buildStudentUpdateNotice(before, after);
     if (notice) {
