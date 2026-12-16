@@ -93,11 +93,24 @@ interface KioskEquipment {
                 <span>יש לך {{ (student()?.loans || []).filter(l => !l.actual_return).length }} פריטי ציוד בחוץ</span>
               </div>
             }
+            <div class="my-approvals">
+              <div class="my-approvals-title">האישורים שלי</div>
+              @if (myApprovals().length === 0) {
+                <p class="my-approvals-empty">עדיין אין לך בקשות לאישורים</p>
+              }
+              @for (a of myApprovals(); track a.id) {
+                <div class="my-approval-row">
+                  <span class="my-approval-name">{{ a.approval_type_name }}</span>
+                  <span class="my-approval-date">{{ a.created_at.slice(0, 10) }}</span>
+                  <span class="my-approval-status" [class]="'st-' + a.status">{{ statusLabel(a.status) }}</span>
+                </div>
+              }
+            </div>
             <div class="step-actions">
               <button class="kiosk-btn kiosk-btn--primary" (click)="goToEquipment()">
                 השאלת ציוד ←
               </button>
-              <button class="kiosk-btn kiosk-btn--secondary" (click)="goToApproval()">
+              <button class="kiosk-btn kiosk-btn--primary kiosk-btn--approval" (click)="goToApproval()">
                 בקשת אישור ←
               </button>
               <button class="kiosk-btn kiosk-btn--ghost" (click)="reset()">
@@ -156,9 +169,14 @@ interface KioskEquipment {
             <span class="step-icon"></span>
             <h2 class="step-title">הבקשה נשלחה!</h2>
             <p class="step-sub">המזכירות תטפל בבקשה, והאישור יחכה לך במזכירות כשיהיה מוכן.</p>
-            <button class="kiosk-btn kiosk-btn--primary" (click)="reset()">
-              סיום
-            </button>
+            <div class="step-actions">
+              <button class="kiosk-btn kiosk-btn--primary" (click)="step.set('student')">
+                לאישורים שלי
+              </button>
+              <button class="kiosk-btn kiosk-btn--ghost" (click)="reset()">
+                סיום
+              </button>
+            </div>
           </div>
         </div>
       }
@@ -528,6 +546,25 @@ interface KioskEquipment {
       &:focus { border-color: #0d9488; box-shadow: 0 0 0 4px rgba(13,148,136,0.15); }
       &::placeholder { color: rgba(255,255,255,0.15); letter-spacing: 2px; font-size: 1.1rem; }
     }
+    .kiosk-btn--approval { background: linear-gradient(135deg, #7c3aed, #4f46e5); }
+    .my-approvals {
+      width: 100%; margin: 4px 0 16px; padding: 12px 14px; text-align: right;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px;
+    }
+    .my-approvals-title { font-weight: 800; color: #f1f5f9; margin-bottom: 8px; }
+    .my-approvals-empty { margin: 0; color: #94a3b8; font-size: 0.9rem; }
+    .my-approval-row {
+      display: flex; align-items: center; gap: 10px; padding: 7px 0;
+      border-top: 1px solid rgba(255,255,255,0.08); color: #e2e8f0; font-size: 0.92rem;
+    }
+    .my-approval-row:first-of-type { border-top: 0; }
+    .my-approval-name { flex: 1; font-weight: 600; }
+    .my-approval-date { color: #94a3b8; font-size: 0.8rem; direction: ltr; }
+    .my-approval-status { padding: 3px 10px; border-radius: 20px; font-size: 0.78rem; font-weight: 700; }
+    .st-pending { background: rgba(245,158,11,0.18); color: #fcd34d; }
+    .st-approved { background: rgba(59,130,246,0.18); color: #93c5fd; }
+    .st-issued { background: rgba(16,185,129,0.18); color: #6ee7b7; }
+    .st-rejected { background: rgba(239,68,68,0.18); color: #fca5a5; }
     .approval-form { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: right; }
     .approval-label { font-weight: 700; font-size: 0.95rem; margin-top: 6px; }
     .approval-label .optional { font-weight: 400; opacity: 0.7; }
@@ -978,7 +1015,7 @@ export class KioskComponent implements OnInit, OnDestroy {
     if (!id) return;
     this.lookupError.set('');
     this.http.get<any>(`/api/students/${id}`).subscribe({
-      next: s => { this.student.set(s); this.step.set('student'); },
+      next: s => { this.student.set(s); this.loadMyApprovals(s.id_number); this.step.set('student'); },
       error: () => this.lookupError.set('תעודת הזהות לא נמצאה במערכת'),
     });
   }
@@ -1089,6 +1126,20 @@ export class KioskComponent implements OnInit, OnDestroy {
   approvalNotes = '';
   approvalError = signal('');
 
+  myApprovals = signal<{ id: number; approval_type_name: string; status: string; created_at: string }[]>([]);
+
+  loadMyApprovals(idNumber: string) {
+    this.myApprovals.set([]);
+    this.http.get<{ rows: any[] }>('/api/approval-requests', { params: { student_id: idNumber, per_page: 6 } }).subscribe({
+      next: res => this.myApprovals.set(res.rows || []),
+      error: () => this.myApprovals.set([]),
+    });
+  }
+
+  statusLabel(status: string): string {
+    return ({ pending: 'ממתין לטיפול', approved: 'אושר', issued: 'מוכן לאיסוף', rejected: 'נדחה' } as Record<string, string>)[status] || status;
+  }
+
   goToApproval() {
     this.approvalTypeId = null;
     this.approvalOther = '';
@@ -1125,7 +1176,7 @@ export class KioskComponent implements OnInit, OnDestroy {
       student_id_number: student.id_number,
       requester_note: parts.join(' · '),
     }).subscribe({
-      next: () => { this.submitting.set(false); this.step.set('approval-success'); },
+      next: () => { this.submitting.set(false); this.loadMyApprovals(student.id_number); this.step.set('approval-success'); },
       error: err => {
         this.submitting.set(false);
         this.approvalError.set(err?.error?.error || 'שליחת הבקשה נכשלה, נסי שוב');

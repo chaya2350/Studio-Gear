@@ -390,6 +390,13 @@ function seed(db, today) {
   insApproval.run(typeIds[0], students[1].idNumber, 'לצורך הגשה לביטוח לאומי', 'pending', secretaryId);
   insApproval.run(typeIds[1], students[12].idNumber, '', 'pending', secretaryId);
   insApproval.run(typeIds[0], students[25].idNumber, 'לצורך מלגה', 'approved', secretaryId);
+  // עוד בקשות במצבים שונים, כדי שבקיוסק יופיעו "האישורים שלי"
+  [[0, 1, 'issued', 'להגשה לקופת חולים'], [2, 0, 'pending', 'בקשה מהקיוסק · סיבה: להגשה למלגה'], [5, 1, 'approved', 'לצורך הנחה בתחבורה'],
+   [8, 3, 'issued', ''], [14, 0, 'rejected', 'נדרש אישור מההורים'], [19, 1, 'pending', 'בקשה מהקיוסק · סיבה: למקום העבודה'],
+   [22, 0, 'issued', 'להגשה לביטוח לאומי'], [28, 3, 'pending', 'בקשה מהקיוסק · אישור מבוקש: אישור על השתתפות בסיור · סיבה: לבית הספר של אחי'],
+   [33, 1, 'approved', ''], [37, 0, 'pending', 'לצורך מלגה']].forEach(([i, t, status, note]) => {
+    insApproval.run(typeIds[t], students[i].idNumber, note, status, secretaryId);
+  });
 
   // תשלומי תלמידות
   if (tableExists(db, 'fees')) {
