@@ -125,7 +125,7 @@ test('rebuilds full name from family + first name when the full-name cell is onl
   setCell(sheet, 'B1', 'שם משפחה');
   setCell(sheet, 'C1', 'שם מלא');
   setCell(sheet, 'A2', 'אסתי');
-  setCell(sheet, 'B2', 'גור');
+  setCell(sheet, 'B2', 'גולן');
   setCell(sheet, 'C2', 'אסתי');
   sheet['!ref'] = 'A1:C2';
 
@@ -134,5 +134,5 @@ test('rebuilds full name from family + first name when the full-name cell is onl
   const rows = parseTeacherWorkbook(buffer);
 
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].name, 'גור אסתי');
+  assert.equal(rows[0].name, 'גולן אסתי');
 });
