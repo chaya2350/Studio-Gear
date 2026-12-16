@@ -437,6 +437,8 @@ label{display:block;font-size:13px;color:#475569;font-weight:600;margin:8px 0 5p
 .pay{width:100%;padding:13px;margin-top:14px;border:0;border-radius:12px;font:inherit;font-size:16px;font-weight:800;cursor:pointer;background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;box-shadow:0 8px 18px rgba(22,163,74,.3)}
 .links{display:flex;justify-content:space-between;margin-top:12px;font-size:13px}
 .links a{color:#64748b;cursor:pointer;text-decoration:underline}
+.gw-cancel{flex:none;width:auto;margin:0;border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:6px 16px;font:inherit;font-weight:600;cursor:pointer}.gw-cancel:hover{background:#f1f5f9}
+.links{align-items:center}
 .foot{margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0;font-size:11.5px;color:#94a3b8;text-align:center;line-height:1.6}
 </style></head>
 <body><div class="gw">
@@ -448,7 +450,7 @@ label{display:block;font-size:13px;color:#475569;font-weight:600;margin:8px 0 5p
 <div class="row"><div><label>תוקף</label><div class="field">12 / 29</div></div><div><label>CVV</label><div class="field">&bull;&bull;&bull;</div></div></div>
 <label>שם בעל הכרטיס</label><div class="field" style="direction:rtl;text-align:right;letter-spacing:0">ישראלה ישראלי</div>
 <button class="pay" onclick="location.href='${link('approve', 'ok')}'">תשלום מאובטח</button>
-<div class="links"><a onclick="location.href='${link('decline', 'ok')}'">הדגמת כרטיס שנדחה</a><a onclick="location.href='${link('', 'cancel')}'">ביטול</a></div>
+<div class="links"><a onclick="location.href='${link('decline', 'ok')}'">הדגמת כרטיס שנדחה</a><button type="button" class="gw-cancel" onclick="location.href='${link('', 'cancel')}'">ביטול</button></div>
 <div class="foot">במערכת האמיתית כאן נפתח העמוד המאובטח של חברת הסליקה. מספר הכרטיס לא עובר דרך המערכת, ונשמר רק אסימון (token) לחיוב.</div>
 </div></div></body></html>`);
   });

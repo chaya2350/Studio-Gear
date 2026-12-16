@@ -191,6 +191,38 @@ function seed(db, today) {
     db.prepare('UPDATE students SET birth_date = ? WHERE id_number = ?').run(`${y}-${addDays(today, offset).slice(5)}`, students[i].idNumber);
   });
 
+  // בוגרות: מחזורים 2021-2025, עם שנת סיום לפי העלאת השנה, כתובת עדכנית ושם אחרי החתונה
+  const GRADUATES = [
+    ['אברמוביץ', 'נחמה', 2021, 'גרפיקה', 'ויסברג'], ['ברקוביץ', 'פייגי', 2021, 'הוראה', 'שטיינר'],
+    ['דרוק', 'יהודית', 2021, 'חינוך מיוחד', 'רבינשטיין'], ['ווגל', 'מלכי', 2022, 'אדריכלות', 'גרונם'],
+    ['זיסר', 'רחלי', 2022, 'גרפיקה', null], ['חזן', 'בתיה', 2022, 'הוראה', 'מושקוביץ'],
+    ['טייכמן', 'גיטי', 2023, 'חינוך מיוחד', 'אורבך'], ['יונגר', 'שולמית', 2023, 'אדריכלות', null],
+    ['לרנר', 'אסתר', 2023, 'גרפיקה', 'קרליבך'], ['מילר', 'הדסה', 2024, 'הוראה', 'זוננפלד'],
+    ['נחמני', 'צירל', 2024, 'חינוך מיוחד', null], ['סולומון', 'ברכה', 2024, 'אדריכלות', 'פוגל'],
+    ['אייזנבך', 'חיה', 2025, 'גרפיקה', null], ['בירנבוים', 'מרים', 2025, 'הוראה', 'ליפשיץ'],
+    ['גלזר', 'יוכבד', 2025, 'חינוך מיוחד', null],
+  ];
+  const insPromotion = db.prepare('INSERT INTO student_year_promotions (created_at) VALUES (?)');
+  const insPromoted = db.prepare(`INSERT INTO student_year_promotion_students
+    (promotion_id, id_number, previous_year, promoted_year) VALUES (?, ?, 'ו', 'בוגרות')`);
+  const insGraduate = db.prepare(`INSERT INTO students
+    (id_number, name, phone, track, year, birth_date, address, class_name, parallel, marital_status, married_name, personal_phone, graduate_address, extra_data)
+    VALUES (?, ?, ?, ?, 'בוגרות', ?, ?, NULL, NULL, ?, ?, ?, ?, ?)`);
+  const promotionIds = {};
+  GRADUATES.forEach(([family, first, gradYear, track, marriedName], i) => {
+    if (!promotionIds[gradYear]) promotionIds[gradYear] = insPromotion.run(`${gradYear}-07-15 10:00:00`).lastInsertRowid;
+    const idNumber = israeliId(32000000 + i * 6007);
+    const birth = `${gradYear - 20}-${String(1 + (i * 5) % 12).padStart(2, '0')}-${String(1 + (i * 11) % 28).padStart(2, '0')}`;
+    const phone = `02-${String(5300000 + i * 41237).slice(0, 7)}`;
+    const personal = `05${['2', '3', '4', '7'][i % 4]}-${String(7600000 + i * 52361).slice(0, 7)}`;
+    const parents = `${pick(STREETS)} ${1 + Math.floor(rand() * 60)}, ${pick(CITIES)}`;
+    const current = `${pick(STREETS)} ${1 + Math.floor(rand() * 60)}, ${pick(CITIES)}`;
+    const extra = JSON.stringify({ 'נייד אבא': `05${['0', '2', '4'][i % 3]}-${String(4400000 + i * 31337).slice(0, 7)}`, 'נייד אמא': `05${['3', '7', '8'][i % 3]}-${String(6100000 + i * 27191).slice(0, 7)}` });
+    insGraduate.run(idNumber, `${family} ${first}`, phone, track, birth, parents,
+      marriedName ? 'נשואה' : 'רווקה', marriedName ? `${marriedName} ${first}` : null, personal, current, extra);
+    insPromoted.run(promotionIds[gradYear], idNumber);
+  });
+
   // שמחות: נשואות, ומאורסות עם תאריך חתונה קרוב
   const hasEngagement = db.prepare("SELECT 1 FROM pragma_table_info('students') WHERE name = 'engagement_date'").get();
   const setWedding = db.prepare(`UPDATE students SET marital_status = ?, wedding_date = ?, wedding_venue = ?, married_name = ?${hasEngagement ? ', engagement_date = ?' : ''} WHERE id_number = ?`);
