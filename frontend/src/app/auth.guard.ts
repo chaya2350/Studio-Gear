@@ -7,11 +7,8 @@ export const authGuard: CanActivateFn = async (_route, state) => {
   const router = inject(Router);
   const user = await auth.loadUser();
   if (!user) {
-    // מבקר שמגיע לדף הבית בלי להיות מחובר נשלח לדף הנחיתה. שאר הנתיבים עוברים ישירות לכניסה.
-    const isHome = state.url.split(/[?#]/, 1)[0] === '/';
-    return isHome
-      ? router.createUrlTree(['/welcome'])
-      : router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
+    // מבקר שלא מחובר תמיד מופנה לדף הנחיתה; הכניסה למערכת נעשית משם.
+    return router.createUrlTree(['/welcome']);
   }
 
   const path = state.url.split(/[?#]/, 1)[0];

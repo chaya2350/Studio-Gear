@@ -1510,7 +1510,7 @@ export class App implements OnInit {
   logout() {
     this.logoutError = '';
     this.auth.logout().subscribe({
-      next: () => this.router.navigate(['/login']),
+      next: () => this.router.navigate(['/welcome']),
       error: (error) => (this.logoutError = error.error?.error || 'לא ניתן להתנתק כרגע'),
     });
   }
