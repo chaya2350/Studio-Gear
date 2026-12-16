@@ -511,7 +511,8 @@ function resetDemoData(db, { uploadsDir, requirementFilesDir, today = israelToda
 function seedIfEmpty(db, dirs) {
   const count = db.prepare('SELECT COUNT(*) AS c FROM students').get().c;
   if (!markedAsDemo(db)) {
-    const realUsers = db.prepare("SELECT COUNT(*) AS c FROM users WHERE email NOT LIKE '%@demo.example'").get().c;
+    const ownerEmail = (process.env.DEMO_OWNER_EMAIL || 'owner@demo.example').trim().toLowerCase();
+    const realUsers = db.prepare("SELECT COUNT(*) AS c FROM users WHERE email NOT LIKE '%@demo.example' AND lower(email) <> ?").get(ownerEmail).c;
     if (count > 0 || realUsers > 0) {
       throw new Error('נמצאו במסד נתונים אמיתיים. פרויקט הדמו טוען נתוני דוגמה רק למסד ריק בתיקייה נפרדת (STUDIO_DATA_DIR).');
     }

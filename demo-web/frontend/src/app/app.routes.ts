@@ -7,6 +7,10 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/welcome/welcome').then((m) => m.WelcomeComponent),
   },
   {
+    path: 'demo-ended',
+    loadComponent: () => import('./pages/demo-ended/demo-ended').then((m) => m.DemoEndedComponent),
+  },
+  {
     path: 'login',
     loadComponent: () => import('./pages/login/login').then((m) => m.LoginComponent),
   },
@@ -19,6 +23,10 @@ export const routes: Routes = [
       {
         path: 'whats-new',
         loadComponent: () => import('./pages/whats-new/whats-new').then((m) => m.WhatsNewComponent),
+      },
+      {
+        path: 'demo-users',
+        loadComponent: () => import('./pages/demo-users/demo-users').then((m) => m.DemoUsersComponent),
       },
       {
         path: 'permission-denied',

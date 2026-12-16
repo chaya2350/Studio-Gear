@@ -13,3 +13,4 @@ backend/requirement-files/
 backend/backups/
 backend/certs/
 backend/signatures/
+backend/demo-owner-password.txt

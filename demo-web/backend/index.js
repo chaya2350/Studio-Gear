@@ -235,7 +235,8 @@ function createUserSession(user, res, remember) {
     role: user.role,
     coordinator_track: user.coordinator_track || null,
     role_name: getRoleName(user.role),
-    permissions: getUserPermissions(user.role)
+    permissions: getUserPermissions(user.role),
+    ...demoAccounts.demoUserInfo(db, user)
   };
 }
 
@@ -264,6 +265,10 @@ function authorizePermission(req, res, next) {
 app.get('/api/auth/google-config', (_req, res) => {
   res.json({ enabled: Boolean(googleClientId), clientId: googleClientId || null });
 });
+
+// פרויקט דמו: משתמשי דמו לשבוע, חשבון בעלת המערכת ומסך סיום ההתנסות
+const demoAccounts = require('./demo-accounts');
+demoAccounts.registerDemoAccounts(app, { db, dataDir });
 
 app.post('/api/auth/login', (req, res) => {
   if (!isAllowedOrigin(req)) return res.status(403).json({ error: 'מקור הבקשה אינו מורשה' });
@@ -333,6 +338,8 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.use('/api', authenticate, authorizeApi, authorizePermission);
+app.use('/api', demoAccounts.demoAccessGuard(db));
+demoAccounts.registerDemoAccountRoutes(app, { db });
 
 // קבצים שהועלו (תמונות תלמידות, תמונות ציוד, סריקות פיקדון, מסמכים) מוגשים רק למשתמשת מחוברת,
 // ורק אם יש לה הרשאת צפייה בתחום של רשומה שמפנה לקובץ. קובץ שאף רשומה לא מפנה אליו — לא מוגש.
@@ -1623,7 +1630,7 @@ app.patch('/api/tasks/:id/completion', (req, res) => {
 });
 
 app.get('/api/auth/me', (req, res) => {
-  res.json({ ...req.user, role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
+  res.json({ ...req.user, ...demoAccounts.demoUserInfo(db, req.user), role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
 });
 
 // ── Online users — מי נמצאת במערכת כרגע ──────────────────────

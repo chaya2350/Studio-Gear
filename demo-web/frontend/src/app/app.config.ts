@@ -9,12 +9,13 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { routes } from './app.routes';
 import { AuthService } from './services/auth.service';
 import { loadingInterceptor } from './services/loading.interceptor';
+import { demoExpiredInterceptor } from './services/demo-expired.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
-    provideHttpClient(withInterceptors([loadingInterceptor])),
+    provideHttpClient(withInterceptors([loadingInterceptor, demoExpiredInterceptor])),
     provideAppInitializer(() => inject(AuthService).loadUser()),
   ],
 };

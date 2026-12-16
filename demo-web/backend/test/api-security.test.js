@@ -52,15 +52,16 @@ test('API security guards reject unauthenticated access and unconfirmed destruct
     headers: { 'Content-Type': 'application/json', Cookie: cookie },
     body: JSON.stringify({})
   });
-  assert.equal(resetMissingConfirmation.status, 400);
-  assert.equal((await resetMissingConfirmation.json()).error, 'יש לאשר במפורש את המחיקה');
+  // בפרויקט הדמו איפוס המסד שמור לבעלת המערכת בלבד, גם למנהלת רגילה
+  assert.equal(resetMissingConfirmation.status, 403);
+  assert.equal((await resetMissingConfirmation.json()).error, 'בגרסת הדמו רק בעלת המערכת יכולה לבצע פעולה זו');
 
   const resetWrongConfirmation = await fetch(`${baseUrl}/api/admin/reset-database`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: cookie },
     body: JSON.stringify({ confirmation: 'delete everything' })
   });
-  assert.equal(resetWrongConfirmation.status, 400);
+  assert.equal(resetWrongConfirmation.status, 403);
 
   const secretaryLogin = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
