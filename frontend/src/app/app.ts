@@ -20,7 +20,7 @@ import { filter, takeUntil } from 'rxjs/operators';
   template: `
     <!-- ───────────── TOPBAR ───────────── -->
     <header
-      *ngIf="currentPath !== '/login' && currentPath !== '/kiosk'"
+      *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk'"
       class="topbar"
       (click)="searchResults = null"
     >
@@ -142,6 +142,7 @@ import { filter, takeUntil } from 'rxjs/operators';
             <span class="accent-preview" [style.background]="selectedAccent().gradient"></span>
           </button>
           <div *ngIf="accentPickerOpen" class="accent-picker" role="group" aria-label="צבעי אתר">
+            <p class="accent-picker-title">צבע האתר</p>
             <button *ngFor="let accent of accentPresets" type="button" (click)="setAccent(accent)"
                     [attr.aria-label]="'בחירת צבע ' + accent.label" [title]="accent.label">
               <span [style.background]="accent.gradient"></span>
@@ -168,12 +169,13 @@ import { filter, takeUntil } from 'rxjs/operators';
             <span class="user-name">{{ user.name }}</span>
             <span class="user-role">{{ roleLabel(user.role) }}</span>
           </div>
-          <button class="logout-btn" (click)="logout()" title="יציאה">
+          <button class="logout-btn" type="button" (click)="logout()" title="יציאה מהמערכת" aria-label="יציאה מהמערכת">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
               <polyline points="16 17 21 12 16 7"/>
               <line x1="21" y1="12" x2="9" y2="12"/>
             </svg>
+            <span class="logout-label">יציאה</span>
           </button>
         </div>
         <span *ngIf="logoutError" class="logout-error" role="alert">{{ logoutError }}</span>
@@ -181,11 +183,11 @@ import { filter, takeUntil } from 'rxjs/operators';
     </header>
 
     <!-- ───────────── LAYOUT SHELL ───────────── -->
-    <div class="app-shell" [class.has-nav]="currentPath !== '/login' && currentPath !== '/kiosk'" [class.kiosk-layout]="currentPath === '/kiosk'" [class.sidebar-collapsed]="sidebarCollapsed">
+    <div class="app-shell" [class.has-nav]="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk'" [class.kiosk-layout]="currentPath === '/kiosk'" [class.sidebar-collapsed]="sidebarCollapsed">
 
       <!-- ── SIDEBAR ── -->
       <aside
-        *ngIf="currentPath !== '/login' && currentPath !== '/kiosk'"
+        *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk'"
         class="sidebar"
         [class.collapsed]="sidebarCollapsed"
       >
@@ -430,7 +432,7 @@ import { filter, takeUntil } from 'rxjs/operators';
       <!-- ── MAIN ── -->
       <div class="main-area">
         <!-- Subnav for approvals -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/kiosk' && isApprovalsSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk' && isApprovalsSection()">
           <a routerLink="/approvals/workflow" [class.active]="currentPath === '/approvals/workflow' || currentPath === '/approvals/request'">בקשות אישורים</a>
           <ng-container *ngFor="let t of approvalTypes">
             <a *ngIf="t.type !== 'single'" [routerLink]="['/approvals']" [queryParams]="{ type: t.id }" [class.active]="isApprovalTypeActive(t.id)" (click)="clearSearch()">{{ t.name }}</a>
@@ -439,13 +441,13 @@ import { filter, takeUntil } from 'rxjs/operators';
         </nav>
 
         <!-- Subnav for exams -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/kiosk' && isExamsSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk' && isExamsSection()">
           <a routerLink="/exams" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">ניהול מבחנים וברקודים</a>
           <a routerLink="/exams/scan" routerLinkActive="active">רישום ציון</a>
         </nav>
 
         <!-- Subnav for equipment -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && isEquipmentSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && isEquipmentSection()">
           <a routerLink="/equipment" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">ציוד</a>
           <a routerLink="/scan" routerLinkActive="active">סריקה</a>
           <a routerLink="/loans" routerLinkActive="active">השאלות</a>
@@ -456,7 +458,7 @@ import { filter, takeUntil } from 'rxjs/operators';
           <router-outlet />
         </main>
 
-        <footer *ngIf="currentPath !== '/login' && currentPath !== '/kiosk'" class="app-footer">
+        <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk'" class="app-footer">
           <img src="/MCP.png" alt="MCP" class="footer-logo" />
           <span>כל הזכויות שמורות</span>
         </footer>
@@ -464,7 +466,7 @@ import { filter, takeUntil } from 'rxjs/operators';
     </div>
 
     <!-- Cart FAB -->
-    <a *ngIf="currentPath !== '/login' && cart.count() > 0" routerLink="/checkout" class="cart-fab">
+    <a *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && cart.count() > 0" routerLink="/checkout" class="cart-fab">
       הזמנה
       <span class="cart-badge">{{ cart.count() }}</span>
     </a>
@@ -602,6 +604,7 @@ import { filter, takeUntil } from 'rxjs/operators';
     .accent-picker button { width:34px; height:34px; border:1px solid var(--border); border-radius:50%; padding:5px; background:var(--surface); cursor:pointer; }
     .accent-picker button:hover,.accent-picker button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
     .accent-picker button span { display:block; width:100%; height:100%; border-radius:50%; }
+    .accent-picker-title { grid-column:1 / -1; font-size:0.72rem; font-weight:800; color:var(--text-muted); padding:0 2px 2px; }
 
     .search-results {
       position: absolute;
@@ -732,19 +735,22 @@ import { filter, takeUntil } from 'rxjs/operators';
     .user-name { font-size: 0.8rem; font-weight: 700; color: var(--text); }
     .user-role { font-size: 0.68rem; color: var(--text-muted); }
     .logout-btn {
-      width: 28px;
-      height: 28px;
-      border: none;
+      height: 30px;
+      padding: 0 10px;
+      border: 1px solid transparent;
       background: none;
       color: var(--text-muted);
       cursor: pointer;
       display: flex;
       align-items: center;
-      justify-content: center;
-      border-radius: 50%;
+      gap: 5px;
+      border-radius: 999px;
+      font-family: inherit;
       transition: all 0.18s;
-      svg { width: 15px; height: 15px; }
-      &:hover { background: var(--danger-soft); color: var(--danger); }
+      svg { width: 15px; height: 15px; flex-shrink: 0; }
+      .logout-label { font-size: 0.78rem; font-weight: 700; }
+      &:hover { background: var(--danger-soft); border-color: var(--danger-soft); color: var(--danger); }
+      &:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
     }
     .logout-error { color: var(--danger); font-size: 0.75rem; }
 
@@ -1111,7 +1117,7 @@ export class App implements OnInit {
       return;
     }
 
-    if (!this.auth.user() || this.currentPath === '/login' || this.currentPath === '/kiosk' ||
+    if (!this.auth.user() || this.currentPath === '/login' || this.currentPath === '/welcome' || this.currentPath === '/kiosk' ||
         event.ctrlKey || event.altKey || event.metaKey) {
       this.resetBarcodeBuffer();
       return;

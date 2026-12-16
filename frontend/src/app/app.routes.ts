@@ -3,6 +3,10 @@ import { authGuard } from './auth.guard';
 
 export const routes: Routes = [
   {
+    path: 'welcome',
+    loadComponent: () => import('./pages/welcome/welcome').then((m) => m.WelcomeComponent),
+  },
+  {
     path: 'login',
     loadComponent: () => import('./pages/login/login').then((m) => m.LoginComponent),
   },
@@ -12,6 +16,10 @@ export const routes: Routes = [
     canActivateChild: [authGuard],
     children: [
       { path: '', loadComponent: () => import('./pages/home/home').then((m) => m.HomeComponent) },
+      {
+        path: 'whats-new',
+        loadComponent: () => import('./pages/whats-new/whats-new').then((m) => m.WhatsNewComponent),
+      },
       {
         path: 'permission-denied',
         loadComponent: () => import('./pages/permission-denied/permission-denied').then((m) => m.PermissionDeniedComponent),

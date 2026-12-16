@@ -6,7 +6,13 @@ export const authGuard: CanActivateFn = async (_route, state) => {
   const auth = inject(AuthService);
   const router = inject(Router);
   const user = await auth.loadUser();
-  if (!user) return router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
+  if (!user) {
+    // מבקר שמגיע לדף הבית בלי להיות מחובר נשלח לדף הנחיתה. שאר הנתיבים עוברים ישירות לכניסה.
+    const isHome = state.url.split(/[?#]/, 1)[0] === '/';
+    return isHome
+      ? router.createUrlTree(['/welcome'])
+      : router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });
+  }
 
   const path = state.url.split(/[?#]/, 1)[0];
   if (path === '/permission-denied') return true;

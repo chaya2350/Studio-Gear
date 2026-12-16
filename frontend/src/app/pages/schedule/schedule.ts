@@ -682,7 +682,9 @@ function formatHebrewDayHeading(dateStr: string): string {
 .schedule-print-date { display: none; }
 @media print { .schedule-print-date { display: block; text-align: left; font-size: 11pt; margin-bottom: 10px; } }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; }
-.schedule-page-header { margin-bottom: 8px; align-items: center; }
+.schedule-page-header { margin-bottom: 14px; align-items: center; gap: 16px; flex-wrap: wrap; }
+.schedule-page-header .header-actions { gap: 8px; justify-content: flex-start; }
+.schedule-page-header .header-actions .btn { padding: 7px 14px; font-size: 0.82rem; }
 .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* Day grid (replaces table in days view) */
