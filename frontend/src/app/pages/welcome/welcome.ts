@@ -368,6 +368,10 @@ export class WelcomeComponent {
 
   readonly samples: { icon: string; title: string; text: string; file: string; name: string }[] = [
     { icon: '📝', title: 'קודי מבחן', text: 'דף קודי מבחן לתלמידות, כמו שהמערכת מדפיסה.', file: '/samples/exam-sample.pdf', name: 'קודי-מבחן-לדוגמה.pdf' },
+    { icon: '📊', title: 'גליון ציונים', text: 'ציוני מבחנים ונוכחות לתלמידה, כמו שהמערכת מייצאת.', file: '/samples/grades-sample.pdf', name: 'גליון-ציונים-לדוגמה.pdf' },
+    { icon: '🧾', title: 'אישור השאלה מהקיוסק', text: 'אישור השאלה לתלמידה עם פריטים וברקוד הזמנה.', file: '/samples/loan-sample.pdf', name: 'אישור-השאלה-לדוגמה.pdf' },
+    { icon: '🗓️', title: 'מערכת של מורה', text: 'שיעורים לפי יום, שעה וחדר.', file: '/samples/teacher-sample.pdf', name: 'מערכת-מורה-לדוגמה.pdf' },
+    { icon: '✅', title: 'דוח נוכחות', text: 'נוכחות, איחורים והיעדרויות לשיעור.', file: '/samples/attendance-sample.pdf', name: 'דוח-נוכחות-לדוגמה.pdf' },
   ];
 
   readonly guides: ModuleGuide[] = [
