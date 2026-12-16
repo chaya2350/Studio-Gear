@@ -51,7 +51,7 @@ template: `
 <img src="/logo.png" alt="לוגו סמינר לדוגמה" />
 <h1>כניסה למערכת</h1>
 <p>{{ loginGreeting }}</p>
-<div class="demo-hint">גרסת הדגמה עם נתונים בדויים. פרטי הכניסה כבר מולאו, יש ללחוץ על כניסה.</div>
+<div class="demo-hint">גרסת הדגמה עם נתונים בדויים. פרטי הכניסה כבר מולאו, יש ללחוץ על כניסה.<br>שינויים שתעשו נשמרים רק בדפדפן הזה, ונמחקים אחרי שבוע.</div>
 <form (ngSubmit)="submit()">
 <div class="form-group">
 <label for="email">אימייל</label>

@@ -121,6 +121,10 @@ function demoAccessGuard(db) {
     if (!req.user) return next();
     // החיבור נשאר, כך שגם אחרי רענון הדף מוצג מסך סיום ההתנסות. כל בקשה נחסמת
     if (isExpired(db, req.user.id) && req.path !== '/auth/logout') return expiredResponse(res);
+    // משתמש שהוסר במסד הבסיס מנותק גם מהעותק של הדפדפן
+    if (!db.prepare('SELECT 1 FROM users WHERE id = ? AND active = 1').get(req.user.id)) {
+      return res.status(401).json({ error: 'פג תוקף ההתחברות, יש להתחבר מחדש' });
+    }
     if (!isOwner(req.user)) {
       const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
       if (OWNER_ONLY.some(rule => rule.pattern.test(req.path) && (write || !rule.writeOnly))) {

@@ -121,7 +121,12 @@ const xlsxUpload = multer({
 });
 
 const app = express();
-const db = new Database(path.join(dataDir, 'studio.db'));
+const baseDb = new Database(path.join(dataDir, 'studio.db'));
+// דמו: לכל דפדפן עותק זמני משלו, ומסד הבסיס לא משתנה מפעולות המשתמשים (ראו demo-sandbox.js)
+const sandboxes = require('./demo-sandbox').createSandboxes(baseDb);
+const db = sandboxes.db;
+app.use(sandboxes.middleware);
+setInterval(() => sandboxes.cleanup(), 60 * 60 * 1000).unref();
 initializeAuthSchema(db);
 initializePermissionSchema(db);
 db.exec(`
@@ -225,9 +230,11 @@ function getRoleName(role) {
 function createUserSession(user, res, remember) {
   const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + sessionDurationSeconds * 1000).toISOString();
+  const tokenHash = createHash('sha256').update(token).digest('hex');
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-    .run(createHash('sha256').update(token).digest('hex'), user.id, expiresAt);
+    .run(tokenHash, user.id, expiresAt);
   appendSessionCookie(res, token, remember);
+  sandboxes.attachLogin(res.req, res, user, tokenHash);
   presence.recordLogin(user.id);
   return {
     id: user.id,
@@ -237,7 +244,7 @@ function createUserSession(user, res, remember) {
     coordinator_track: user.coordinator_track || null,
     role_name: getRoleName(user.role),
     permissions: getUserPermissions(user.role),
-    ...demoAccounts.demoUserInfo(db, user)
+    ...demoAccounts.demoUserInfo(baseDb, user)
   };
 }
 
@@ -269,7 +276,7 @@ app.get('/api/auth/google-config', (_req, res) => {
 
 // פרויקט דמו: משתמשי דמו לשבוע, חשבון בעלת המערכת ומסך סיום ההתנסות
 const demoAccounts = require('./demo-accounts');
-demoAccounts.registerDemoAccounts(app, { db, dataDir });
+demoAccounts.registerDemoAccounts(app, { db: baseDb, dataDir });
 
 app.post('/api/auth/login', (req, res) => {
   if (!isAllowedOrigin(req)) return res.status(403).json({ error: 'מקור הבקשה אינו מורשה' });
@@ -339,8 +346,8 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.use('/api', authenticate, authorizeApi, authorizePermission);
-app.use('/api', demoAccounts.demoAccessGuard(db));
-demoAccounts.registerDemoAccountRoutes(app, { db });
+app.use('/api', demoAccounts.demoAccessGuard(baseDb));
+demoAccounts.registerDemoAccountRoutes(app, { db: baseDb });
 
 // קבצים שהועלו (תמונות תלמידות, תמונות ציוד, סריקות פיקדון, מסמכים) מוגשים רק למשתמשת מחוברת,
 // ורק אם יש לה הרשאת צפייה בתחום של רשומה שמפנה לקובץ. קובץ שאף רשומה לא מפנה אליו — לא מוגש.
@@ -1631,7 +1638,7 @@ app.patch('/api/tasks/:id/completion', (req, res) => {
 });
 
 app.get('/api/auth/me', (req, res) => {
-  res.json({ ...req.user, ...demoAccounts.demoUserInfo(db, req.user), role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
+  res.json({ ...req.user, ...demoAccounts.demoUserInfo(baseDb, req.user), role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
 });
 
 // ── Online users — מי נמצאת במערכת כרגע ──────────────────────
