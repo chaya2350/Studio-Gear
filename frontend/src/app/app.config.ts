@@ -10,12 +10,13 @@ import { routes } from './app.routes';
 import { AuthService } from './services/auth.service';
 import { loadingInterceptor } from './services/loading.interceptor';
 import { demoExpiredInterceptor } from './services/demo-expired.interceptor';
+import { demoJournalInterceptor } from './services/demo-journal.interceptor';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
     provideRouter(routes),
-    provideHttpClient(withInterceptors([loadingInterceptor, demoExpiredInterceptor])),
+    provideHttpClient(withInterceptors([loadingInterceptor, demoExpiredInterceptor, demoJournalInterceptor])),
     provideAppInitializer(() => inject(AuthService).loadUser()),
   ],
 };
