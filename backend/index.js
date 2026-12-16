@@ -145,7 +145,10 @@ const frontendDir = path.join(__dirname, '../frontend/dist/frontend/browser');
 if (fs.existsSync(frontendDir)) {
   app.use(express.static(frontendDir));
   app.use((req, res, next) => {
-    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return next();
+    // /payment-gateway/ — עמודי חברת האשראי (שמירת כרטיס, ביטול, חזרה) שהשרת מגיש בתוך ה-iframe.
+    // בלי ההחרגה הזו ה-iframe הציג את האתר עצמו, ואי אפשר היה לבטל או לסיים את שמירת הכרטיס.
+    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/') ||
+      req.path.startsWith('/payment-gateway/')) return next();
     res.sendFile(path.join(frontendDir, 'index.html'));
   });
 }
