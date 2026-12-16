@@ -405,7 +405,7 @@ function createPaymentService(db, provider, { now = () => new Date() } = {}) {
 
 // ── עמודים ציבוריים (בתוך ה-iframe) ─────────────────────────────────────────
 
-const pageStyle = `body{font-family:'Segoe UI',Arial,sans-serif;direction:rtl;margin:0;padding:24px;background:#f8fafc;color:#1f2937}
+const pageStyle = `body{font-family:'Segoe UI',Arial,sans-serif;direction:rtl;margin:0;padding:12px;background:#f8fafc;color:#1f2937}
 .box{max-width:420px;margin:0 auto;background:#fff;border-radius:14px;padding:22px;box-shadow:0 6px 20px rgba(15,23,42,.08)}
 .tag{display:inline-block;background:#fef3c7;color:#92400e;border-radius:999px;padding:4px 12px;font-weight:700;font-size:13px}
 button{width:100%;padding:12px;margin-top:10px;border:0;border-radius:10px;font:inherit;font-weight:700;cursor:pointer}
@@ -417,12 +417,40 @@ function registerPublicPaymentPages(app, service) {
     const session = String(req.query.session || '');
     if (!service.provider || service.provider.name !== 'mock' || !SESSION_ID_PATTERN.test(session)) return res.status(404).send('Not found');
     const link = (card, result) => `/payment-gateway/return?session=${encodeURIComponent(session)}&result=${result}${card ? `&card=${card}` : ''}`;
-    res.set('Cache-Control', 'no-store').type('html').send(`<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>מצב בדיקה</title><style>${pageStyle}</style></head>
-<body><div class="box"><span class="tag">מצב בדיקה — אין חיוב אמיתי</span>
-<h2>שמירת כרטיס אשראי</h2><p>כאן יופיע עמוד התשלום המאובטח של PeleCard. בחרי תרחיש לבדיקה:</p>
-<button class="ok" onclick="location.href='${link('approve', 'ok')}'">כרטיס בדיקה ****4242 (החיוב יאושר)</button>
-<button class="bad" onclick="location.href='${link('decline', 'ok')}'">כרטיס בדיקה ****0002 (החיוב יידחה)</button>
-<button class="cancel" onclick="location.href='${link('', 'cancel')}'">ביטול</button></div></body></html>`);
+    // פרויקט דמו: עמוד שנראה כמו שער תשלום מאובטח, בלי שם של חברה אמיתית.
+    // השדות קבועים ונעולים, כך שאי אפשר להזין או לשלוח פרטי כרטיס אמיתיים.
+    res.set('Cache-Control', 'no-store').type('html').send(`<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>שער תשלום מאובטח (הדגמה)</title><style>${pageStyle}
+.gw{max-width:440px;margin:0 auto;background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(15,23,42,.12);overflow:hidden}
+.gw-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;background:#0f172a;color:#fff}
+.gw-brand{display:flex;align-items:center;gap:8px;font-weight:800}
+.gw-lock{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:#22c55e}
+.gw-secure{font-size:12px;color:#cbd5e1}
+.gw-body{padding:14px 18px}
+.gw-demo{display:block;text-align:center;background:#fef3c7;color:#92400e;border-radius:10px;padding:6px;font-size:12.5px;font-weight:700;margin-bottom:12px}
+.gw-sum{display:flex;justify-content:space-between;padding:12px 14px;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:6px;font-size:14px}
+.gw-sum strong{font-size:15px}
+label{display:block;font-size:13px;color:#475569;font-weight:600;margin:8px 0 5px}
+.field{padding:9px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#0f172a;direction:ltr;text-align:left;font-size:15px;letter-spacing:1px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cards{display:flex;gap:6px;justify-content:flex-start;margin-top:8px}
+.cards span{font-size:11px;font-weight:800;border:1px solid #e2e8f0;border-radius:6px;padding:3px 7px;color:#334155;background:#fff}
+.pay{width:100%;padding:13px;margin-top:14px;border:0;border-radius:12px;font:inherit;font-size:16px;font-weight:800;cursor:pointer;background:linear-gradient(135deg,#16a34a,#15803d);color:#fff;box-shadow:0 8px 18px rgba(22,163,74,.3)}
+.links{display:flex;justify-content:space-between;margin-top:12px;font-size:13px}
+.links a{color:#64748b;cursor:pointer;text-decoration:underline}
+.foot{margin-top:12px;padding-top:10px;border-top:1px solid #e2e8f0;font-size:11.5px;color:#94a3b8;text-align:center;line-height:1.6}
+</style></head>
+<body><div class="gw">
+<div class="gw-head"><div class="gw-brand"><span class="gw-lock">&#128274;</span>שער תשלום מאובטח</div><span class="gw-secure">SSL · PCI DSS</span></div>
+<div class="gw-body">
+<span class="gw-demo">הדגמה בלבד: אין חיוב אמיתי, ופרטי כרטיס לא נאספים</span>
+<div class="gw-sum"><span>סמינר לדוגמה · שמירת כרטיס לחיוב בהחזרה</span><strong>&#8362;0.00</strong></div>
+<label>מספר כרטיס</label><div class="field">4242 4242 4242 4242</div>
+<div class="row"><div><label>תוקף</label><div class="field">12 / 29</div></div><div><label>CVV</label><div class="field">&bull;&bull;&bull;</div></div></div>
+<label>שם בעל הכרטיס</label><div class="field" style="direction:rtl;text-align:right;letter-spacing:0">ישראלה ישראלי</div>
+<button class="pay" onclick="location.href='${link('approve', 'ok')}'">תשלום מאובטח</button>
+<div class="links"><a onclick="location.href='${link('decline', 'ok')}'">הדגמת כרטיס שנדחה</a><a onclick="location.href='${link('', 'cancel')}'">ביטול</a></div>
+<div class="foot">במערכת האמיתית כאן נפתח העמוד המאובטח של חברת הסליקה. מספר הכרטיס לא עובר דרך המערכת, ונשמר רק אסימון (token) לחיוב.</div>
+</div></div></body></html>`);
   });
 
   // לכאן חוזר ה-iframe מעמוד התשלום; מודיע לחלון האב ולא חושף נתונים
