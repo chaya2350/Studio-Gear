@@ -1427,7 +1427,7 @@ export class App implements OnInit {
           if (this.auth.user()) this.approvalTypes = t;
         });
         // Load pending approvals count for badge
-        if (this.auth.hasPermission('approvals', 'edit')) {
+        if (this.auth.hasPermission('approval_review')) {
           this.api.getApprovalRequestStats().subscribe({
             next: stats => this.pendingApprovalsCount.set(stats.pending),
             error: () => {}

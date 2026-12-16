@@ -3882,8 +3882,10 @@ app.get('/api/approval-requests', (req, res) => {
 
   // non-admin/secretary see only requests they can process
   const isStaff = ['admin','secretary','laborant'].includes(req.user.role) ||
-    perms.approvals?.edit;
-  if (!isStaff) {
+    perms.approvals?.edit || perms.approval_review?.view;
+  // הקיוסק: חשבון שרשאי להגיש בקשות רואה את הבקשות של התלמידה שהזינה ת"ז
+  const kioskStudentLookup = Boolean(studentFilter) && perms.approvals?.create;
+  if (!isStaff && !kioskStudentLookup) {
     // regular user: only their own students' requests (via coordinator_track)
     if (req.user.coordinator_track) {
       conditions.push('s.track LIKE ?');
@@ -3974,7 +3976,7 @@ app.post('/api/approval-requests', (req, res) => {
 
   if (!typeId || !studentId) return res.status(400).json({ error: 'סוג אישור ות"ז תלמידה חובה' });
 
-  const approvalType = db.prepare('SELECT id FROM approval_types WHERE id = ?').get(typeId);
+  const approvalType = db.prepare('SELECT id, name FROM approval_types WHERE id = ?').get(typeId);
   if (!approvalType) return res.status(404).json({ error: 'סוג האישור לא נמצא' });
 
   const student = db.prepare('SELECT id_number FROM students WHERE id_number = ?').get(studentId);
@@ -3999,14 +4001,22 @@ app.post('/api/approval-requests', (req, res) => {
   db.prepare(`
     INSERT INTO activity_log (user_id, action, item_type, item_id, details)
     VALUES (?, 'create', 'approval_request', ?, ?)
-  `).run(req.user.id, String(result.lastInsertRowid), `בקשה לאישור "${approvalType.id}"`);
+  `).run(req.user.id, String(result.lastInsertRowid), `בקשה לאישור "${approvalType.name}"`);
 
   // Notify secretaries/admins about the new request
   try {
     const student = db.prepare('SELECT name FROM students WHERE id_number = ?').get(studentId);
-    const reviewers = db.prepare(
-      "SELECT u.id FROM users u JOIN role_permissions rp ON rp.role_key = u.role WHERE rp.permission_key = 'approvals' AND rp.action = 'edit' AND rp.enabled = 1 AND u.active = 1"
-    ).all();
+    // רק מי שרשאית לאשר בקשות מקבלת התראה
+    const reviewers = db.prepare(`
+      SELECT u.id FROM users u
+      WHERE u.active = 1 AND (
+        u.role = 'admin' OR EXISTS (
+          SELECT 1 FROM role_permissions rp
+          WHERE rp.role_key = u.role AND rp.permission_key = 'approval_review'
+            AND rp.action = 'view' AND rp.enabled = 1
+        )
+      )
+    `).all();
     for (const reviewer of reviewers) {
       sendNotification(db, reviewer.id, {
         type: 'page_access_requests',
@@ -4023,7 +4033,7 @@ app.post('/api/approval-requests', (req, res) => {
 // PATCH /api/approval-requests/:id/review — approve or reject (secretary/admin)
 app.patch('/api/approval-requests/:id/review', (req, res) => {
   const perms = getUserPermissions(req.user.role);
-  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה לסקור בקשות' });
+  if (!perms.approval_review?.view) return res.status(403).json({ error: 'אין לך הרשאה לאשר בקשות אישור' });
 
   const id = Number(req.params.id);
   const decision = req.body?.decision; // 'approved' | 'rejected'
@@ -4060,7 +4070,7 @@ app.patch('/api/approval-requests/:id/review', (req, res) => {
 // PATCH /api/approval-requests/:id/issue — mark as issued (after printing)
 app.patch('/api/approval-requests/:id/issue', (req, res) => {
   const perms = getUserPermissions(req.user.role);
-  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה' });
+  if (!perms.approval_review?.view) return res.status(403).json({ error: 'אין לך הרשאה להפיק אישורים' });
 
   const id = Number(req.params.id);
   const request = db.prepare('SELECT * FROM approval_requests WHERE id = ?').get(id);
@@ -4125,6 +4135,14 @@ db.prepare(`
   WHERE name = 'אישור 12 שנות לימוד'
     AND template LIKE '%תשפ"ו%'
 `).run();
+
+// סוג "אישור כללי" — לבקשות "אחר" שתלמידות שולחות מהקיוסק
+if (!db.prepare("SELECT id FROM approval_types WHERE name = 'אישור כללי'").get()) {
+  db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)').run(
+    'אישור כללי',
+    'לכל המעוניין,\n\nהריני לאשר כי {{שם}}, ת.ז. {{תז}},\nהיא תלמידה במוסדנו בשנת הלימודים {{שנה}}.\n\nבברכה,\nההנהלה',
+    'secretary', 'regular');
+}
 
 app.get('/api/approval-types', (req, res) => {
   res.json(db.prepare('SELECT * FROM approval_types ORDER BY id').all());
