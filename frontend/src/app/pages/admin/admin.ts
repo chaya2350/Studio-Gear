@@ -241,13 +241,13 @@ class="section-tab"
                            class="permission-choice"
                            [class.permission-choice-allowed]="selectedRole.permissions[feature.key][action]"
                            [class.permission-choice-disabled]="selectedRole.role_key === 'admin' || savingRole()"
-                           [attr.title]="feature.label + ' — ' + permissionActionLabel(action)">
+                           [attr.title]="feature.label + ' — ' + featureActionLabel(feature, action)">
                       <input type="checkbox" [checked]="selectedRole.permissions[feature.key][action]"
                              [disabled]="selectedRole.role_key === 'admin' || savingRole()"
-                             [attr.aria-label]="feature.label + ' — ' + permissionActionLabel(action)"
+                             [attr.aria-label]="feature.label + ' — ' + featureActionLabel(feature, action)"
                              (change)="setRolePermission(feature.key, action, $any($event.target).checked)">
                       <span class="permission-choice-mark" aria-hidden="true">{{ selectedRole.permissions[feature.key][action] ? '✓' : '×' }}</span>
-                      <span>{{ permissionActionLabel(action) }}</span>
+                      <span>{{ featureActionLabel(feature, action) }}</span>
                     </label>
                     <span *ngIf="action !== 'view' && feature.supportsChange === false" class="permission-not-supported">—</span>
                   </ng-container>
@@ -1747,6 +1747,10 @@ selectedRolePermissions(): RolePermissionSet | null {
   return this.permissionConfig()?.roles.find(role => role.role_key === this.selectedPermissionRole()) || null;
 }
 
+featureActionLabel(feature: PermissionFeature, action: PermissionAction): string {
+  return action === 'view' && feature.viewLabel ? feature.viewLabel : this.permissionActionLabel(action);
+}
+
 permissionActionLabel(action: PermissionAction): string {
   return ({
     view: 'צפייה',
@@ -1790,7 +1794,8 @@ setPermissionPreset(preset: 'view' | 'full' | 'none') {
 
   const permissions = { ...role.permissions };
   for (const feature of config.catalog) {
-    const enabled = preset === 'full' || preset === 'view';
+    // "צפייה בלבד" לא נותנת הרשאת אישור (הרשאות עם כותרת מיוחדת כמו "רשאית לאשר")
+    const enabled = preset === 'full' || (preset === 'view' && !feature.viewLabel);
     permissions[feature.key] = {
       view: enabled,
       create: preset === 'full' && feature.supportsChange !== false,

@@ -445,6 +445,9 @@ export class ApiService {
       { grade }
     );
   }
+  saveExamGrades(exam_id: number, grades: { id_number: string; grade: number | null }[]) {
+    return this.http.put<{ success: boolean; saved: number; cleared: number }>(`${this.base}/exams/${exam_id}/grades`, { grades });
+  }
   getExamBarcodeUrl(code: string) { return `${this.base}/exam-codes/${encodeURIComponent(code)}/barcode`; }
   getExamTemplate(id: number) { return this.http.get<any>(`${this.base}/exams/${id}/template`); }
   saveExamTemplate(id: number, data: { template_type: string; questions: any[] }) { return this.http.put<{ success: boolean }>(`${this.base}/exams/${id}/template`, data); }
