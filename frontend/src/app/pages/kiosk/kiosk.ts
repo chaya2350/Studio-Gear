@@ -104,6 +104,15 @@ function localDateStr(d: Date): string {
                 <span>יש לך {{ (student()?.loans || []).filter(l => !l.actual_return).length }} פריטי ציוד בחוץ</span>
               </div>
             }
+            @for (a of approvedNotices(); track a.id) {
+              <div class="approval-ready-banner" [class.issued]="a.status === 'issued'" role="status">
+                <span class="approval-ready-icon">✓</span>
+                <span>
+                  <strong>האישור "{{ a.approval_type_name }}" אושר!</strong>
+                  {{ a.status === 'issued' ? 'הוא מוכן, ואפשר לאסוף אותו במזכירות.' : 'המזכירות מכינה אותו, ובקרוב יהיה אפשר לאסוף.' }}
+                </span>
+              </div>
+            }
             <div class="my-approvals">
               <div class="my-approvals-title">האישורים שלי</div>
               @if (myApprovals().length === 0) {
@@ -652,6 +661,18 @@ function localDateStr(d: Date): string {
       &::placeholder { color: rgba(255,255,255,0.15); letter-spacing: 2px; font-size: 1.1rem; }
     }
     .kiosk-btn--approval { background: linear-gradient(135deg, #7c3aed, #4f46e5); }
+    .approval-ready-banner {
+      width: 100%; display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding: 12px 16px;
+      text-align: right; border-radius: 14px; font-size: 1rem; color: #ecfdf5;
+      background: rgba(16,185,129,0.18); border: 1.5px solid rgba(16,185,129,0.55);
+      strong { display: block; font-size: 1.08rem; color: #6ee7b7; }
+    }
+    .approval-ready-banner:not(.issued) { background: rgba(59,130,246,0.16); border-color: rgba(59,130,246,0.5); strong { color: #93c5fd; } }
+    .approval-ready-icon {
+      flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      background: #10b981; color: white; font-weight: 900; font-size: 1.1rem;
+    }
+    .approval-ready-banner:not(.issued) .approval-ready-icon { background: #3b82f6; }
     .my-approvals {
       width: 100%; margin: 4px 0 16px; padding: 12px 14px; text-align: right;
       background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px;
@@ -1386,7 +1407,16 @@ export class KioskComponent implements OnInit, OnDestroy {
   approvalNotes = '';
   approvalError = signal('');
 
-  myApprovals = signal<{ id: number; approval_type_name: string; status: string; created_at: string }[]>([]);
+  myApprovals = signal<{ id: number; approval_type_name: string; status: string; created_at: string; reviewed_at?: string | null; issued_at?: string | null }[]>([]);
+  // הודעה בולטת לתלמידה על אישור שאושר בחודש האחרון (מאושר = בהכנה, הופק = מוכן לאיסוף)
+  approvedNotices = computed(() => {
+    const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return this.myApprovals().filter(a => {
+      if (a.status !== 'approved' && a.status !== 'issued') return false;
+      const when = Date.parse(a.issued_at || a.reviewed_at || a.created_at);
+      return Number.isNaN(when) || when >= since;
+    });
+  });
 
   loadMyApprovals(idNumber: string) {
     this.myApprovals.set([]);
