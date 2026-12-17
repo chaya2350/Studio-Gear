@@ -107,5 +107,84 @@
       }
     },
     esc,
+
+    // פתיחה: "עד היום" — אקסלים, דפים ופתקים מתערבבים, ואז מסתדרים בשורות ונעלמים ("באנו לעשות סדר")
+    mess(opts) {
+      mount();
+      const c = $('dv-card');
+      c.classList.add('on');
+      const box = c.querySelector('.box');
+      box.innerHTML = '';
+      const stage = document.createElement('div');
+      stage.className = 'dv-mess';
+      c.appendChild(stage);
+      const W = innerWidth, H = innerHeight;
+      const items = opts.items.map((it, i) => {
+        const el = document.createElement('div');
+        el.className = 'dv-item dv-' + it.kind;
+        if (it.kind === 'xls') el.innerHTML = `<div class="bar">X</div><div class="grid">${'<i></i>'.repeat(12)}</div><div class="name">${esc(it.text)}</div>`;
+        else if (it.kind === 'page') el.innerHTML = `<div class="lines">${'<i></i>'.repeat(6)}</div><div class="name">${esc(it.text)}</div>`;
+        else el.textContent = it.text;
+        const rot = (Math.random() * 40 - 20).toFixed(1);
+        const x = 60 + Math.random() * (W - 340), y = 140 + Math.random() * (H - 420);
+        el.style.cssText = `left:${x}px;top:${y}px;--r:${rot}deg;--fx:${(Math.random() * 2 - 1) * 900}px;--fy:${-500 - Math.random() * 400}px;animation-delay:${i * 0.22}s`;
+        stage.appendChild(el);
+        return el;
+      });
+      const head = document.createElement('div');
+      head.className = 'dv-mess-head';
+      stage.appendChild(head);
+      const show = (t, cls = '') => { head.className = 'dv-mess-head ' + cls; head.textContent = t; void head.offsetWidth; head.classList.add('in'); };
+      const T = opts.timeline;
+      show(T[0]);
+      setTimeout(() => show(T[1]), 2600);
+      setTimeout(() => show(T[2]), 4400);
+      setTimeout(() => items.forEach(el => el.classList.add('shake')), 5600);
+      // סדר: כל הפריטים נכנסים לשורות מסודרות
+      setTimeout(() => {
+        show(T[3], 'big');
+        const cols = 6, cw = 220, ch = 150;
+        const x0 = (W - cols * cw) / 2 + 20, y0 = H * 0.42;
+        items.forEach((el, i) => {
+          el.classList.remove('shake');
+          el.classList.add('tidy');
+          el.style.left = (x0 + (i % cols) * cw) + 'px';
+          el.style.top = (y0 + Math.floor(i / cols) * ch) + 'px';
+        });
+      }, 7000);
+      setTimeout(() => items.forEach((el, i) => { el.style.transitionDelay = (i * 0.04) + 's'; el.classList.add('gone'); }), 9300);
+      setTimeout(() => stage.remove(), 10600);
+    },
   };
+
+  const messCss = `
+    .dv-mess { position: absolute; inset: 0; overflow: hidden; }
+    .dv-mess-head { position: absolute; top: 56px; inset-inline: 0; text-align: center; font-size: 54px; font-weight: 900; color: #fff;
+      text-shadow: 0 6px 30px rgba(0,0,0,.5); z-index: 5; }
+    .dv-mess-head.big { top: 120px; font-size: 92px; color: #5eead4; }
+    .dv-mess-head.in { animation: dvin .5s cubic-bezier(.2,.8,.2,1) both; }
+    .dv-item { position: absolute; width: 190px; min-height: 120px; border-radius: 8px; box-shadow: 0 14px 34px rgba(0,0,0,.45);
+      transform: rotate(var(--r)); animation: dvfly .7s cubic-bezier(.2,.9,.3,1.2) both;
+      transition: left .9s cubic-bezier(.2,.8,.2,1), top .9s cubic-bezier(.2,.8,.2,1), transform .9s, opacity .5s; direction: rtl;
+      font-family: 'Heebo', 'Segoe UI', Arial, sans-serif; }
+    @keyframes dvfly { from { transform: translate(var(--fx), var(--fy)) rotate(calc(var(--r) * 6)); opacity: 0; } to { transform: rotate(var(--r)); opacity: 1; } }
+    .dv-item.shake { animation: dvshake .35s infinite; }
+    @keyframes dvshake { 0%,100% { transform: rotate(var(--r)) translateX(0); } 25% { transform: rotate(calc(var(--r) + 3deg)) translateX(-5px); } 75% { transform: rotate(calc(var(--r) - 3deg)) translateX(5px); } }
+    .dv-item.tidy { animation: none; transform: rotate(0deg) scale(.9); }
+    .dv-item.gone { opacity: 0; transform: scale(.4); }
+    .dv-note { background: #fde68a; color: #422006; padding: 16px 14px; font-size: 21px; font-weight: 700; line-height: 1.3;
+      font-family: 'Segoe Print', 'Comic Sans MS', 'Heebo', cursive; }
+    .dv-note.pink { background: #fbcfe8; } .dv-note.blue { background: #bfdbfe; }
+    .dv-xls { background: #fff; overflow: hidden; }
+    .dv-xls .bar { background: #15803d; color: #fff; font: 900 18px Arial; padding: 4px 10px; text-align: left; }
+    .dv-xls .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: #d1d5db; margin: 8px; }
+    .dv-xls .grid i { background: #f8fafc; height: 12px; }
+    .dv-xls .name, .dv-page .name { font-size: 16px; font-weight: 700; color: #334155; padding: 0 10px 10px; direction: ltr; text-align: center; }
+    .dv-page { background: #f8fafc; padding-top: 14px; }
+    .dv-page .lines { display: grid; gap: 9px; padding: 0 16px 10px; }
+    .dv-page .lines i { height: 4px; background: #cbd5e1; border-radius: 2px; }
+    .dv-page .lines i:nth-child(3n) { width: 60%; }
+  `;
+  const addMessCss = () => { const s = document.createElement('style'); s.textContent = messCss; document.head.appendChild(s); };
+  if (document.head) addMessCss(); else document.addEventListener('DOMContentLoaded', addMessCss);
 })();

@@ -527,8 +527,16 @@ CHAPTERS.outro = async () => {
 CHAPTERS.s_intro = async () => {
   const i = cfg.intro;
   await page.evaluate(() => window.__dv.hideCaption());
+  // עד היום: בלאגן של אקסלים, דפים ופתקים — ואז סדר
+  await page.evaluate(m => window.__dv.mess(m), cfg.mess);
+  if (process.env.DEMO_SNAP) {
+    for (const [ms, n] of [[2200, 'a'], [2400, 'b'], [2000, 'c'], [1600, 'd'], [2500, 'e']]) {
+      await page.waitForTimeout(ms);
+      await page.screenshot({ path: path.join(OUT_DIR, 'snaps', '000' + n + '.jpg'), type: 'jpeg', quality: 55 });
+    }
+  } else await wait(10700);
   await card(`<div class="eyebrow">${i.eyebrow}</div><h1>${i.title}</h1>
-    <div class="sub">ארבעה תהליכים, מההתחלה ועד הסוף</div><div class="chips"><span>${i.note}</span></div>`, 4200);
+    <div class="sub">${i.subtitle}</div><div class="chips"><span>${i.note}</span></div>`, 4200);
   await hideCard();
   await page.locator('button[type=submit]').click();
   await page.waitForURL(u => !u.pathname.startsWith('/login'), { timeout: 15000 });
@@ -536,7 +544,7 @@ CHAPTERS.s_intro = async () => {
 };
 
 CHAPTERS.s_approvals = async () => {
-  await chapter('אישורים', 'תהליך 1 · מבקשה ועד אישור מודפס', 1900);
+  await chapter('אישורים', 'מהבקשה ועד האישור המודפס', 1700);
   await page.goto(cfg.baseUrl + '/kiosk');
   await page.waitForLoadState('networkidle').catch(() => {});
   await wait(600);
@@ -567,7 +575,7 @@ CHAPTERS.s_approvals = async () => {
 };
 
 CHAPTERS.s_attendance = async () => {
-  await chapter('נוכחות', 'תהליך 2 · מהדף המודפס ועד הדוח', 1900);
+  await chapter('נוכחות', 'מהדף המודפס ועד הדוח', 1700);
   await page.goto(cfg.baseUrl + '/attendance/print');
   await page.waitForLoadState('networkidle').catch(() => {});
   await wait(500);
@@ -592,7 +600,7 @@ CHAPTERS.s_attendance = async () => {
 };
 
 CHAPTERS.s_exams = async () => {
-  await chapter('מבחנים וציונים', 'תהליך 3 · מברקוד ועד ממוצע', 1900);
+  await chapter('מבחנים וציונים', 'מהברקוד ועד הממוצע', 1700);
   await nav('/exams', 900);
   await say('לכל תלמידה ברקוד אישי בכל מבחן', 900);
   await click(page.locator('.exam-row', { hasText: 'מבחן מעשי' }).first(), 1300);
@@ -618,7 +626,7 @@ CHAPTERS.s_exams = async () => {
 };
 
 CHAPTERS.s_rooms = async () => {
-  await chapter('חדרים', 'תהליך 4 · בדיקת תפוסה ושיבוץ', 1900);
+  await chapter('חדרים ומערכת שעות', 'כל חדר, כל שעה', 1700);
   await nav('/schedule/rooms', 900);
   await say('בוחרים תאריך ושעות ובודקים אילו חדרים פנויים', 300);
   const times = page.locator('main input[type=time]');
@@ -688,7 +696,7 @@ CHAPTERS.s_outro = async () => {
 
   const SHORT = process.env.DEMO_VERSION === 'short';
   const order = SHORT
-    ? ['s_intro', 's_approvals', 's_attendance', 's_exams', 's_rooms', 's_outro']
+    ? ['s_intro', 's_attendance', 's_exams', 's_rooms', 's_approvals', 's_outro']
     : ['intro', 'home', 'students', 'teachers', 'schedule', 'calendar', 'attendance', 'exams', 'approvals', 'communication', 'management', 'equipment', 'outro'];
   for (const name of order) {
     const isIntro = name === 'intro' || name === 's_intro';
