@@ -1417,6 +1417,10 @@ export class App implements OnInit {
     interval(30000).pipe(takeUntil(this.destroy$)).subscribe(() => {
       if (this.auth.user()) this.refreshUnreadMessages(true);
     });
+    // מספר בקשות האישורים הממתינות בתפריט — מתעדכן לבד כל 30 שניות
+    interval(30000).pipe(takeUntil(this.destroy$)).subscribe(() => {
+      if (this.auth.user()) this.refreshPendingApprovals(true);
+    });
     effect(() => {
       const user = this.auth.user();
       if (user) {
@@ -1426,13 +1430,7 @@ export class App implements OnInit {
         this.api.getApprovalTypes().subscribe((t) => {
           if (this.auth.user()) this.approvalTypes = t;
         });
-        // Load pending approvals count for badge
-        if (this.auth.hasPermission('approvals', 'edit')) {
-          this.api.getApprovalRequestStats().subscribe({
-            next: stats => this.pendingApprovalsCount.set(stats.pending),
-            error: () => {}
-          });
-        }
+        this.refreshPendingApprovals();
         this.refreshAccessRequests();
         interval(30000).pipe(takeUntil(this.destroy$)).subscribe(() => {
           if (this.auth.user()) this.refreshAccessRequests(true);
@@ -1454,6 +1452,17 @@ export class App implements OnInit {
   private refreshUnreadMessages(background = false) {
     this.messages.refreshUnreadCount(background).subscribe({
       error: error => console.error('Could not refresh unread message count', error)
+    });
+  }
+
+  private refreshPendingApprovals(background = false) {
+    if (!this.auth.hasPermission('approvals', 'edit')) {
+      this.pendingApprovalsCount.set(0);
+      return;
+    }
+    this.api.getApprovalRequestStats(background).subscribe({
+      next: stats => this.pendingApprovalsCount.set(stats.pending),
+      error: () => {}
     });
   }
 

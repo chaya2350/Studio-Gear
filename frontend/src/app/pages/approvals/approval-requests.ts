@@ -1,4 +1,4 @@
-import { Component, OnInit, signal, computed } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -17,36 +17,42 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
   template: `
 <div class="page-header">
   <div>
-    <h1>בקשות אישורים</h1>
-    <p class="subtitle">זרימת עבודה: הגשה → אישור → הפקה</p>
+    <h1>{{ canReview() ? 'בקשות שהגיעו לטיפול' : 'בקשות אישורים' }}</h1>
+    <p class="subtitle" *ngIf="canReview()">כאן מופיעות בקשות האישורים שהוגשו. מאשרים או דוחים בקשה, ואחרי האישור מפיקים ומדפיסים אותה.</p>
+    <p class="subtitle" *ngIf="!canReview()">כאן רואים את הבקשות שהגשת ואת המצב של כל אחת.</p>
+    <div class="flow-steps" aria-label="שלבי הטיפול בבקשה">
+      <span>הבקשה מוגשת</span><span class="flow-arrow">←</span>
+      <span>אישור או דחייה</span><span class="flow-arrow">←</span>
+      <span>הפקה והדפסה</span>
+    </div>
   </div>
   <div class="header-actions">
-    <a *ngIf="canSubmit()" routerLink="/approvals/request" class="btn btn-primary">
-      ➕ בקשת אישור חדשה
+    <a *ngIf="canSubmit()" routerLink="/approvals/request" class="btn" [class.btn-primary]="!canReview()" [class.btn-secondary]="canReview()">
+      ➕ {{ canReview() ? 'הגשת בקשה בשם תלמידה' : 'בקשת אישור חדשה' }}
     </a>
   </div>
 </div>
 
 <!-- Stats -->
-<div class="stats-row" *ngIf="stats()">
+<div class="stats-row">
   <button class="stat-card" [class.active]="tab() === 'pending'" (click)="setTab('pending')">
-    <span class="stat-num pending">{{ stats()!.pending }}</span>
-    <span class="stat-label">ממתינות</span>
+    <span class="stat-num pending">{{ stats().pending }}</span>
+    <span class="stat-label">{{ canReview() ? 'ממתינות לטיפול' : 'ממתינות' }}</span>
   </button>
   <button class="stat-card" [class.active]="tab() === 'approved'" (click)="setTab('approved')">
-    <span class="stat-num approved">{{ stats()!.approved }}</span>
-    <span class="stat-label">אושרו</span>
+    <span class="stat-num approved">{{ stats().approved }}</span>
+    <span class="stat-label">{{ canReview() ? 'אושרו, ממתינות להפקה' : 'אושרו' }}</span>
   </button>
   <button class="stat-card" [class.active]="tab() === 'rejected'" (click)="setTab('rejected')">
-    <span class="stat-num rejected">{{ stats()!.rejected }}</span>
+    <span class="stat-num rejected">{{ stats().rejected }}</span>
     <span class="stat-label">נדחו</span>
   </button>
   <button class="stat-card" [class.active]="tab() === 'issued'" (click)="setTab('issued')">
-    <span class="stat-num issued">{{ stats()!.issued }}</span>
+    <span class="stat-num issued">{{ stats().issued }}</span>
     <span class="stat-label">הופקו</span>
   </button>
   <button class="stat-card" [class.active]="tab() === 'all'" (click)="setTab('all')">
-    <span class="stat-num all">{{ (stats()!.pending + stats()!.approved + stats()!.rejected + stats()!.issued) }}</span>
+    <span class="stat-num all">{{ (stats().pending + stats().approved + stats().rejected + stats().issued) }}</span>
     <span class="stat-label">הכל</span>
   </button>
 </div>
@@ -78,14 +84,15 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
   <div class="empty-icon">📋</div>
   <p>
     @switch (tab()) {
-      @case ('pending') { אין בקשות ממתינות }
+      @case ('pending') { אין בקשות שממתינות לטיפול }
       @case ('approved') { אין בקשות מאושרות }
       @case ('rejected') { אין בקשות שנדחו }
       @case ('issued') { אין אישורים שהופקו }
       @default { אין בקשות }
     }
   </p>
-  <a *ngIf="canSubmit()" routerLink="/approvals/request" class="btn btn-primary">הגש בקשה ראשונה</a>
+  <p *ngIf="canReview()" class="empty-hint">בקשה חדשה שתוגש תופיע כאן, והמספר ליד "אישורים" בתפריט יתעדכן.</p>
+  <a *ngIf="canSubmit() && !canReview()" routerLink="/approvals/request" class="btn btn-primary">הגשת בקשה ראשונה</a>
 </div>
 
 <!-- Requests List -->
@@ -203,6 +210,10 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 .subtitle { color: var(--text-muted); font-size: 0.9rem; margin: 0; }
 .header-actions { display: flex; gap: 10px; }
 
+.flow-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 0.8rem; color: var(--text-muted); }
+.flow-steps span:not(.flow-arrow) { background: var(--surface-2); border: 1px solid var(--border); border-radius: 20px; padding: 2px 10px; }
+.flow-arrow { color: var(--primary); font-weight: 700; }
+.empty-hint { font-size: 0.85rem; color: var(--text-muted); }
 .stats-row { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
 .stat-card {
   flex: 1; min-width: 90px; padding: 14px 10px; border: 1.5px solid var(--border);
@@ -295,13 +306,14 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 .modal-footer { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; gap: 10px; justify-content: flex-end; }
   `]
 })
-export class ApprovalRequestsComponent implements OnInit {
+export class ApprovalRequestsComponent implements OnInit, OnDestroy {
   readonly toStudyYear = toStudyYear;
 
   tab = signal<TabType>('pending');
   loading = signal(false);
   requests = signal<any[]>([]);
-  stats = signal<{ pending: number; approved: number; rejected: number; issued: number } | null>(null);
+  stats = signal<{ pending: number; approved: number; rejected: number; issued: number }>({ pending: 0, approved: 0, rejected: 0, issued: 0 });
+  private refreshTimer?: ReturnType<typeof setInterval>;
   approvalTypes = signal<any[]>([]);
   total = signal(0);
   currentPage = signal(1);
@@ -323,10 +335,20 @@ export class ApprovalRequestsComponent implements OnInit {
     this.api.getApprovalTypes().subscribe(t => this.approvalTypes.set(t));
     this.loadStats();
     this.load();
+    // בקשות חדשות מופיעות לבד, בלי לרענן את הדף
+    this.refreshTimer = setInterval(() => {
+      if (this.reviewModal()) return;
+      this.loadStats(true);
+      this.load(true);
+    }, 30000);
   }
 
-  loadStats() {
-    this.api.getApprovalRequestStats().subscribe({ next: s => this.stats.set(s), error: () => {} });
+  ngOnDestroy() {
+    clearInterval(this.refreshTimer);
+  }
+
+  loadStats(background = false) {
+    this.api.getApprovalRequestStats(background).subscribe({ next: s => this.stats.set(s), error: () => {} });
   }
 
   setTab(t: TabType) {
@@ -335,15 +357,16 @@ export class ApprovalRequestsComponent implements OnInit {
     this.load();
   }
 
-  load() {
-    this.loading.set(true);
+  load(background = false) {
+    if (!background) this.loading.set(true);
     const status = this.tab() === 'all' ? undefined : this.tab();
     this.api.getApprovalRequests({
       status,
+      q: this.filterStudent.trim() || undefined,
       type_id: this.filterTypeId ? Number(this.filterTypeId) : undefined,
       page: this.currentPage(),
       per_page: 30
-    }).subscribe({
+    }, background).subscribe({
       next: data => {
         this.requests.set(data.rows);
         this.total.set(data.total);
@@ -355,6 +378,7 @@ export class ApprovalRequestsComponent implements OnInit {
 
   onSearchInput() {
     clearTimeout(this.searchTimer);
+    this.currentPage.set(1);
     this.searchTimer = setTimeout(() => this.load(), 400);
   }
 

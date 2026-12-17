@@ -358,13 +358,15 @@ export class ApiService {
   deleteApprovalType(id: number) { return this.http.delete(`${this.base}/approval-types/${id}`); }
 
   // ── Approval Requests (Workflow) ──
-  getApprovalRequests(params: { status?: string; student_id?: string; type_id?: number; page?: number; per_page?: number } = {}) {
+  getApprovalRequests(params: { status?: string; student_id?: string; q?: string; type_id?: number; page?: number; per_page?: number } = {}, background = false) {
     const p = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') p.set(k, String(v)); });
-    return this.http.get<{ rows: any[]; total: number; page: number; per_page: number }>(`${this.base}/approval-requests?${p}`);
+    return this.http.get<{ rows: any[]; total: number; page: number; per_page: number }>(
+      `${this.base}/approval-requests?${p}`, { context: this.requestContext(background) });
   }
-  getApprovalRequestStats() {
-    return this.http.get<{ pending: number; approved: number; rejected: number; issued: number }>(`${this.base}/approval-requests/stats`);
+  getApprovalRequestStats(background = false) {
+    return this.http.get<{ pending: number; approved: number; rejected: number; issued: number }>(
+      `${this.base}/approval-requests/stats`, { context: this.requestContext(background) });
   }
   getApprovalRequest(id: number) { return this.http.get<any>(`${this.base}/approval-requests/${id}`); }
   createApprovalRequest(data: { approval_type_id: number; student_id_number: string; requester_note?: string; requires_principal?: boolean }) {
