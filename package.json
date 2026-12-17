@@ -1,0 +1,12 @@
+{
+  "name": "studio-gear",
+  "scripts": {
+    "backend": "cd backend && node index.js",
+    "frontend": "cd frontend && npx ng serve",
+    "dev": "node scripts/dev.js",
+    "test": "cd backend && npm test && cd ../frontend && npm test"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.0"
+  }
+}
