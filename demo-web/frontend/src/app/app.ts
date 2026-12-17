@@ -11,12 +11,13 @@ import { LoadingService } from './services/loading.service';
 import { BeepService } from './services/beep.service';
 import { PresenceService } from './services/presence.service';
 import { NotificationDrawerComponent } from './components/notifications/notification-drawer';
+import { DemoPromoComponent } from './components/demo-promo/demo-promo';
 import { Subject, forkJoin, interval } from 'rxjs';
 import { filter, takeUntil } from 'rxjs/operators';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, CommonModule, FormsModule, NotificationDrawerComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, CommonModule, FormsModule, NotificationDrawerComponent, DemoPromoComponent],
   template: `
     <!-- ───────────── TOPBAR ───────────── -->
     <header
@@ -464,6 +465,7 @@ import { filter, takeUntil } from 'rxjs/operators';
         <main class="container" [class.login-container]="currentPath === '/login' || currentPath === '/demo-ended'" [class.kiosk-container]="currentPath === '/kiosk'">
           <router-outlet />
         </main>
+        <app-demo-promo />
 
         <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/demo-ended' && currentPath !== '/kiosk'" class="app-footer">
           <img src="/MCP.png" alt="MCP" class="footer-logo" />
