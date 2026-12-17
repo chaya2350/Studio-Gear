@@ -13,6 +13,7 @@ import { FeesService, StudentFee } from '../../services/fees.service';
 import { formatShekels } from '../../utils/fees';
 import { FavoriteButtonComponent } from '../../components/favorite-button/favorite-button';
 import { BrandingService } from '../../services/branding.service';
+import { StudentApprovedLeaveComponent } from './student-approved-leave';
 
 interface StudentTimelineEntry {
   id: string;
@@ -46,7 +47,7 @@ function toHebrewDateLabel(dateStr: string): string {
 
 @Component({
 selector: 'app-student',
-imports: [CommonModule, FormsModule, RouterLink, StudentProfileCardComponent, FavoriteButtonComponent],
+imports: [CommonModule, FormsModule, RouterLink, StudentProfileCardComponent, FavoriteButtonComponent, StudentApprovedLeaveComponent],
 template: `
 <div *ngIf="student()" #studentProfileContent>
 <div class="page-header">
@@ -660,6 +661,7 @@ type="checkbox"
         <span *ngIf="subj.late > 0" class="stat-chip late">איחרה {{ subj.late }}</span>
         <span *ngIf="subj.excused > 0" class="stat-chip excused">חופשה מאושרת {{ subj.excused }}</span>
         <span class="stat-chip total">{{ subj.total }} שיעורים</span>
+        <span *ngIf="subjectStatus(att, subj.subject) as st" class="stat-chip" [ngClass]="'att-st-' + st.status" [title]="'סף ' + st.min_pct + '%'">{{ st.pct === null ? '—' : st.pct + '%' }}</span>
       </div>
     </div>
   </div>
@@ -683,7 +685,7 @@ type="checkbox"
     <strong>מכתבים שהופקו</strong>
     <ul *ngIf="st.letters?.length; else noLetters" style="margin:6px 0 0;padding-inline-start:20px;">
       <li *ngFor="let l of st.letters">
-        {{ l.letter_type === 'warning' ? 'מכתב התרעה' : 'מכתב נזיפה' }} · {{ l.category }}
+        {{ l.letter_type === 'warning' ? 'מכתב התרעה' : 'מכתב נזיפה' }} · {{ l.category === 'שיעור' ? 'שיעור ' + l.subject : l.category }}
         <span *ngIf="l.pct_at_issue !== null">({{ l.pct_at_issue }}%)</span>
         · {{ l.issued_at | slice:0:10 }}
         <span *ngIf="l.issued_by_name">· הופק על ידי {{ l.issued_by_name }}</span>
@@ -692,6 +694,7 @@ type="checkbox"
     <ng-template #noLetters><p class="req-note">לא הופקו מכתבים לתלמידה זו.</p></ng-template>
   </div>
 </div>
+<app-student-approved-leave [idNumber]="student()!.id_number" [leaves]="att.approved_leave || []" (changed)="loadAttendance(student()!.id_number)"></app-student-approved-leave>
 </div>
 
 <div class="card" *ngIf="familyEvents().length" style="margin-top:20px;">
@@ -1170,6 +1173,7 @@ margin-bottom: 14px; border: 1.5px solid;
 .att-pct { font-size: 2rem; font-weight: 800; min-width: 60px; text-align: center; }
 .att-text { strong { display: block; font-size: 0.9rem; } span { font-size: 0.8rem; color: var(--text-muted); } }
 .att-subjects { display: flex; flex-direction: column; gap: 8px; }
+.stat-chip.att-st-exceeded{background:#fee2e2;color:#b91c1c}.stat-chip.att-st-near{background:#fef3c7;color:#92400e}
 .att-subject-row {
 display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
 background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -1831,6 +1835,10 @@ error: () => {
 
 private gradeCategory(exam: any): 'קודש' | 'מסלול' {
 return exam.track ? 'מסלול' : 'קודש';
+}
+
+subjectStatus(att: any, subject: string) {
+return (att?.attendance_status?.subjects || []).find((s: any) => s.subject === subject) || null;
 }
 
 attendanceStatusLabel(status: string): string {

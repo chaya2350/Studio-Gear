@@ -174,6 +174,8 @@ export interface RoomCopyConflict {
   teacher_name: string | null;
 }
 
+export interface ApprovedLeave { id: number; id_number: string; from_date: string; to_date: string; reason: string; created_by_name?: string; }
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private base = '/api';
@@ -630,6 +632,12 @@ export class ApiService {
     return this.http.put<{success:boolean}>(`${this.base}/attendance/sessions/${sessionId}/records`, { records });
   }
   getStudentAttendance(id_number: string) { return this.http.get<any>(`${this.base}/students/${encodeURIComponent(id_number)}/attendance`); }
+  addApprovedLeave(id_number: string, data: { from_date: string; to_date: string; reason: string }) {
+    return this.http.post<ApprovedLeave>(`${this.base}/attendance/approved-leave/${encodeURIComponent(id_number)}`, data);
+  }
+  deleteApprovedLeave(id_number: string, leave_id: number) {
+    return this.http.delete<{ success: boolean }>(`${this.base}/attendance/approved-leave/${encodeURIComponent(id_number)}/${leave_id}`);
+  }
   getAttendanceStudentsReport() { return this.http.get<any>(`${this.base}/attendance/students-report`); }
   getStudentFamilyEventDates(id_number: string) { return this.http.get<{ events: { id: string; label: string; enabled: boolean; date: string | null }[] }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates`); }
   saveStudentFamilyEventDate(id_number: string, eventId: string, date: string | null) {
@@ -642,7 +650,7 @@ export class ApiService {
   saveAttendanceThresholds(thresholds: { kodesh_min_pct: number; track_min_pct: number; warning_margin_pct: number }) {
     return this.http.put<any>(`${this.base}/attendance/thresholds`, thresholds);
   }
-  issueAttendanceLetter(body: { id_number: string; letter_type: 'warning' | 'reprimand'; category: 'קודש' | 'מסלול' | 'כללי'; note?: string }) {
+  issueAttendanceLetter(body: { id_number: string; letter_type: 'warning' | 'reprimand'; category: 'קודש' | 'מסלול' | 'כללי' | 'שיעור'; subject?: string; note?: string; notify_student?: boolean }) {
     return this.http.post<any>(`${this.base}/attendance/letters`, body);
   }
   updateStudentParallel(id_number: string, parallel: string) {

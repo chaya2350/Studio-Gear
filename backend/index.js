@@ -48,6 +48,7 @@ const {
 const { initializeWeddings, updateDueWeddings, registerWedding, validDate } = require('./student-weddings');
 const { getFamilyLeaveSettings, saveFamilyLeaveSettings, excusedAbsenceDates, getCustomEventDates, setCustomEventDate, ensureFamilyEventDatesTable } = require('./family-event-leave');
 const attendanceReport = require('./attendance-report');
+const { initializeApprovedLeave, listApprovedLeave, addApprovedLeave, addLeaveExcuses } = require('./attendance-approved-leave');
 const {
   initializeStudentPromotionSchema,
   canUndoStudentYearPromotion,
@@ -4990,6 +4991,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS attendance_records_session_idx ON attendance_records(session_id);
   CREATE INDEX IF NOT EXISTS attendance_records_student_idx ON attendance_records(id_number);
 `);
+initializeApprovedLeave(db);
 
 const DAYS_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי'];
 
@@ -6631,11 +6633,11 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
   `).all(student.id_number, student.year, student.parallel || '');
 
   // היעדרות בחופשה לחתונה / אירוסין — מאושרת ואינה נספרת באחוזים
-  const excusedDates = excusedAbsenceDates(
-    student,
-    sessions.filter(s => s.status === 'absent').map(s => s.lesson_date),
-    getFamilyLeaveSettings(db),
-    getCustomEventDates(db, student.id_number)
+  const absentDates = sessions.filter(s => s.status === 'absent').map(s => s.lesson_date);
+  const excusedDates = addLeaveExcuses(
+    excusedAbsenceDates(student, absentDates, getFamilyLeaveSettings(db), getCustomEventDates(db, student.id_number)),
+    listApprovedLeave(db, student.id_number),
+    absentDates
   );
   for (const sess of sessions) {
     if (sess.status === 'absent' && excusedDates.has(sess.lesson_date)) {
@@ -6672,8 +6674,42 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
     by_subject: summary,
     sessions,
     // סטטוס מול סף הנוכחות (קודש / מסלול) ומכתבים שכבר הופקו
-    attendance_status: attendanceReport.getStudentAttendanceDetails(db, student)
+    attendance_status: attendanceReport.getStudentAttendanceDetails(db, student),
+    approved_leave: listApprovedLeave(db, student.id_number)
   });
+});
+
+// ── ימי חופשה מאושרים (ידני) ─────────────────────────────────
+app.get('/api/attendance/approved-leave/:id_number', (req, res) => {
+  res.json(listApprovedLeave(db, req.params.id_number));
+});
+
+app.post('/api/attendance/approved-leave/:id_number', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
+  const student = db.prepare('SELECT id_number FROM students WHERE id_number = ?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  try {
+    const leave = addApprovedLeave(db, student.id_number, req.body, req.user.id);
+    logActivity(req.user.id, 'נוספה חופשה מאושרת', 'student', student.id_number,
+      `${leave.reason}: ${leave.from_date}${leave.to_date !== leave.from_date ? ` עד ${leave.to_date}` : ''}`);
+    res.status(201).json(leave);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.delete('/api/attendance/approved-leave/:id_number/:leave_id', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
+  const leave = db.prepare('SELECT * FROM attendance_approved_leave WHERE id = ? AND id_number = ?')
+    .get(Number(req.params.leave_id), req.params.id_number);
+  if (!leave) return res.status(404).json({ error: 'החופשה לא נמצאה' });
+  db.prepare('DELETE FROM attendance_approved_leave WHERE id = ?').run(leave.id);
+  logActivity(req.user.id, 'נמחקה חופשה מאושרת', 'student', leave.id_number, leave.reason);
+  res.json({ success: true });
 });
 
 // ?? Attendance report for students (secretary / admin) ????????
@@ -6725,7 +6761,9 @@ app.post('/api/attendance/letters', (req, res) => {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
   }
   try {
-    const letter = attendanceReport.issueAttendanceLetter(db, req.body || {}, req.user.name);
+    const letter = attendanceReport.issueAttendanceLetter(db, req.body || {}, req.user.name, {
+      issuedById: req.user.id, today: todayInIsrael()
+    });
     const student = db.prepare('SELECT name FROM students WHERE id_number = ?').get(letter.id_number);
     const typeLabel = attendanceReport.LETTER_TYPES[letter.letter_type];
     logActivity(req.user.id, `הופק ${typeLabel} (${letter.category})`, 'student', letter.id_number, student?.name || '');

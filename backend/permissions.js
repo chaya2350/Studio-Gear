@@ -112,6 +112,10 @@ function getApiPermission(pathname, method) {
   if (/^\/attendance\/sessions\/[^/]+\/(absent|late|lock)\/?$/.test(pathname) && method === 'POST') {
     return { feature: 'attendance', action: 'edit' };
   }
+  // חופשה מאושרת — כמו עדכון נוכחות
+  if (/^\/attendance\/approved-leave\/[^/]+(?:\/[^/]+)?\/?$/.test(pathname) && ['POST', 'DELETE'].includes(method)) {
+    return { feature: 'attendance', action: 'edit' };
+  }
   if (/^\/attendance\/letters\/?$/.test(pathname) && method === 'POST') {
     return { feature: 'attendance', action: 'edit' };
   }

@@ -5,9 +5,10 @@ import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 
 type Category = 'קודש' | 'מסלול';
-type LetterCategory = Category | 'כללי';
+type LetterCategory = Category | 'כללי' | 'שיעור';
 type LetterType = 'warning' | 'reprimand';
-type StatusFilter = 'all' | 'exceeded' | 'near' | 'ok';
+type StatusFilter = 'all' | 'exceeded' | 'near' | 'ok' | 'lesson';
+type ViewMode = 'students' | 'lessons';
 
 const STATUS_LABEL: Record<string, string> = { exceeded: 'חרגה', near: 'כמעט', ok: 'תקינה', none: 'אין נתונים' };
 const LETTER_LABEL: Record<LetterType, string> = { warning: 'מכתב התרעה', reprimand: 'מכתב נזיפה' };
@@ -91,6 +92,40 @@ function escapeHtml(value: unknown): string {
     </p>
   </div>
 
+  <div class="seg view-toggle" role="tablist">
+    <button type="button" role="tab" [class.active]="view() === 'students'" (click)="view.set('students')">לפי תלמידות</button>
+    <button type="button" role="tab" [class.active]="view() === 'lessons'" (click)="view.set('lessons')">לפי שיעורים</button>
+  </div>
+
+  <!-- נוכחות לכל שיעור -->
+  <div class="card table-wrap" *ngIf="view() === 'lessons'">
+    <p class="req-note">אחוז הנוכחות בכל שיעור, מכל הסריקות של הכיתה ובלי ימי חופשה מאושרים. "חרגו" — תלמידות שהנוכחות שלהן בשיעור הזה מתחת לסף.</p>
+    <table>
+      <thead>
+        <tr><th>שיעור</th><th>כיתה</th><th>אחוז נוכחות</th><th>היעדרויות</th><th>חרגו</th><th>כמעט</th></tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let l of visibleLessons()">
+          <td><strong>{{ l.subject }}</strong></td>
+          <td>{{ l.class_name }}</td>
+          <td>
+            <span *ngIf="l.pct !== null; else noLessonData" class="pct" [ngClass]="'status-' + l.status">{{ l.pct }}% <small>סף {{ l.min_pct }}%</small></span>
+            <ng-template #noLessonData><span class="muted">אין נתונים</span></ng-template>
+          </td>
+          <td>{{ l.absent }}</td>
+          <td><button *ngIf="l.exceeded" type="button" class="link-btn status-exceeded" (click)="showLesson(l)">{{ l.exceeded }}</button></td>
+          <td><button *ngIf="l.near" type="button" class="link-btn status-near" (click)="showLesson(l)">{{ l.near }}</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <p *ngIf="!visibleLessons().length" class="req-note">עדיין לא נסרקה נוכחות.</p>
+  </div>
+
+  <ng-container *ngIf="view() === 'students'">
+  <p *ngIf="lessonFilter() as lf" class="req-note lesson-filter">
+    מוצגות תלמידות שחרגו או קרובות לחריגה בשיעור <strong>{{ lf.subject }}</strong> ({{ lf.class_name }}).
+    <button type="button" class="link-btn" (click)="lessonFilter.set(null)">הצגת כולן</button>
+  </p>
   <!-- סינון -->
   <div class="card filters-card">
     <div class="seg" role="group" aria-label="קטגוריה">
@@ -107,6 +142,9 @@ function escapeHtml(value: unknown): string {
       </button>
       <button type="button" [class.active]="statusFilter() === 'ok'" (click)="statusFilter.set('ok')">
         תקינות ({{ data.counts[categoryFilter()].ok }})
+      </button>
+      <button type="button" [class.active]="statusFilter() === 'lesson'" (click)="statusFilter.set('lesson')" title="תלמידות שחרגו או קרובות לחריגה בשיעור מסוים">
+        לפי שיעור ({{ lessonFlaggedCount() }})
       </button>
     </div>
     <select [ngModel]="classFilter()" (ngModelChange)="classFilter.set($event)" aria-label="כיתה">
@@ -132,7 +170,13 @@ function escapeHtml(value: unknown): string {
       </thead>
       <tbody>
         <tr *ngFor="let s of visibleStudents()">
-          <td><strong>{{ s.name }}</strong></td>
+          <td>
+            <strong>{{ s.name }}</strong>
+            <div class="lesson-flags" *ngIf="s.subjects_exceeded?.length || s.subjects_near?.length">
+              <span *ngFor="let l of s.subjects_exceeded" class="flag flag-exceeded" [title]="'סף ' + l.min_pct + '%'">{{ l.subject }} {{ l.pct }}%</span>
+              <span *ngFor="let l of s.subjects_near" class="flag flag-near" [title]="'סף ' + l.min_pct + '%'">{{ l.subject }} {{ l.pct }}%</span>
+            </div>
+          </td>
           <td>{{ s.class_name }}</td>
           <td>
             <ng-container *ngTemplateOutlet="catCell; context: { cat: s.categories['קודש'] }"></ng-container>
@@ -153,10 +197,8 @@ function escapeHtml(value: unknown): string {
             <small *ngIf="hasOverride(s)" class="muted">אישי</small>
           </td>
           <td class="letter-actions">
-            <select [value]="letterCategoryFor(s)" (change)="setLetterCategory(s, $any($event.target).value)" aria-label="קטגוריית המכתב">
-              <option value="קודש">קודש</option>
-              <option value="מסלול">מסלול</option>
-              <option value="כללי">כללי</option>
+            <select (change)="setLetterCategory(s, $any($event.target).value)" aria-label="קטגוריית המכתב">
+              <option *ngFor="let c of letterOptions(s)" [value]="c.value" [selected]="c.value === letterCategoryFor(s)">{{ c.label }}</option>
             </select>
             <button class="btn btn-secondary btn-sm" [disabled]="busyId() === s.id_number" (click)="issueLetter(s, 'warning')">מכתב התרעה</button>
             <button class="btn btn-secondary btn-sm" [disabled]="busyId() === s.id_number" (click)="issueLetter(s, 'reprimand')">מכתב נזיפה</button>
@@ -166,6 +208,7 @@ function escapeHtml(value: unknown): string {
     </table>
     <p *ngIf="!visibleStudents().length" class="req-note">אין תלמידות בסינון הנוכחי.</p>
   </div>
+  </ng-container>
 </ng-container>
 
 <ng-template #catCell let-cat="cat">
@@ -200,6 +243,13 @@ function escapeHtml(value: unknown): string {
     .letter-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .override-cell { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .override-input { width: 70px; }
+    .view-toggle { margin-bottom: 12px; }
+    .lesson-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .flag { font-size: 12px; border-radius: 6px; padding: 1px 6px; }
+    .flag-exceeded { background: #fee2e2; color: #b91c1c; }
+    .flag-near { background: #fef3c7; color: #92400e; }
+    .link-btn { background: none; border: 0; padding: 0 4px; text-decoration: underline; cursor: pointer; font: inherit; font-weight: 700; }
+    .lesson-filter { display: flex; gap: 8px; align-items: center; }
   `],
 })
 export class AttendanceStudentsComponent implements OnInit {
@@ -219,7 +269,18 @@ export class AttendanceStudentsComponent implements OnInit {
   readonly statusFilter = signal<StatusFilter>('all');
   readonly classFilter = signal('');
   readonly search = signal('');
-  readonly letterChoice = signal<Record<string, LetterCategory>>({});
+  /** 'קודש' | 'מסלול' | 'כללי' | 'שיעור:<שם השיעור>' */
+  readonly letterChoice = signal<Record<string, string>>({});
+  readonly view = signal<ViewMode>('students');
+  readonly lessonFilter = signal<{ subject: string; class_year: string; class_parallel: string | null; class_name: string } | null>(null);
+
+  readonly visibleLessons = computed(() => {
+    const cls = this.classFilter();
+    return ((this.report()?.lessons || []) as any[]).filter(l => !cls || l.class_name === cls);
+  });
+
+  readonly lessonFlaggedCount = computed(() =>
+    ((this.report()?.students || []) as any[]).filter(s => this.flaggedLessons(s).length).length);
 
   thresholdForm = { kodesh_min_pct: 80, track_min_pct: 80, warning_margin_pct: 5 };
 
@@ -240,8 +301,14 @@ export class AttendanceStudentsComponent implements OnInit {
     const status = this.statusFilter();
     const cls = this.classFilter();
     const query = this.search().trim();
+    const lesson = this.lessonFilter();
     return (data.students as any[]).filter(s => {
+      if (lesson) {
+        return s.class_year === lesson.class_year && (s.class_parallel || null) === (lesson.class_parallel || null) &&
+          this.flaggedLessons(s).some((l: any) => l.subject === lesson.subject);
+      }
       if (cls && s.class_name !== cls) return false;
+      if (status === 'lesson') return this.flaggedLessons(s).length > 0 && (!query || String(s.name || '').includes(query));
       if (query && !String(s.name || '').includes(query)) return false;
       if (status !== 'all' && s.categories[category].status !== status) return false;
       return true;
@@ -311,19 +378,42 @@ export class AttendanceStudentsComponent implements OnInit {
     return STATUS_LABEL[status] ?? '';
   }
 
-  letterCategoryFor(student: any): LetterCategory {
+  flaggedLessons(student: any): any[] {
+    return [...(student.subjects_exceeded || []), ...(student.subjects_near || [])];
+  }
+
+  letterOptions(student: any): { value: string; label: string }[] {
+    return [
+      { value: 'קודש', label: 'קודש' },
+      { value: 'מסלול', label: 'מסלול' },
+      { value: 'כללי', label: 'כללי' },
+      ...this.flaggedLessons(student).map((l: any) => ({ value: `שיעור:${l.subject}`, label: `שיעור ${l.subject}` })),
+    ];
+  }
+
+  showLesson(lesson: any): void {
+    this.lessonFilter.set({
+      subject: lesson.subject, class_year: lesson.class_year, class_parallel: lesson.class_parallel, class_name: lesson.class_name,
+    });
+    this.view.set('students');
+  }
+
+  letterCategoryFor(student: any): string {
     return this.letterChoice()[student.id_number] ?? this.defaultLetterCategory(student);
   }
 
-  setLetterCategory(student: any, value: LetterCategory): void {
+  setLetterCategory(student: any, value: string): void {
     this.letterChoice.update(choice => ({ ...choice, [student.id_number]: value }));
   }
 
-  private defaultLetterCategory(student: any): LetterCategory {
+  private defaultLetterCategory(student: any): string {
     const kodesh = student.categories['קודש'].status;
     const track = student.categories['מסלול'].status;
     if (kodesh === 'exceeded' || kodesh === 'near') return 'קודש';
     if (track === 'exceeded' || track === 'near') return 'מסלול';
+    // תקינה בקודש ובמסלול, אבל חרגה בשיעור אחד — המכתב על השיעור הזה
+    const lesson = this.flaggedLessons(student)[0];
+    if (lesson) return `שיעור:${lesson.subject}`;
     return 'כללי';
   }
 
@@ -349,9 +439,11 @@ export class AttendanceStudentsComponent implements OnInit {
   }
 
   issueLetter(student: any, type: LetterType): void {
-    const category = this.letterCategoryFor(student);
+    const choice = this.letterCategoryFor(student);
+    const subject = choice.startsWith('שיעור:') ? choice.slice('שיעור:'.length) : undefined;
+    const category = (subject ? 'שיעור' : choice) as LetterCategory;
     const confirmed = window.confirm(
-      `להפיק ${LETTER_LABEL[type]} (${category}) ל${student.name}?\nההפקה תירשם בכרטיס התלמידה.`
+      `להפיק ${LETTER_LABEL[type]} (${subject ? `שיעור ${subject}` : category}) ל${student.name}?\nההפקה תירשם בכרטיס התלמידה ותפורסם בלוח המודעות שלה.`
     );
     if (!confirmed) return;
 
@@ -361,7 +453,7 @@ export class AttendanceStudentsComponent implements OnInit {
     this.message.set('');
     this.busyId.set(student.id_number);
 
-    this.api.issueAttendanceLetter({ id_number: student.id_number, letter_type: type, category }).subscribe({
+    this.api.issueAttendanceLetter({ id_number: student.id_number, letter_type: type, category, subject }).subscribe({
       next: letter => {
         this.busyId.set(null);
         const thresholds = this.report()?.thresholds;
@@ -386,10 +478,14 @@ export class AttendanceStudentsComponent implements OnInit {
 
   private letterHtml(student: any, letter: any, type: LetterType, thresholds: any): string {
     const category: LetterCategory = letter.category;
+    const lesson = category === 'שיעור' ? this.flaggedLessons(student).find((l: any) => l.subject === letter.subject) : null;
     const minPct = category === 'קודש' ? thresholds?.kodesh_min_pct
       : category === 'מסלול' ? thresholds?.track_min_pct
+      : lesson ? lesson.min_pct
       : null;
-    const where = category === 'כללי' ? 'בכלל השיעורים' : category === 'קודש' ? 'בלימודי קודש' : 'בלימודי מסלול';
+    const where = category === 'כללי' ? 'בכלל השיעורים' : category === 'קודש' ? 'בלימודי קודש'
+      : category === 'שיעור' ? `בשיעור ${letter.subject}` : 'בלימודי מסלול';
+    const topic = category === 'שיעור' ? `שיעור ${letter.subject}` : category;
     const pct = letter.pct_at_issue ?? '—';
     const today = new Date().toLocaleDateString('he-IL');
     const label = LETTER_LABEL[type];
@@ -410,7 +506,7 @@ export class AttendanceStudentsComponent implements OnInit {
 <h1>${escapeHtml(label)}</h1>
 <p>תאריך: ${escapeHtml(today)}</p>
 <p>לכבוד התלמידה: <strong>${escapeHtml(student.name)}</strong>${student.class_name ? `, כיתה ${escapeHtml(student.class_name)}` : ''}</p>
-<p class="meta">הנדון: ${type === 'warning' ? 'התרעה' : 'נזיפה'} בשל נוכחות ${escapeHtml(category)}</p>
+<p class="meta">הנדון: ${type === 'warning' ? 'התרעה' : 'נזיפה'} בשל נוכחות ${escapeHtml(topic)}</p>
 <p>נוכחותך ${where} עומדת על <strong>${escapeHtml(pct)}%</strong>${minPct !== null && minPct !== undefined ? `, וסף הנוכחות הנדרש הוא ${escapeHtml(minPct)}%` : ''}.</p>
 <p>${escapeHtml(LETTER_TEXT[type])}</p>
 <p class="sign">בברכה,<br>המזכירות</p>

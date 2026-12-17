@@ -3,11 +3,13 @@
 // אינה נספרת, בדיוק כמו בשאר המערכת.
 
 const { excusedAbsenceDates, getFamilyLeaveSettings, getCustomEventDates, getAllCustomEventDates } = require('./family-event-leave');
+const { listApprovedLeave, allApprovedLeaveByStudent, addLeaveExcuses } = require('./attendance-approved-leave');
 
 const THRESHOLDS_KEY = 'attendance_thresholds';
 const DEFAULT_THRESHOLDS = Object.freeze({ kodesh_min_pct: 80, track_min_pct: 80, warning_margin_pct: 5 });
 const REPORT_CATEGORIES = ['קודש', 'מסלול'];
-const LETTER_CATEGORIES = [...REPORT_CATEGORIES, 'כללי'];
+// 'שיעור' — מכתב על שיעור אחד (שם השיעור נשמר בעמודה subject)
+const LETTER_CATEGORIES = [...REPORT_CATEGORIES, 'כללי', 'שיעור'];
 const LETTER_TYPES = Object.freeze({ warning: 'מכתב התרעה', reprimand: 'מכתב נזיפה' });
 
 function wholeNumber(value, field, min, max) {
@@ -89,9 +91,11 @@ function sessionsForStudent(student, data) {
 }
 
 // סיכום לתלמידה אחת לפי קודש / מסלול ולפי סף הנוכחות
-function summarizeStudent(student, sessions, thresholds, leaveSettings, customDates) {
+function summarizeStudent(student, sessions, thresholds, leaveSettings, customDates, approvedLeave = []) {
   const absentDates = sessions.filter(s => s.status === 'absent').map(s => s.lesson_date);
-  const excusedMap = excusedAbsenceDates(student, absentDates, leaveSettings, customDates);
+  const excusedMap = addLeaveExcuses(excusedAbsenceDates(student, absentDates, leaveSettings, customDates), approvedLeave, absentDates);
+  // נוכחות לכל שיעור בנפרד
+  const bySubject = new Map();
 
   const counts = Object.fromEntries(REPORT_CATEGORIES.map(c => [c, { total: 0, absent: 0, excused: 0 }]));
   let overallTotal = 0;
@@ -100,6 +104,14 @@ function summarizeStudent(student, sessions, thresholds, leaveSettings, customDa
   for (const session of sessions) {
     const category = attendanceCategory(session.subject, student.track);
     const isExcused = session.status === 'absent' && excusedMap.has(session.lesson_date);
+    const subjectName = session.subject || 'כללי';
+    if (!bySubject.has(subjectName)) bySubject.set(subjectName, { subject: subjectName, category, total: 0, absent: 0, excused: 0 });
+    const subjectCount = bySubject.get(subjectName);
+    if (isExcused) subjectCount.excused++;
+    else {
+      subjectCount.total++;
+      if (session.status === 'absent') subjectCount.absent++;
+    }
     if (isExcused) {
       if (category && counts[category]) counts[category].excused++;
       continue;
@@ -127,8 +139,18 @@ function summarizeStudent(student, sessions, thresholds, leaveSettings, customDa
     };
   }
 
+  // כל שיעור נבדק מול הסף של התחום שלו (מסלול — סף המסלול; קודש, תפילה ולא מסווג — סף הקודש)
+  const subjects = [...bySubject.values()].map(subject => {
+    const minPct = subject.category === 'מסלול' ? thresholds.track_min_pct : thresholds.kodesh_min_pct;
+    const pct = subject.total > 0 ? Math.round((1 - subject.absent / subject.total) * 100) : null;
+    return { ...subject, pct, min_pct: minPct, status: statusFor(pct, minPct, thresholds.warning_margin_pct) };
+  }).sort((a, b) => a.subject.localeCompare(b.subject, 'he'));
+
   return {
     categories,
+    subjects,
+    subjects_exceeded: subjects.filter(s => s.status === 'exceeded'),
+    subjects_near: subjects.filter(s => s.status === 'near'),
     overall_pct: overallTotal > 0 ? Math.round((1 - overallAbsent / overallTotal) * 100) : null,
     excused_days: [...excusedMap].map(([date, reason]) => ({ date, reason })),
   };
@@ -136,7 +158,7 @@ function summarizeStudent(student, sessions, thresholds, leaveSettings, customDa
 
 function letterRows(db, idNumber) {
   return db.prepare(`
-    SELECT id, id_number, letter_type, category, pct_at_issue, issued_at, issued_by_name, note
+    SELECT id, id_number, letter_type, category, subject, pct_at_issue, issued_at, issued_by_name, note
     FROM attendance_letters
     WHERE id_number = ?
     ORDER BY issued_at DESC, id DESC
@@ -187,11 +209,13 @@ function saveStudentThresholdOverride(db, idNumber, input) {
 function getStudentAttendanceDetails(db, student, data = loadAttendanceData(db)) {
   const override = getStudentThresholdOverride(db, student.id_number);
   const thresholds = effectiveThresholds(getAttendanceThresholds(db), override);
-  const summary = summarizeStudent(student, sessionsForStudent(student, data), thresholds, getFamilyLeaveSettings(db), getCustomEventDates(db, student.id_number));
+  const summary = summarizeStudent(student, sessionsForStudent(student, data), thresholds, getFamilyLeaveSettings(db),
+    getCustomEventDates(db, student.id_number), listApprovedLeave(db, student.id_number));
   return {
     thresholds,
     threshold_override: override,
     categories: summary.categories,
+    subjects: summary.subjects,
     overall_pct: summary.overall_pct,
     letters: letterRows(db, student.id_number),
   };
@@ -204,6 +228,8 @@ function buildAttendanceReport(db) {
   const leaveSettings = getFamilyLeaveSettings(db);
   const data = loadAttendanceData(db);
   const customDatesByStudent = getAllCustomEventDates(db);
+  const leaveByStudent = allApprovedLeaveByStudent(db);
+  const lessons = new Map();
 
   const lettersByStudent = new Map(db.prepare(`
     SELECT id_number, COUNT(*) AS count, MAX(issued_at) AS last_at FROM attendance_letters GROUP BY id_number
@@ -215,7 +241,25 @@ function buildAttendanceReport(db) {
     if (!sessions.length) continue;
     const override = overrides.get(student.id_number) || { kodesh_min_pct: null, track_min_pct: null };
     const thresholds = effectiveThresholds(defaults, override);
-    const summary = summarizeStudent(student, sessions, thresholds, leaveSettings, customDatesByStudent.get(student.id_number) || {});
+    const summary = summarizeStudent(student, sessions, thresholds, leaveSettings,
+      customDatesByStudent.get(student.id_number) || {}, leaveByStudent.get(student.id_number) || []);
+    // צבירה לכל שיעור בכל כיתה
+    for (const subject of summary.subjects) {
+      const key = `${subject.subject}|${student.year || ''}|${student.parallel || ''}`;
+      if (!lessons.has(key)) {
+        lessons.set(key, {
+          subject: subject.subject, category: subject.category, class_year: student.year, class_parallel: student.parallel || null,
+          class_name: student.class_name || student.year || '', students: 0, total: 0, absent: 0, excused: 0, exceeded: 0, near: 0
+        });
+      }
+      const lesson = lessons.get(key);
+      lesson.students++;
+      lesson.total += subject.total;
+      lesson.absent += subject.absent;
+      lesson.excused += subject.excused;
+      if (subject.status === 'exceeded') lesson.exceeded++;
+      if (subject.status === 'near') lesson.near++;
+    }
     const letters = lettersByStudent.get(student.id_number);
     rows.push({
       id_number: student.id_number,
@@ -226,6 +270,8 @@ function buildAttendanceReport(db) {
       class_name: student.class_name || student.year || '',
       track: student.track || null,
       categories: summary.categories,
+      subjects_exceeded: summary.subjects_exceeded,
+      subjects_near: summary.subjects_near,
       overall_pct: summary.overall_pct,
       letters_count: letters?.count || 0,
       last_letter_at: letters?.last_at || null,
@@ -246,24 +292,67 @@ function buildAttendanceReport(db) {
     for (const r of rows) counts[cat][r.categories[cat].status]++;
   }
 
-  return { thresholds: defaults, generated_at: new Date().toISOString(), averages, counts, students: rows };
+  const lessonRows = [...lessons.values()].map(lesson => {
+    const minPct = lesson.category === 'מסלול' ? defaults.track_min_pct : defaults.kodesh_min_pct;
+    const pct = lesson.total > 0 ? Math.round((1 - lesson.absent / lesson.total) * 100) : null;
+    return { ...lesson, pct, min_pct: minPct, status: statusFor(pct, minPct, defaults.warning_margin_pct) };
+  }).sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101) || a.subject.localeCompare(b.subject, 'he'));
+
+  return { thresholds: defaults, generated_at: new Date().toISOString(), averages, counts, students: rows, lessons: lessonRows };
 }
 
-function issueAttendanceLetter(db, { id_number, letter_type, category, note }, issuedByName) {
+function letterNoticeText(typeLabel, category, subject, pct, minPct) {
+  const area = category === 'שיעור' ? `בשיעור ${subject}` : category === 'כללי' ? 'בשיעורים' : `ב${category}`;
+  const numbers = pct === null || pct === undefined
+    ? ''
+    : ` אחוז הנוכחות ${area} עומד על ${pct}%${minPct ? `, והנדרש הוא ${minPct}%` : ''}.`;
+  return {
+    title: `נשלח ${typeLabel}`,
+    body: `נשלח אלייך ${typeLabel} בעניין הנוכחות ${area}.${numbers} יש לפנות למזכירות.`
+  };
+}
+
+/**
+ * מפיק מכתב. ברירת המחדל: גם מפרסם בלוח המודעות של התלמידה שנשלח מכתב (notify_student: false מבטל).
+ * category 'שיעור' דורש subject — שם שיעור שיש לתלמידה נוכחות בו.
+ */
+function issueAttendanceLetter(db, { id_number, letter_type, category, subject, note, notify_student }, issuedByName, { issuedById = null, today } = {}) {
   if (!LETTER_TYPES[letter_type]) throw new Error('סוג מכתב לא מוכר');
   if (!LETTER_CATEGORIES.includes(category)) throw new Error('קטגוריה לא מוכרת');
   const student = db.prepare('SELECT * FROM students WHERE id_number = ?').get(String(id_number || ''));
   if (!student) throw new Error('תלמידה לא נמצאה');
 
   const details = getStudentAttendanceDetails(db, student);
-  const pct = category === 'כללי' ? details.overall_pct : (details.categories[category]?.pct ?? null);
+  let pct;
+  let minPct = null;
+  let subjectName = null;
+  if (category === 'שיעור') {
+    const found = details.subjects.find(s => s.subject === String(subject || ''));
+    if (!found) throw new Error('השיעור לא נמצא בנוכחות של התלמידה');
+    subjectName = found.subject;
+    pct = found.pct;
+    minPct = found.min_pct;
+  } else {
+    pct = category === 'כללי' ? details.overall_pct : (details.categories[category]?.pct ?? null);
+    minPct = category === 'כללי' ? null : details.categories[category]?.min_pct ?? null;
+  }
   const cleanNote = String(note || '').trim().slice(0, 300) || null;
 
-  const result = db.prepare(`
-    INSERT INTO attendance_letters (id_number, letter_type, category, pct_at_issue, issued_by_name, note)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(student.id_number, letter_type, category, pct, issuedByName || null, cleanNote);
-  return db.prepare('SELECT * FROM attendance_letters WHERE id = ?').get(result.lastInsertRowid);
+  return db.transaction(() => {
+    const result = db.prepare(`
+      INSERT INTO attendance_letters (id_number, letter_type, category, subject, pct_at_issue, issued_by_name, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(student.id_number, letter_type, category, subjectName, pct, issuedByName || null, cleanNote);
+    if (notify_student !== false) {
+      const text = letterNoticeText(LETTER_TYPES[letter_type], category, subjectName, pct, minPct);
+      const noticeDate = today || new Date().toISOString().slice(0, 10);
+      db.prepare(`
+        INSERT INTO student_notices (id_number, title, body, notice_date, visibility, created_by)
+        VALUES (?, ?, ?, ?, 'all', ?)
+      `).run(student.id_number, text.title, text.body, noticeDate, issuedById);
+    }
+    return db.prepare('SELECT * FROM attendance_letters WHERE id = ?').get(result.lastInsertRowid);
+  })();
 }
 
 function ensureLettersTable(db) {
@@ -285,6 +374,8 @@ function ensureLettersTable(db) {
     );
     CREATE INDEX IF NOT EXISTS attendance_letters_student_idx ON attendance_letters(id_number);
   `);
+  const letterCols = db.prepare('PRAGMA table_info(attendance_letters)').all().map(c => c.name);
+  if (!letterCols.includes('subject')) db.exec('ALTER TABLE attendance_letters ADD COLUMN subject TEXT');
 }
 
 module.exports = {
@@ -298,5 +389,6 @@ module.exports = {
   getStudentAttendanceDetails,
   buildAttendanceReport,
   issueAttendanceLetter,
+  letterNoticeText,
   ensureLettersTable,
 };
