@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { ApiService, SavedPaymentCard } from '../../services/api.service';
+import { AuthService } from '../../services/auth.service';
 import { PaymentCardDialogComponent } from '../../components/payment-card-dialog/payment-card-dialog';
 import { loanMayCharge } from '../../utils/payment-message';
 
@@ -115,7 +116,9 @@ function localDateStr(d: Date): string {
             }
             <div class="my-approvals">
               <div class="my-approvals-title">האישורים שלי</div>
-              @if (myApprovals().length === 0) {
+              @if (!canUseApprovals()) {
+                <p class="my-approvals-empty">לחשבון הקיוסק אין הרשאה לאישורים. אפשר להפעיל אותה בניהול ← הרשאות ← "אישורים" (צפייה והוספה).</p>
+              } @else if (myApprovals().length === 0) {
                 <p class="my-approvals-empty">עדיין אין לך בקשות לאישורים</p>
               }
               @for (a of myApprovals(); track a.id) {
@@ -131,7 +134,7 @@ function localDateStr(d: Date): string {
                 <button class="kiosk-btn kiosk-btn--primary" (click)="goToEquipment()">
                   השאלת ציוד ←
                 </button>
-                <button class="kiosk-btn kiosk-btn--alt" (click)="goToApproval()">
+                <button class="kiosk-btn kiosk-btn--alt" [disabled]="!canUseApprovals()" (click)="goToApproval()">
                   בקשת אישור
                 </button>
                 <button class="kiosk-btn kiosk-btn--alt" (click)="showExams()">
@@ -1178,7 +1181,7 @@ export class KioskComponent implements OnInit, OnDestroy {
     return this.equipment().filter(e => e.category === cat);
   });
 
-  constructor(private http: HttpClient, private router: Router, private api: ApiService) {
+  constructor(private http: HttpClient, private router: Router, private api: ApiService, private auth: AuthService) {
     this.availabilityDate.set(this.todayStr);
   }
 
@@ -1435,8 +1438,14 @@ export class KioskComponent implements OnInit, OnDestroy {
     });
   });
 
+  /** חשבון הקיוסק צריך הרשאת צפייה והוספה ב"אישורים" כדי להציג ולשלוח בקשות */
+  canUseApprovals(): boolean {
+    return this.auth.hasPermission('approvals', 'view') && this.auth.hasPermission('approvals', 'create');
+  }
+
   loadMyApprovals(idNumber: string) {
     this.myApprovals.set([]);
+    if (!this.canUseApprovals()) return;
     this.http.get<{ rows: any[] }>('/api/approval-requests', { params: { student_id: idNumber, per_page: 6 } }).subscribe({
       next: res => this.myApprovals.set(res.rows || []),
       error: () => this.myApprovals.set([]),

@@ -87,6 +87,7 @@ function escapeHtml(value: unknown): string {
     <p class="req-note">
       חרגה: נוכחות מתחת לסף. כמעט: נוכחות בין הסף לבין הסף + {{ data.thresholds.warning_margin_pct }} נקודות.
       היעדרויות בחופשה מאושרת אינן נספרות.
+      לתלמידה עם סף אישי נבדק הסף האישי במקום הכללי (עמודה "סף אישי" בטבלה). שדה ריק = ברירת המחדל.
     </p>
   </div>
 
@@ -125,6 +126,7 @@ function escapeHtml(value: unknown): string {
           <th>קודש</th>
           <th>מסלול</th>
           <th>מכתבים שהופקו</th>
+          <th>סף אישי (קודש / מסלול)</th>
           <th>הפקת מכתב</th>
         </tr>
       </thead>
@@ -141,6 +143,14 @@ function escapeHtml(value: unknown): string {
           <td>
             <span>{{ s.letters_count }}</span>
             <small *ngIf="s.last_letter_at" class="muted"> (אחרון: {{ s.last_letter_at | slice:0:10 }})</small>
+          </td>
+          <td class="override-cell">
+            <input type="number" min="0" max="100" class="override-input" [placeholder]="data.thresholds.kodesh_min_pct + '%'"
+              [ngModel]="draftOf(s).kodesh" [ngModelOptions]="{ standalone: true }" (ngModelChange)="setDraft(s, 'kodesh', $event)" aria-label="סף אישי לקודש">
+            <input type="number" min="0" max="100" class="override-input" [placeholder]="data.thresholds.track_min_pct + '%'"
+              [ngModel]="draftOf(s).track" [ngModelOptions]="{ standalone: true }" (ngModelChange)="setDraft(s, 'track', $event)" aria-label="סף אישי למסלול">
+            <button class="btn btn-secondary btn-sm" [disabled]="savingOverrideId() === s.id_number" (click)="saveOverride(s)">שמירה</button>
+            <small *ngIf="hasOverride(s)" class="muted">אישי</small>
           </td>
           <td class="letter-actions">
             <select [value]="letterCategoryFor(s)" (change)="setLetterCategory(s, $any($event.target).value)" aria-label="קטגוריית המכתב">
@@ -161,7 +171,7 @@ function escapeHtml(value: unknown): string {
 <ng-template #catCell let-cat="cat">
   <span *ngIf="cat.pct !== null; else noData" class="pct" [ngClass]="'status-' + cat.status">
     {{ cat.pct }}%
-    <small>{{ statusLabel(cat.status) }}</small>
+    <small>{{ statusLabel(cat.status) }} · סף {{ cat.min_pct }}%</small>
   </span>
   <ng-template #noData><span class="muted">אין נתונים</span></ng-template>
 </ng-template>
@@ -188,6 +198,8 @@ function escapeHtml(value: unknown): string {
     .status-ok { color: #047857; }
     .muted { color: #6b7280; font-size: 12px; }
     .letter-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .override-cell { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .override-input { width: 70px; }
   `],
 })
 export class AttendanceStudentsComponent implements OnInit {
@@ -200,6 +212,8 @@ export class AttendanceStudentsComponent implements OnInit {
   readonly message = signal('');
   readonly busyId = signal<string | null>(null);
   readonly savingThresholds = signal(false);
+  readonly overrideDraft = signal<Record<string, { kodesh: number | null; track: number | null }>>({});
+  readonly savingOverrideId = signal<string | null>(null);
 
   readonly categoryFilter = signal<Category>('קודש');
   readonly statusFilter = signal<StatusFilter>('all');
@@ -250,6 +264,45 @@ export class AttendanceStudentsComponent implements OnInit {
       error: () => {
         this.error.set('לא ניתן לטעון את דוח הנוכחות. נסי שוב.');
         this.loading.set(false);
+      },
+    });
+  }
+
+  draftOf(student: any): { kodesh: number | null; track: number | null } {
+    return this.overrideDraft()[student.id_number] ?? {
+      kodesh: student.threshold_override?.kodesh_min_pct ?? null,
+      track: student.threshold_override?.track_min_pct ?? null,
+    };
+  }
+
+  setDraft(student: any, field: 'kodesh' | 'track', value: any): void {
+    const current = this.draftOf(student);
+    const parsed = value === null || value === undefined || value === '' ? null : Number(value);
+    this.overrideDraft.update(d => ({ ...d, [student.id_number]: { ...current, [field]: parsed } }));
+  }
+
+  hasOverride(student: any): boolean {
+    return student.threshold_override?.kodesh_min_pct != null || student.threshold_override?.track_min_pct != null;
+  }
+
+  saveOverride(student: any): void {
+    const draft = this.draftOf(student);
+    this.savingOverrideId.set(student.id_number);
+    this.error.set('');
+    this.message.set('');
+    this.api.saveStudentAttendanceThresholds(student.id_number, {
+      kodesh_min_pct: draft.kodesh,
+      track_min_pct: draft.track,
+    }).subscribe({
+      next: () => {
+        this.savingOverrideId.set(null);
+        this.overrideDraft.update(d => Object.fromEntries(Object.entries(d).filter(([id]) => id !== student.id_number)));
+        this.message.set(`הסף האישי של ${student.name} נשמר.`);
+        this.load();
+      },
+      error: err => {
+        this.savingOverrideId.set(null);
+        this.error.set(err?.error?.error || 'לא ניתן לשמור את הסף האישי.');
       },
     });
   }

@@ -681,7 +681,7 @@ export class ApprovalRequestsComponent implements OnInit, OnDestroy {
     return new Date(d).toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
-  canReview() { return this.auth.hasPermission('approvals', 'edit'); }
+  canReview() { return this.auth.hasPermission('approval_review'); }
   canSubmit() { return this.auth.hasPermission('approvals', 'create'); }
   isAdmin() { return this.auth.user()?.role === 'admin'; }
 

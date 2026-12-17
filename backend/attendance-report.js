@@ -144,11 +144,53 @@ function letterRows(db, idNumber) {
 }
 
 // נתונים לתלמידה בודדת — לדף התלמידה
+// סף אישי לתלמידה: ערך שאינו null גובר על ברירת המחדל הכללית
+function effectiveThresholds(defaults, override) {
+  return {
+    kodesh_min_pct: override?.kodesh_min_pct ?? defaults.kodesh_min_pct,
+    track_min_pct: override?.track_min_pct ?? defaults.track_min_pct,
+    warning_margin_pct: defaults.warning_margin_pct,
+  };
+}
+
+function getStudentThresholdOverride(db, idNumber) {
+  const row = db.prepare('SELECT kodesh_min_pct, track_min_pct FROM student_attendance_thresholds WHERE id_number = ?').get(idNumber);
+  return { kodesh_min_pct: row?.kodesh_min_pct ?? null, track_min_pct: row?.track_min_pct ?? null };
+}
+
+function getAllStudentThresholdOverrides(db) {
+  return new Map(db.prepare('SELECT id_number, kodesh_min_pct, track_min_pct FROM student_attendance_thresholds').all()
+    .map(r => [r.id_number, { kodesh_min_pct: r.kodesh_min_pct, track_min_pct: r.track_min_pct }]));
+}
+
+// null / ריק = חזרה לברירת המחדל
+function saveStudentThresholdOverride(db, idNumber, input) {
+  const optional = (value, field) => {
+    if (value === null || value === undefined || value === '') return null;
+    return wholeNumber(value, field, 0, 100);
+  };
+  const override = {
+    kodesh_min_pct: optional(input?.kodesh_min_pct, 'אחוז הנוכחות האישי בקודש'),
+    track_min_pct: optional(input?.track_min_pct, 'אחוז הנוכחות האישי במסלול'),
+  };
+  if (override.kodesh_min_pct === null && override.track_min_pct === null) {
+    db.prepare('DELETE FROM student_attendance_thresholds WHERE id_number = ?').run(idNumber);
+  } else {
+    db.prepare(`
+      INSERT INTO student_attendance_thresholds (id_number, kodesh_min_pct, track_min_pct) VALUES (?, ?, ?)
+      ON CONFLICT(id_number) DO UPDATE SET kodesh_min_pct = excluded.kodesh_min_pct, track_min_pct = excluded.track_min_pct
+    `).run(idNumber, override.kodesh_min_pct, override.track_min_pct);
+  }
+  return override;
+}
+
 function getStudentAttendanceDetails(db, student, data = loadAttendanceData(db)) {
-  const thresholds = getAttendanceThresholds(db);
+  const override = getStudentThresholdOverride(db, student.id_number);
+  const thresholds = effectiveThresholds(getAttendanceThresholds(db), override);
   const summary = summarizeStudent(student, sessionsForStudent(student, data), thresholds, getFamilyLeaveSettings(db), getCustomEventDates(db, student.id_number));
   return {
     thresholds,
+    threshold_override: override,
     categories: summary.categories,
     overall_pct: summary.overall_pct,
     letters: letterRows(db, student.id_number),
@@ -157,7 +199,8 @@ function getStudentAttendanceDetails(db, student, data = loadAttendanceData(db))
 
 // דוח כללי לכל התלמידות שיש להן שיעורים
 function buildAttendanceReport(db) {
-  const thresholds = getAttendanceThresholds(db);
+  const defaults = getAttendanceThresholds(db);
+  const overrides = getAllStudentThresholdOverrides(db);
   const leaveSettings = getFamilyLeaveSettings(db);
   const data = loadAttendanceData(db);
   const customDatesByStudent = getAllCustomEventDates(db);
@@ -170,11 +213,14 @@ function buildAttendanceReport(db) {
   for (const student of db.prepare('SELECT * FROM students').all()) {
     const sessions = sessionsForStudent(student, data);
     if (!sessions.length) continue;
+    const override = overrides.get(student.id_number) || { kodesh_min_pct: null, track_min_pct: null };
+    const thresholds = effectiveThresholds(defaults, override);
     const summary = summarizeStudent(student, sessions, thresholds, leaveSettings, customDatesByStudent.get(student.id_number) || {});
     const letters = lettersByStudent.get(student.id_number);
     rows.push({
       id_number: student.id_number,
       name: student.name,
+      threshold_override: override,
       class_year: student.year,
       class_parallel: student.parallel || null,
       class_name: student.class_name || student.year || '',
@@ -200,7 +246,7 @@ function buildAttendanceReport(db) {
     for (const r of rows) counts[cat][r.categories[cat].status]++;
   }
 
-  return { thresholds, generated_at: new Date().toISOString(), averages, counts, students: rows };
+  return { thresholds: defaults, generated_at: new Date().toISOString(), averages, counts, students: rows };
 }
 
 function issueAttendanceLetter(db, { id_number, letter_type, category, note }, issuedByName) {
@@ -222,6 +268,11 @@ function issueAttendanceLetter(db, { id_number, letter_type, category, note }, i
 
 function ensureLettersTable(db) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS student_attendance_thresholds (
+      id_number TEXT PRIMARY KEY,
+      kodesh_min_pct INTEGER,
+      track_min_pct INTEGER
+    );
     CREATE TABLE IF NOT EXISTS attendance_letters (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       id_number TEXT NOT NULL,
@@ -243,6 +294,7 @@ module.exports = {
   normalizeThresholds,
   getAttendanceThresholds,
   saveAttendanceThresholds,
+  saveStudentThresholdOverride,
   getStudentAttendanceDetails,
   buildAttendanceReport,
   issueAttendanceLetter,

@@ -1493,7 +1493,7 @@ export class App implements OnInit {
   }
 
   private refreshPendingApprovals(background = false) {
-    if (!this.auth.hasPermission('approvals', 'edit')) {
+    if (!this.auth.hasPermission('approval_review')) {
       this.pendingApprovalsCount.set(0);
       return;
     }

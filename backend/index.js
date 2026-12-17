@@ -3961,8 +3961,10 @@ app.get('/api/approval-requests', (req, res) => {
 
   // non-admin/secretary see only requests they can process
   const isStaff = ['admin','secretary','laborant'].includes(req.user.role) ||
-    perms.approvals?.edit;
-  if (!isStaff) {
+    perms.approvals?.edit || perms.approval_review?.view;
+  // הקיוסק: חשבון שרשאי להגיש בקשות רואה את הבקשות של התלמידה שהזינה ת"ז
+  const kioskStudentLookup = Boolean(studentFilter) && perms.approvals?.create;
+  if (!isStaff && !kioskStudentLookup) {
     // regular user: only their own students' requests (via coordinator_track)
     if (req.user.coordinator_track) {
       conditions.push('s.track LIKE ?');
@@ -4095,9 +4097,17 @@ app.post('/api/approval-requests', (req, res) => {
   // Notify secretaries/admins about the new request
   try {
     const student = db.prepare('SELECT name FROM students WHERE id_number = ?').get(studentId);
-    const reviewers = db.prepare(
-      "SELECT u.id FROM users u JOIN role_permissions rp ON rp.role_key = u.role WHERE rp.permission_key = 'approvals' AND rp.action = 'edit' AND rp.enabled = 1 AND u.active = 1"
-    ).all();
+    // רק מי שרשאית לאשר בקשות מקבלת התראה
+    const reviewers = db.prepare(`
+      SELECT u.id FROM users u
+      WHERE u.active = 1 AND (
+        u.role = 'admin' OR EXISTS (
+          SELECT 1 FROM role_permissions rp
+          WHERE rp.role_key = u.role AND rp.permission_key = 'approval_review'
+            AND rp.action = 'view' AND rp.enabled = 1
+        )
+      )
+    `).all();
     for (const reviewer of reviewers) {
       sendNotification(db, reviewer.id, {
         type: 'page_access_requests',
@@ -4114,7 +4124,7 @@ app.post('/api/approval-requests', (req, res) => {
 // PATCH /api/approval-requests/:id/review — approve or reject (secretary/admin)
 app.patch('/api/approval-requests/:id/review', (req, res) => {
   const perms = getUserPermissions(req.user.role);
-  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה לסקור בקשות' });
+  if (!perms.approval_review?.view) return res.status(403).json({ error: 'אין לך הרשאה לאשר בקשות אישור' });
 
   const id = Number(req.params.id);
   const decision = req.body?.decision; // 'approved' | 'rejected'
@@ -4151,7 +4161,7 @@ app.patch('/api/approval-requests/:id/review', (req, res) => {
 // PATCH /api/approval-requests/:id/issue — mark as issued (after printing)
 app.patch('/api/approval-requests/:id/issue', (req, res) => {
   const perms = getUserPermissions(req.user.role);
-  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה' });
+  if (!perms.approval_review?.view) return res.status(403).json({ error: 'אין לך הרשאה להפיק אישורים' });
 
   const id = Number(req.params.id);
   const request = db.prepare('SELECT * FROM approval_requests WHERE id = ?').get(id);
@@ -4257,6 +4267,13 @@ db.prepare(`
     AND template LIKE '%תשפ"ו%'
 `).run();
 
+// סוג "אישור כללי" — לבקשות "אחר" שתלמידות שולחות מהקיוסק
+if (!db.prepare("SELECT id FROM approval_types WHERE name = 'אישור כללי'").get()) {
+  db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)').run(
+    'אישור כללי',
+    'לכל המעוניין,\n\nהריני לאשר כי {{שם}}, ת.ז. {{תז}},\nהיא תלמידה במוסדנו בשנת הלימודים {{שנה}}.\n\nבברכה,\nההנהלה',
+    'secretary', 'regular');
+}
 approvalAssets.initializeApprovalAssetsSchema(db, name => fs.existsSync(path.join(signaturesDir, name)));
 approvalRequests.initializeApprovalRequestsSchema(db);
 
@@ -6681,6 +6698,23 @@ app.put('/api/attendance/thresholds', (req, res) => {
     const thresholds = attendanceReport.saveAttendanceThresholds(db, req.body);
     logActivity(req.user.id, 'עודכנו ספי הנוכחות (קודש / מסלול)', 'settings', 'attendance_thresholds');
     res.json(thresholds);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// סף נוכחות אישי לתלמידה (קודש / מסלול). ערך ריק = ברירת המחדל הכללית
+app.put('/api/students/:id_number/attendance-thresholds', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
+  const student = db.prepare('SELECT id_number, name FROM students WHERE id_number = ?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  try {
+    const override = attendanceReport.saveStudentThresholdOverride(db, student.id_number, req.body || {});
+    logActivity(req.user.id, 'עודכן סף נוכחות אישי', 'student', student.id_number,
+      `קודש: ${override.kodesh_min_pct ?? 'ברירת מחדל'}, מסלול: ${override.track_min_pct ?? 'ברירת מחדל'}`);
+    res.json(override);
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
