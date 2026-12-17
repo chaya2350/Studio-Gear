@@ -5,6 +5,6 @@
   "institutionCode": "000000",
   "principalSignoff": "המנהלת",
   "samples": [
-    "loan"
+    "loan", "exam", "grades", "teacher", "attendance"
   ]
 }
