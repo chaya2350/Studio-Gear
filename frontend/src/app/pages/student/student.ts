@@ -678,6 +678,15 @@ type="checkbox"
 </div>
 </div>
 
+<div class="card" *ngIf="familyEvents().length" style="margin-top:20px;">
+  <div class="section-title">💍 אירועים משפחתיים</div>
+  <p class="req-note">תאריכי אירועים לסוגי החופשה שהוגדרו בהגדרות המערכת. לפי התאריך נקבעות היעדרויות מאושרות.</p>
+  <div *ngFor="let ev of familyEvents()" style="display:flex;gap:10px;align-items:center;margin-top:8px;">
+    <span style="min-width:140px;">{{ ev.label }}</span>
+    <input type="date" [ngModel]="ev.date" [ngModelOptions]="{ standalone: true }" (ngModelChange)="saveFamilyEventDate(ev, $event)">
+  </div>
+</div>
+
 <div class="card student-timeline-card">
   <div class="section-title">ציר זמן</div>
   <p *ngIf="activityError()" class="req-note" role="alert">{{ activityError() }}</p>
@@ -1723,7 +1732,26 @@ saveColorPrint() {
   });
 }
 
+familyEvents = signal<{ id: string; label: string; enabled: boolean; date: string | null }[]>([]);
+
+loadFamilyEvents(id_number: string) {
+this.api.getStudentFamilyEventDates(id_number).subscribe({
+next: res => this.familyEvents.set(res.events.filter(ev => ev.enabled || ev.date)),
+error: () => this.familyEvents.set([])
+});
+}
+
+saveFamilyEventDate(ev: { id: string }, value: string | null) {
+const id_number = this.student()?.id_number;
+if (!id_number) return;
+this.api.saveStudentFamilyEventDate(id_number, ev.id, value || null).subscribe({
+next: () => this.loadFamilyEvents(id_number),
+error: () => this.loadFamilyEvents(id_number)
+});
+}
+
 loadAttendance(id_number: string) {
+this.loadFamilyEvents(id_number);
 this.api.getStudentAttendance(id_number).subscribe({
 next: att => this.attendance.set(att),
 error: () => {

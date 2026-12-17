@@ -8,7 +8,8 @@ const EVENT_LABELS = { wedding: 'חתונה', engagement: 'אירוסין' };
 
 const DEFAULT_SETTINGS = Object.freeze({
   wedding: { enabled: false, days_before: 7, days_after: 7, until_wedding: false, max_days: null },
-  engagement: { enabled: false, days_before: 0, days_after: 6, until_wedding: false, max_days: 2 }
+  engagement: { enabled: false, days_before: 0, days_after: 6, until_wedding: false, max_days: 2 },
+  custom: []
 });
 
 function cloneDefaults() {
@@ -40,12 +41,81 @@ function normalizeRule(input, eventKey) {
   };
 }
 
+const MAX_CUSTOM_EVENTS = 20;
+const CUSTOM_ID_PATTERN = /^[a-z0-9_-]{1,40}$/;
+
+// סוג אירוע נוסף שהמזכירה מגדירה (למשל: לידה, אבל). התאריך נקבע לכל תלמידה בנפרד.
+function normalizeCustomRule(input, seenIds) {
+  const rule = input && typeof input === 'object' ? input : {};
+  const id = String(rule.id || '').trim();
+  if (!CUSTOM_ID_PATTERN.test(id)) throw new Error('מזהה סוג החופשה לא תקין');
+  if (seenIds.has(id)) throw new Error('סוג חופשה כפול');
+  seenIds.add(id);
+  const label = String(rule.label || '').trim();
+  if (!label || label.length > 40) throw new Error('שם סוג החופשה צריך להיות בין תו אחד ל־40 תווים');
+  const untilWedding = Boolean(rule.until_wedding);
+  return {
+    id,
+    label,
+    enabled: Boolean(rule.enabled),
+    days_before: wholeNumber(rule.days_before ?? 0, `ימים לפני ${label}`, { min: 0, max: MAX_RANGE_DAYS }),
+    days_after: untilWedding
+      ? 0
+      : wholeNumber(rule.days_after ?? 0, `ימים אחרי ${label}`, { min: 0, max: MAX_RANGE_DAYS }),
+    until_wedding: untilWedding,
+    max_days: wholeNumber(rule.max_days, `מספר ימי החופש ל${label}`, { min: 1, max: MAX_RANGE_DAYS, allowEmpty: true })
+  };
+}
+
 function normalizeFamilyLeaveSettings(input) {
   const source = input && typeof input === 'object' ? input : {};
+  if (source.custom !== undefined && !Array.isArray(source.custom)) throw new Error('רשימת סוגי החופשה אינה תקינה');
+  if ((source.custom || []).length > MAX_CUSTOM_EVENTS) throw new Error(`ניתן להגדיר עד ${MAX_CUSTOM_EVENTS} סוגי חופשה נוספים`);
+  const seenIds = new Set(['wedding', 'engagement']);
   return {
     wedding: normalizeRule(source.wedding, 'wedding'),
-    engagement: normalizeRule(source.engagement, 'engagement')
+    engagement: normalizeRule(source.engagement, 'engagement'),
+    custom: (source.custom || []).map(rule => normalizeCustomRule(rule, seenIds))
   };
+}
+
+// תאריכי האירועים הנוספים של תלמידה: { [id]: 'YYYY-MM-DD' }
+function getCustomEventDates(db, idNumber) {
+  const rows = db.prepare('SELECT event_id, event_date FROM student_family_event_dates WHERE id_number = ?').all(idNumber);
+  return Object.fromEntries(rows.map(r => [r.event_id, r.event_date]));
+}
+
+function getAllCustomEventDates(db) {
+  const byStudent = new Map();
+  for (const r of db.prepare('SELECT id_number, event_id, event_date FROM student_family_event_dates').all()) {
+    if (!byStudent.has(r.id_number)) byStudent.set(r.id_number, {});
+    byStudent.get(r.id_number)[r.event_id] = r.event_date;
+  }
+  return byStudent;
+}
+
+function setCustomEventDate(db, idNumber, eventId, date) {
+  if (date === null || date === undefined || date === '') {
+    db.prepare('DELETE FROM student_family_event_dates WHERE id_number = ? AND event_id = ?').run(idNumber, eventId);
+    return null;
+  }
+  if (!isIsoDate(date)) throw new Error('תאריך לא תקין');
+  db.prepare(`
+    INSERT INTO student_family_event_dates (id_number, event_id, event_date) VALUES (?, ?, ?)
+    ON CONFLICT(id_number, event_id) DO UPDATE SET event_date = excluded.event_date
+  `).run(idNumber, eventId, date);
+  return date;
+}
+
+function ensureFamilyEventDatesTable(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS student_family_event_dates (
+      id_number TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      PRIMARY KEY (id_number, event_id)
+    );
+  `);
 }
 
 function getFamilyLeaveSettings(db) {
@@ -95,22 +165,22 @@ function leaveRange(rule, eventDate, weddingDate) {
  * לתאריכים שבהם ההיעדרות מאושרת. המכסה (max_days) נספרת בימים שונים,
  * לפי סדר כרונולוגי. יום שאושר בזכות החתונה אינו נגרע ממכסת האירוסין.
  */
-function excusedAbsenceDates(student, absenceDates, settings) {
+function excusedAbsenceDates(student, absenceDates, settings, customDates = {}) {
   const excused = new Map();
   const dates = [...new Set(absenceDates.filter(isIsoDate))].sort();
   const events = [
-    ['wedding', student?.wedding_date],
-    ['engagement', student?.engagement_date]
+    { label: EVENT_LABELS.wedding, rule: settings?.wedding, eventDate: student?.wedding_date },
+    { label: EVENT_LABELS.engagement, rule: settings?.engagement, eventDate: student?.engagement_date },
+    ...(settings?.custom || []).map(rule => ({ label: rule.label, rule, eventDate: customDates?.[rule.id] })),
   ];
-  for (const [eventKey, eventDate] of events) {
-    const rule = settings?.[eventKey];
+  for (const { label, rule, eventDate } of events) {
     const range = leaveRange(rule, eventDate, student?.wedding_date);
     if (!range) continue;
     let used = 0;
     for (const date of dates) {
       if (date < range.from || date > range.to || excused.has(date)) continue;
       if (rule.max_days && used >= rule.max_days) break;
-      excused.set(date, EVENT_LABELS[eventKey]);
+      excused.set(date, label);
       used++;
     }
   }
@@ -123,5 +193,9 @@ module.exports = {
   getFamilyLeaveSettings,
   saveFamilyLeaveSettings,
   excusedAbsenceDates,
+  getCustomEventDates,
+  getAllCustomEventDates,
+  setCustomEventDate,
+  ensureFamilyEventDatesTable,
   leaveRange
 };

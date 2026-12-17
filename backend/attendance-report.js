@@ -2,7 +2,7 @@
 // וגיבוי של מכתבי התרעה / נזיפה שהופקו. היעדרות בחופשה מאושרת (חתונה / אירוסין)
 // אינה נספרת, בדיוק כמו בשאר המערכת.
 
-const { excusedAbsenceDates, getFamilyLeaveSettings } = require('./family-event-leave');
+const { excusedAbsenceDates, getFamilyLeaveSettings, getCustomEventDates, getAllCustomEventDates } = require('./family-event-leave');
 
 const THRESHOLDS_KEY = 'attendance_thresholds';
 const DEFAULT_THRESHOLDS = Object.freeze({ kodesh_min_pct: 80, track_min_pct: 80, warning_margin_pct: 5 });
@@ -89,9 +89,9 @@ function sessionsForStudent(student, data) {
 }
 
 // סיכום לתלמידה אחת לפי קודש / מסלול ולפי סף הנוכחות
-function summarizeStudent(student, sessions, thresholds, leaveSettings) {
+function summarizeStudent(student, sessions, thresholds, leaveSettings, customDates) {
   const absentDates = sessions.filter(s => s.status === 'absent').map(s => s.lesson_date);
-  const excusedMap = excusedAbsenceDates(student, absentDates, leaveSettings);
+  const excusedMap = excusedAbsenceDates(student, absentDates, leaveSettings, customDates);
 
   const counts = Object.fromEntries(REPORT_CATEGORIES.map(c => [c, { total: 0, absent: 0, excused: 0 }]));
   let overallTotal = 0;
@@ -146,7 +146,7 @@ function letterRows(db, idNumber) {
 // נתונים לתלמידה בודדת — לדף התלמידה
 function getStudentAttendanceDetails(db, student, data = loadAttendanceData(db)) {
   const thresholds = getAttendanceThresholds(db);
-  const summary = summarizeStudent(student, sessionsForStudent(student, data), thresholds, getFamilyLeaveSettings(db));
+  const summary = summarizeStudent(student, sessionsForStudent(student, data), thresholds, getFamilyLeaveSettings(db), getCustomEventDates(db, student.id_number));
   return {
     thresholds,
     categories: summary.categories,
@@ -160,6 +160,7 @@ function buildAttendanceReport(db) {
   const thresholds = getAttendanceThresholds(db);
   const leaveSettings = getFamilyLeaveSettings(db);
   const data = loadAttendanceData(db);
+  const customDatesByStudent = getAllCustomEventDates(db);
 
   const lettersByStudent = new Map(db.prepare(`
     SELECT id_number, COUNT(*) AS count, MAX(issued_at) AS last_at FROM attendance_letters GROUP BY id_number
@@ -169,7 +170,7 @@ function buildAttendanceReport(db) {
   for (const student of db.prepare('SELECT * FROM students').all()) {
     const sessions = sessionsForStudent(student, data);
     if (!sessions.length) continue;
-    const summary = summarizeStudent(student, sessions, thresholds, leaveSettings);
+    const summary = summarizeStudent(student, sessions, thresholds, leaveSettings, customDatesByStudent.get(student.id_number) || {});
     const letters = lettersByStudent.get(student.id_number);
     rows.push({
       id_number: student.id_number,

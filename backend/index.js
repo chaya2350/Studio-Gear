@@ -41,7 +41,7 @@ const {
   registerTeacherSpecializationRoutes, validateSpecializationInput
 } = require('./teacher-specializations');
 const { initializeWeddings, updateDueWeddings, registerWedding, validDate } = require('./student-weddings');
-const { getFamilyLeaveSettings, saveFamilyLeaveSettings, excusedAbsenceDates } = require('./family-event-leave');
+const { getFamilyLeaveSettings, saveFamilyLeaveSettings, excusedAbsenceDates, getCustomEventDates, setCustomEventDate, ensureFamilyEventDatesTable } = require('./family-event-leave');
 const attendanceReport = require('./attendance-report');
 const {
   initializeStudentPromotionSchema,
@@ -4720,6 +4720,7 @@ db.exec(`
 `);
 
 attendanceReport.ensureLettersTable(db);
+ensureFamilyEventDatesTable(db);
 
 // Attendance sessions: one per teacher-class-date event
 db.exec(`
@@ -6398,7 +6399,8 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
   const excusedDates = excusedAbsenceDates(
     student,
     sessions.filter(s => s.status === 'absent').map(s => s.lesson_date),
-    getFamilyLeaveSettings(db)
+    getFamilyLeaveSettings(db),
+    getCustomEventDates(db, student.id_number)
   );
   for (const sess of sessions) {
     if (sess.status === 'absent' && excusedDates.has(sess.lesson_date)) {
@@ -6476,6 +6478,32 @@ app.post('/api/attendance/letters', (req, res) => {
     const typeLabel = attendanceReport.LETTER_TYPES[letter.letter_type];
     logActivity(req.user.id, `הופק ${typeLabel} (${letter.category})`, 'student', letter.id_number, student?.name || '');
     res.json(letter);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// סוגי חופשה נוספים: תאריך האירוע של כל תלמידה
+app.get('/api/students/:id_number/family-event-dates', (req, res) => {
+  const student = db.prepare('SELECT id_number FROM students WHERE id_number=?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  const dates = getCustomEventDates(db, student.id_number);
+  res.json({
+    events: getFamilyLeaveSettings(db).custom.map(rule => ({
+      id: rule.id, label: rule.label, enabled: rule.enabled, date: dates[rule.id] || null
+    }))
+  });
+});
+
+app.put('/api/students/:id_number/family-event-dates/:eventId', (req, res) => {
+  const student = db.prepare('SELECT id_number, name FROM students WHERE id_number=?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  const rule = getFamilyLeaveSettings(db).custom.find(r => r.id === req.params.eventId);
+  if (!rule) return res.status(404).json({ error: 'סוג החופשה לא נמצא' });
+  try {
+    const date = setCustomEventDate(db, student.id_number, rule.id, req.body?.date ?? null);
+    logActivity(req.user.id, `עודכן תאריך ${rule.label}`, 'student', student.id_number, date || 'הוסר');
+    res.json({ date });
   } catch (error) {
     res.status(400).json({ error: error.message });
   }

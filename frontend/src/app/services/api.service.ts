@@ -596,6 +596,10 @@ export class ApiService {
   }
   getStudentAttendance(id_number: string) { return this.http.get<any>(`${this.base}/students/${encodeURIComponent(id_number)}/attendance`); }
   getAttendanceStudentsReport() { return this.http.get<any>(`${this.base}/attendance/students-report`); }
+  getStudentFamilyEventDates(id_number: string) { return this.http.get<{ events: { id: string; label: string; enabled: boolean; date: string | null }[] }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates`); }
+  saveStudentFamilyEventDate(id_number: string, eventId: string, date: string | null) {
+    return this.http.put<{ date: string | null }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates/${encodeURIComponent(eventId)}`, { date });
+  }
   getAttendanceThresholds() { return this.http.get<any>(`${this.base}/attendance/thresholds`); }
   saveAttendanceThresholds(thresholds: { kodesh_min_pct: number; track_min_pct: number; warning_margin_pct: number }) {
     return this.http.put<any>(`${this.base}/attendance/thresholds`, thresholds);
