@@ -9,6 +9,9 @@ const bwipjs = require('bwip-js');
 const multer = require('multer');
 const XLSX = require('xlsx');
 const { createLoginRateLimiter } = require('./login-rate-limit');
+const { getBranding, publicBranding, isDemoMode } = require('./branding');
+const branding = getBranding();
+const demoMode = isDemoMode();
 const { createHash, randomBytes } = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const { hashPassword, verifyPassword, initializeAuthSchema, sessionCookie: makeSessionCookie, SESSION_SECONDS } = require('./auth-utils');
@@ -143,6 +146,9 @@ app.use((req, res, next) => {
   next();
 });
 
+// Logo, letterhead, landing screenshots and sample files come from the institution's branding folder
+app.use(express.static(branding.publicDir));
+
 const frontendDir = path.join(__dirname, '../frontend/dist/frontend/browser');
 if (fs.existsSync(frontendDir)) {
   app.use(express.static(frontendDir));
@@ -262,6 +268,10 @@ function authorizePermission(req, res, next) {
   }
   next();
 }
+
+app.get('/api/branding', (_req, res) => {
+  res.json(publicBranding(branding, demoMode));
+});
 
 app.get('/api/auth/google-config', (_req, res) => {
   res.json({ enabled: Boolean(googleClientId), clientId: googleClientId || null });
@@ -4113,7 +4123,7 @@ const singleExists = db.prepare("SELECT id FROM approval_types WHERE type='singl
 if (!singleExists) {
   db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)').run(
     'אישור רווקה',
-    'מוסד לימודים: סמינר גור ירושלים\nשנת לימודים: {{שנה}}\n\nמאשרים בזאת כי הגב\' {{שם}}, ת.ז. {{תז}},\nילידת {{תאריך לידה}}, המתגוררת ב{{כתובת}},\nהינה תלמידה במוסדנו במסלול {{מסלול}}\nולמיטב ידיעתנו הינה רווקה.\n\nהאישור ניתן לפי בקשתה לצורך הגשה לרשויות.',
+    `מוסד לימודים: ${branding.name}\nשנת לימודים: {{שנה}}\n\nמאשרים בזאת כי הגב\' {{שם}}, ת.ז. {{תז}},\nילידת {{תאריך לידה}}, המתגוררת ב{{כתובת}},\nהינה תלמידה במוסדנו במסלול {{מסלול}}\nולמיטב ידיעתנו הינה רווקה.\n\nהאישור ניתן לפי בקשתה לצורך הגשה לרשויות.`,
     'principal', 'single');
 }
 
@@ -4122,14 +4132,14 @@ const approvalCount = db.prepare('SELECT COUNT(*) as c FROM approval_types').get
 if (approvalCount === 0) {
   const ins = db.prepare('INSERT INTO approval_types (name, template, signature) VALUES (?, ?, ?)');
   ins.run('אישור נוכחות',
-    'לכל המעוניין,\n\nהנני לאשר שהתלמידה:\n\n{{שם}}\nמספר זהות: {{תז}}\nסטודנטית במוסדנו\nבשנת הלימודים {{שנה}}\nבסמינר גור ירושלים',
+    `לכל המעוניין,\n\nהנני לאשר שהתלמידה:\n\n{{שם}}\nמספר זהות: {{תז}}\nסטודנטית במוסדנו\nבשנת הלימודים {{שנה}}\nב${branding.name}`,
     'principal');
   ins.run('אישור לימודים',
     'לכל המעוניין,\n\nהרני לאשר בי התלמידה: {{שם}} מס\' ת.ז: {{תז}}\nלומדת כתלמידה מן המנין במוסדנו\nבין השנים: {{שנה}}\nבמגמת: {{מסלול}}\nבס"ך כולל של 2100 שעות\ל"הנ זכאית לדיפלמה מטעם מה"ט לאחר שתגיש פרויקט גמר.\n\nבברכה,\nההנהלה',
     'principal');
   db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)').run(
     'אישור 12 שנות לימוד',
-    'לכל המעוניין,\n\nהתלמידה-{{שם}}\nמס\' זהות-{{תז}}\nסיימה במוסדנו, סמינר גור ירושלים\nאת 12 שנות תיכון בשנת {{שנה}},\nסמל מוסד 142075.\n\nבברכה,\nהמנהלת-גב\' דינה כהן',
+    `לכל המעוניין,\n\nהתלמידה-{{שם}}\nמס\' זהות-{{תז}}\nסיימה במוסדנו, ${branding.name}\nאת 12 שנות תיכון בשנת {{שנה}},\nסמל מוסד ${branding.institutionCode}.\n\nבברכה,\n${branding.principalSignoff}`,
     'principal', 'regular');
 }
 

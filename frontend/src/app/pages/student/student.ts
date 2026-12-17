@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, ViewChild, signal, computed } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, signal, computed, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -12,6 +12,7 @@ import { ActivityItem, WorkspaceService } from '../../services/workspace.service
 import { FeesService, StudentFee } from '../../services/fees.service';
 import { formatShekels } from '../../utils/fees';
 import { FavoriteButtonComponent } from '../../components/favorite-button/favorite-button';
+import { BrandingService } from '../../services/branding.service';
 
 interface StudentTimelineEntry {
   id: string;
@@ -1187,6 +1188,7 @@ border-radius: 12px; padding: 3px 10px; font-size: 0.78rem; font-weight: 700;
 `]
 })
 export class StudentComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
 @ViewChild('studentProfileContent') private studentProfileContent?: ElementRef<HTMLElement>;
 
 student = signal<Student | null>(null);
@@ -1791,7 +1793,7 @@ const attendanceRows: (string | number)[][] = [
   ]),
 ];
 const workbook = new ExcelJS.Workbook();
-workbook.creator = 'סמינר גור';
+workbook.creator = this.brand.shortName();
 workbook.subject = 'גיליון ציונים ונוכחות';
 const loadBarcode = async (url: string) => {
   const response = await fetch(url, { credentials: 'include' });
@@ -1905,7 +1907,7 @@ th{background:#174e3c;color:white;font-weight:700}tbody tr:nth-child(even){backg
 @media print{.sheet{max-width:none;margin:0;padding:0;border:0;border-radius:0}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 @media(max-width:600px){.sheet{margin:10px;padding:18px}.student-info{grid-template-columns:repeat(2,1fr)}}
 </style></head><body><main class="sheet">
-<header class="brand"><img src="/logo.png" alt="לוגו הסמינר"><div><div class="brand-name">סמינר גור</div><h1>גיליון ציונים ונוכחות</h1><p class="subtitle">דוח אישי לתלמידה · נכון לתאריך ${escapeHtml(asOfDate)}</p></div></header>
+<header class="brand"><img src="/logo.png" alt="לוגו הסמינר"><div><div class="brand-name">${escapeHtml(this.brand.shortName())}</div><h1>גיליון ציונים ונוכחות</h1><p class="subtitle">דוח אישי לתלמידה · נכון לתאריך ${escapeHtml(asOfDate)}</p></div></header>
 <section class="student-info">
 <div class="info"><span>שם התלמידה</span><strong>${escapeHtml(student.name)}</strong></div>
 <div class="info"><span>תעודת זהות</span><strong>${escapeHtml(student.id_number)}</strong></div>
@@ -1917,7 +1919,7 @@ th{background:#174e3c;color:white;font-weight:700}tbody tr:nth-child(even){backg
 <h2>ציוני קודש</h2><table><thead><tr><th>מקצוע</th><th>מבחן</th><th>ברקוד</th><th>תאריך</th><th>ציון</th></tr></thead><tbody>${gradeRows('קודש') || '<tr><td colspan="5">אין ציונים</td></tr>'}</tbody></table>
 <h2>ציוני מסלול</h2><table><thead><tr><th>מקצוע</th><th>מבחן</th><th>ברקוד</th><th>תאריך</th><th>ציון</th></tr></thead><tbody>${gradeRows('מסלול') || '<tr><td colspan="5">אין ציונים</td></tr>'}</tbody></table>
 <h2>נוכחות קודש, מסלול ותפילה</h2><table><thead><tr><th>תחום</th><th>שיעורים</th><th>היעדרויות</th><th>איחורים</th><th>אחוז נוכחות</th></tr></thead><tbody>${attendanceRows}</tbody></table>
-<footer class="footer">סמינר גור</footer>
+<footer class="footer">${escapeHtml(this.brand.shortName())}</footer>
 </main><script>window.onload=async()=>{try{await Promise.all([...document.querySelectorAll('.barcode-image')].map(img=>img.decode()));window.print()}catch{alert('לא ניתן לטעון את הברקודים. בדקי את החיבור ונסי שוב.')}}</script></body></html>`);
 printWindow.document.close();
 }

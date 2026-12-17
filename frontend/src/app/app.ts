@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit, effect, signal } from '@angular/core';
+import { Component, HostListener, OnInit, effect, signal, inject } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -13,6 +13,7 @@ import { PresenceService } from './services/presence.service';
 import { NotificationDrawerComponent } from './components/notifications/notification-drawer';
 import { Subject, forkJoin, interval } from 'rxjs';
 import { filter, takeUntil } from 'rxjs/operators';
+import { BrandingService } from './services/branding.service';
 
 @Component({
   selector: 'app-root',
@@ -35,8 +36,8 @@ import { filter, takeUntil } from 'rxjs/operators';
 
       <!-- Brand -->
       <a routerLink="/" class="topbar-brand" (dblclick)="showLogoEncouragement($event)">
-        <img src="/logo.png" class="topbar-logo" alt="לוגו סמינר גור" />
-        <span class="topbar-title">סמינר גור</span>
+        <img src="/logo.png" class="topbar-logo" [alt]="'לוגו ' + brand.shortName()" />
+        <span class="topbar-title">{{ brand.shortName() }}</span>
       </a>
 
       <!-- Global search -->
@@ -1061,6 +1062,7 @@ import { filter, takeUntil } from 'rxjs/operators';
   ],
 })
 export class App implements OnInit {
+  protected readonly brand = inject(BrandingService);
   currentPath = '';
   currentQuery = '';
   approvalTypes: any[] = [];

@@ -1,8 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, OnInit, signal, ViewChild } from '@angular/core';
+import { Component, ElementRef, OnInit, signal, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { BrandingService } from '../../services/branding.service';
 
 interface GoogleCredentialResponse {
   credential: string;
@@ -48,7 +49,7 @@ selector: 'app-login',
 imports: [CommonModule, FormsModule],
 template: `
 <section class="login-card">
-<img src="/logo.png" alt="לוגו סמינר גור" />
+<img src="/logo.png" [alt]="'לוגו ' + brand.shortName()" />
 <h1>כניסה למערכת</h1>
 <p>{{ loginGreeting }}</p>
 <form (ngSubmit)="submit()">
@@ -168,6 +169,7 @@ justify-content: center;
 ],
 })
 export class LoginComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
 @ViewChild('googleButton', { static: true }) googleButton!: ElementRef<HTMLDivElement>;
 email = '';
 password = '';
