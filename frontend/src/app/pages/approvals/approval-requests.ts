@@ -7,6 +7,7 @@ import { AuthService } from '../../services/auth.service';
 import { formatHebrewDate } from './hebrew-date';
 import { toStudyYear } from './study-year';
 import { printApprovalDocument } from './print-document';
+import { approvalBackgroundUrl, signaturesHtml, SIGNATURES_PRINT_CSS } from './approval-print-assets';
 
 type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 
@@ -436,8 +437,8 @@ export class ApprovalRequestsComponent implements OnInit {
     const dateHe = today.toLocaleDateString('he-IL');
     const hebrewDate = formatHebrewDate(today);
     const assetUrl = (p: string) => new URL(p, window.location.origin).href;
-    const sig = req.approval_signature === 'principal' ? '/api/signatures/principal' : '/api/signatures/secretary';
-    const sigName = req.approval_signature === 'principal' ? 'המנהלת' : 'המזכירות';
+    // החתימות והרקע נלקחים מההגדרה העדכנית של סוג האישור
+    const type = this.approvalTypes().find(t => t.id === req.approval_type_id);
     const bodyHtml = this.renderTemplate(req);
 
     const win = window.open('', '_blank', 'width=800,height=900');
@@ -460,13 +461,11 @@ html,body{width:148mm;height:210mm;margin:0}
 .ap-title{font-size:1.45rem;font-weight:900;text-align:center;margin-bottom:5mm;color:#1a1a1a}
 .ap-body{font-size:.95rem;line-height:1.7;text-align:right;color:#1a1a1a;padding-right:3mm}
 .ap-body p{margin:0 0 2.5mm}.ap-body p.ap-spacer{height:2mm;font-size:0;line-height:0;margin:0}
-.ap-footer{margin-top:14mm;display:flex;justify-content:flex-end;align-items:flex-end;gap:8mm;padding-left:28mm}
-.ap-sig{display:flex;flex-direction:column;align-items:center}
-.ap-sig-img{height:46px;width:auto}.ap-sig-name{font-size:.68rem;color:#555;margin-top:3px}
+${SIGNATURES_PRINT_CSS}
 @media print{@page{size:A5 portrait;margin:0}html,body,ap{width:148mm;height:210mm;margin:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <div class="ap">
-<img src="${assetUrl('/blank-background.png')}" class="ap-bg" alt="">
+<img src="${assetUrl(approvalBackgroundUrl(type))}" class="ap-bg" alt="">
 <div class="ap-c">
 <div class="ap-top">
 <div class="ap-tl">
@@ -477,12 +476,7 @@ html,body{width:148mm;height:210mm;margin:0}
 </div>
 <div class="ap-title">${req.approval_type_name}</div>
 <div class="ap-body">${bodyHtml}</div>
-<div class="ap-footer">
-<div class="ap-sig">
-<img src="${assetUrl(sig)}" class="ap-sig-img">
-<div class="ap-sig-name">${sigName}</div>
-</div>
-</div>
+<div class="ap-footer">${signaturesHtml(type, assetUrl)}</div>
 </div>
 </div>
 </body></html>`);
