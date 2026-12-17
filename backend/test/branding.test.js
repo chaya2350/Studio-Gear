@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { loadBranding, publicBranding, loadSeminarHooks } = require('../branding');
+const { loadBranding, publicBranding, loadSeminarHooks, defaultSeminar } = require('../branding');
 
 const root = path.join(__dirname, '..', '..');
 
@@ -20,8 +20,17 @@ test('every seminar folder has a valid config and its own logo and letterhead', 
   }
 });
 
-test('the default seminar is gur, and SEMINAR picks another folder', () => {
-  assert.equal(loadBranding({}).shortName, 'סמינר גור');
+test('without SEMINAR the only seminar besides example is used; SEMINAR picks a folder', () => {
+  const os = require('os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'seminars-'));
+  const make = (name) => { fs.mkdirSync(path.join(root, name)); fs.writeFileSync(path.join(root, name, 'seminar.json'), '{}'); };
+  make('example');
+  assert.equal(defaultSeminar(root), 'example');
+  make('gur');
+  assert.equal(defaultSeminar(root), 'gur');
+  make('other');
+  assert.equal(defaultSeminar(root), 'example');
+  fs.rmSync(root, { recursive: true, force: true });
   assert.equal(loadBranding({ SEMINAR: 'example' }).name, 'סמינר לדוגמה');
   assert.throws(() => loadBranding({ SEMINAR: '../etc' }));
 });
