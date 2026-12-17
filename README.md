@@ -1,6 +1,6 @@
 <div align="center" dir="rtl">
 
-<img src="frontend/public/logo.png" alt="סמינר בית יעקב גור ירושלים" width="220" />
+<img src="frontend/public/MCP.png" alt="MCP" width="220" />
 
 # Studio Gear
 
@@ -260,7 +260,7 @@ cd frontend && npm run build  # בדיקת בנייה של הממשק
 
 <div align="center">
 
-**Studio Gear** · פותח עבור סמינר בית יעקב גור ירושלים
+**Studio Gear** · מערכת ניהול לסמינרים
 
 כל הזכויות שמורות © M & C
 
