@@ -8,6 +8,11 @@ const cron = require('node-cron');
 const bwipjs = require('bwip-js');
 const multer = require('multer');
 const XLSX = require('xlsx');
+const { createLoginRateLimiter } = require('./login-rate-limit');
+const { getBranding, publicBranding, getSeminarHooks } = require('./branding');
+const branding = getBranding();
+// Seminar-specific server code (seminars/<name>/server/index.js), if the seminar has any
+const seminarHooks = getSeminarHooks();
 const { createHash, randomBytes } = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const { hashPassword, verifyPassword, initializeAuthSchema, sessionCookie: makeSessionCookie, SESSION_SECONDS } = require('./auth-utils');
@@ -69,6 +74,7 @@ const {
 const { registerScheduledChecks } = require('./notifications-scheduler');
 const { countStudentsToReorder, normalizeStudentNameOrder, nameSearchCondition } = require('./student-name-order');
 const { initializeStudentFees, registerStudentFeeRoutes } = require('./student-fees');
+const { createExamGrades } = require('./exam-grades');
 const { initializePaymentSchema, paymentConfigFromEnv, computeLoanCharge, createPaymentProvider, createPaymentService, registerPublicPaymentPages } = require('./payments');
 const {
   buildPrintData, buildDayBoard, smtpConfigFromEnv, emailTeacherSchedules,
@@ -87,6 +93,7 @@ const {
   permissionMapFromRows,
   initializePermissionSchema
 } = require('./permissions');
+const approvalAssets = require('./approval-assets');
 
 const dataDir = process.env.STUDIO_DATA_DIR || __dirname;
 const uploadsDir = process.env.STUDIO_DATA_DIR
@@ -123,7 +130,9 @@ const xlsxUpload = multer({
 });
 
 const app = express();
-const db = new Database(path.join(dataDir, 'studio.db'));
+const baseDb = new Database(path.join(dataDir, 'studio.db'));
+// A seminar may route requests to another database (the demo gives every browser its own copy)
+const db = seminarHooks.wrapDatabase ? seminarHooks.wrapDatabase(baseDb, { app }) : baseDb;
 initializeAuthSchema(db);
 initializePermissionSchema(db);
 db.exec(`
@@ -136,18 +145,23 @@ db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOStr
 const sessionCols2 = db.prepare('PRAGMA table_info(sessions)').all().map(c => c.name);
 if (!sessionCols2.includes('last_seen')) db.exec('ALTER TABLE sessions ADD COLUMN last_seen TEXT');
 
-app.use(cors());
+// Only the system's own address (and the local dev server) may call the API from a browser.
+app.use(cors((req, callback) => callback(null, { origin: isAllowedOrigin(req), credentials: true })));
 app.use(express.json());
 app.use((req, res, next) => {
   if (useHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
 
+// Logo, letterhead, landing screenshots and sample files come from the institution's branding folder
+app.use(express.static(branding.publicDir));
+
 const frontendDir = path.join(__dirname, '../frontend/dist/frontend/browser');
 if (fs.existsSync(frontendDir)) {
   app.use(express.static(frontendDir));
   app.use((req, res, next) => {
-    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return next();
+    // The payment gateway pages (inside the iframe) are served by the server, not by the frontend
+    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/payment-gateway/')) return next();
     res.sendFile(path.join(frontendDir, 'index.html'));
   });
 }
@@ -226,8 +240,10 @@ function getRoleName(role) {
 function createUserSession(user, res, remember) {
   const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + sessionDurationSeconds * 1000).toISOString();
+  const tokenHash = createHash('sha256').update(token).digest('hex');
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-    .run(createHash('sha256').update(token).digest('hex'), user.id, expiresAt);
+    .run(tokenHash, user.id, expiresAt);
+  seminarHooks.onLogin?.(res.req, res, user, tokenHash);
   appendSessionCookie(res, token, remember);
   presence.recordLogin(user.id);
   return {
@@ -237,7 +253,8 @@ function createUserSession(user, res, remember) {
     role: user.role,
     coordinator_track: user.coordinator_track || null,
     role_name: getRoleName(user.role),
-    permissions: getUserPermissions(user.role)
+    permissions: getUserPermissions(user.role),
+    ...(seminarHooks.userInfo ? seminarHooks.userInfo(user) : {})
   };
 }
 
@@ -263,9 +280,18 @@ function authorizePermission(req, res, next) {
   next();
 }
 
+app.get('/api/branding', (_req, res) => {
+  res.json(publicBranding(branding, seminarHooks));
+});
+
 app.get('/api/auth/google-config', (_req, res) => {
   res.json({ enabled: Boolean(googleClientId), clientId: googleClientId || null });
 });
+
+const loginRateLimiter = createLoginRateLimiter({ maxPerIp: 50 });
+setInterval(() => loginRateLimiter.prune(), 10 * 60 * 1000).unref();
+
+seminarHooks.registerPublicRoutes?.(app, { db, baseDb, dataDir });
 
 app.post('/api/auth/login', (req, res) => {
   if (!isAllowedOrigin(req)) return res.status(403).json({ error: 'מקור הבקשה אינו מורשה' });
@@ -275,11 +301,20 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(400).json({ error: 'נא להזין אימייל וסיסמה' });
   }
 
+  const clientIp = req.ip || req.socket?.remoteAddress;
+  const waitSeconds = loginRateLimiter.retryAfterSeconds(clientIp, email);
+  if (waitSeconds > 0) {
+    res.setHeader('Retry-After', String(waitSeconds));
+    return res.status(429).json({ error: `יותר מדי ניסיונות כניסה שגויים. נסי שוב בעוד ${Math.ceil(waitSeconds / 60)} דקות.` });
+  }
+
   const user = db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE AND active = 1').get(email);
   if (!user || !verifyPassword(password, user.password_salt, user.password_hash)) {
+    loginRateLimiter.recordFailure(clientIp, email);
     return res.status(401).json({ error: 'האימייל או הסיסמה שגויים' });
   }
 
+  loginRateLimiter.recordSuccess(clientIp, email);
   res.json(createUserSession(user, res, req.body?.remember === true));
 });
 
@@ -335,6 +370,7 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.use('/api', authenticate, authorizeApi, authorizePermission);
+seminarHooks.registerAuthenticatedRoutes?.(app, { db, baseDb, dataDir });
 
 // קבצים שהועלו (תמונות תלמידות, תמונות ציוד, סריקות פיקדון, מסמכים) מוגשים רק למשתמשת מחוברת,
 // ורק אם יש לה הרשאת צפייה בתחום של רשומה שמפנה לקובץ. קובץ שאף רשומה לא מפנה אליו — לא מוגש.
@@ -384,21 +420,54 @@ app.get('/uploads/:name', authenticate, (req, res) => {
   });
 });
 
-// חתימות המנהלת והמזכירות לאישורים — קבצים רגישים, לכן הם נשמרים בתיקיית הנתונים
-// (לא בקוד ולא ב-git) ומוגשים רק למשתמשת מחוברת עם הרשאת אישורים.
-// מיקום: <STUDIO_DATA_DIR>/signatures/principal.png ו-secretary.png
+// חתימות (מנהלת, מזכירה, מורה וכל חותמת אחרת) ובלאנק רקע לאישורים — קבצים רגישים,
+// לכן הם נשמרים בתיקיית הנתונים (לא בקוד ולא ב-git) ומוגשים רק למשתמשת מחוברת עם הרשאת אישורים.
+// מיקום: <STUDIO_DATA_DIR>/signatures/ (נכלל בגיבוי היומי)
 const signaturesDir = path.join(dataDir, 'signatures');
-const SIGNATURE_ROLES = new Set(['principal', 'secretary']);
-app.get('/api/signatures/:role', (req, res) => {
-  const role = req.params.role;
-  if (!SIGNATURE_ROLES.has(role)) return res.status(404).json({ error: 'חתימה לא קיימת' });
-  const file = path.join(signaturesDir, `${role}.png`);
-  if (!fs.existsSync(file)) {
-    return res.status(404).json({ error: `קובץ החתימה לא הוגדר בשרת (signatures/${role}.png)` });
-  }
-  res.setHeader('Cache-Control', 'private, no-store');
-  res.sendFile(file);
+fs.mkdirSync(signaturesDir, { recursive: true });
+const approvalImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => cb(null, Boolean(approvalAssets.IMAGE_TYPES[file.mimetype]))
 });
+// קורא קובץ תמונה אחד מהבקשה (אם נשלח), ומחזיר שגיאה ידידותית אם הוא גדול מדי או לא תמונה
+function readApprovalImage(req, res, next) {
+  approvalImageUpload.single('image')(req, res, error => {
+    if (error) {
+      const message = error.code === 'LIMIT_FILE_SIZE' ? 'הקובץ גדול מדי (עד 5MB)' : 'העלאת הקובץ נכשלה';
+      return res.status(400).json({ error: message });
+    }
+    next();
+  });
+}
+// שומר את התמונה שהועלתה בתיקיית החתימות בשם אקראי. מחזיר את שם הקובץ, או null אם התוכן אינו תמונה
+function storeApprovalImage(file, prefix) {
+  const extension = approvalAssets.detectImageExtension(file?.buffer);
+  if (!extension) return null;
+  const name = approvalAssets.randomImageName(prefix, extension);
+  fs.writeFileSync(path.join(signaturesDir, name), file.buffer, { flag: 'wx' });
+  return name;
+}
+function removeApprovalImage(name) {
+  if (!approvalAssets.isSafeStoredName(name)) return;
+  fs.rm(path.join(signaturesDir, name), { force: true }, error => {
+    if (error) console.error('Could not remove approval image:', error.message);
+  });
+}
+function sendApprovalImage(res, name) {
+  if (!approvalAssets.isSafeStoredName(name) || !fs.existsSync(path.join(signaturesDir, name))) {
+    return res.status(404).json({ error: 'הקובץ לא נמצא' });
+  }
+  res.set({
+    'Cache-Control': 'private, max-age=86400',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox"
+  });
+  res.sendFile(name, { root: signaturesDir, dotfiles: 'deny' });
+}
+function canManageApprovals(req) {
+  return req.user.role === 'admin' || req.user.role === 'secretary';
+}
 
 // יומן פעילויות: כל פעולת שינוי נרשמת למשתמשת בביצוע אחרי הסגירה
 app.use('/api', (req, res, next) => {
@@ -1625,7 +1694,12 @@ app.patch('/api/tasks/:id/completion', (req, res) => {
 });
 
 app.get('/api/auth/me', (req, res) => {
-  res.json({ ...req.user, role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
+  res.json({
+    ...req.user,
+    ...(seminarHooks.userInfo ? seminarHooks.userInfo(req.user) : {}),
+    role_name: getRoleName(req.user.role),
+    permissions: getUserPermissions(req.user.role)
+  });
 });
 
 // ── Online users — מי נמצאת במערכת כרגע ──────────────────────
@@ -3874,6 +3948,8 @@ app.get('/api/approval-requests', (req, res) => {
 
   const statusFilter = req.query.status ? String(req.query.status) : null;
   const studentFilter = req.query.student_id ? String(req.query.student_id) : null;
+  // חיפוש חופשי לפי שם התלמידה או ת"ז
+  const textFilter = req.query.q ? String(req.query.q).trim().slice(0, 100) : '';
   const typeFilter = req.query.type_id ? Number(req.query.type_id) : null;
   const page = Math.max(1, Number(req.query.page) || 1);
   const perPage = Math.min(100, Number(req.query.per_page) || 30);
@@ -3897,6 +3973,11 @@ app.get('/api/approval-requests', (req, res) => {
 
   if (statusFilter) { conditions.push('ar.status = ?'); params.push(statusFilter); }
   if (studentFilter) { conditions.push('ar.student_id_number = ?'); params.push(studentFilter); }
+  if (textFilter) {
+    conditions.push("(s.name LIKE ? ESCAPE '\\' OR ar.student_id_number LIKE ? ESCAPE '\\')");
+    const like = `%${textFilter.replace(/[\\%_]/g, char => `\\${char}`)}%`;
+    params.push(like, like);
+  }
   if (typeFilter) { conditions.push('ar.approval_type_id = ?'); params.push(typeFilter); }
 
   const total = db.prepare(`
@@ -4101,7 +4182,7 @@ const singleExists = db.prepare("SELECT id FROM approval_types WHERE type='singl
 if (!singleExists) {
   db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)').run(
     'אישור רווקה',
-    'מוסד לימודים: סמינר גור ירושלים\nשנת לימודים: {{שנה}}\n\nמאשרים בזאת כי הגב\' {{שם}}, ת.ז. {{תז}},\nילידת {{תאריך לידה}}, המתגוררת ב{{כתובת}},\nהינה תלמידה במוסדנו במסלול {{מסלול}}\nולמיטב ידיעתנו הינה רווקה.\n\nהאישור ניתן לפי בקשתה לצורך הגשה לרשויות.',
+    `מוסד לימודים: ${branding.name}\nשנת לימודים: {{שנה}}\n\nמאשרים בזאת כי הגב\' {{שם}}, ת.ז. {{תז}},\nילידת {{תאריך לידה}}, המתגוררת ב{{כתובת}},\nהינה תלמידה במוסדנו במסלול {{מסלול}}\nולמיטב ידיעתנו הינה רווקה.\n\nהאישור ניתן לפי בקשתה לצורך הגשה לרשויות.`,
     'principal', 'single');
 }
 
@@ -4110,14 +4191,14 @@ const approvalCount = db.prepare('SELECT COUNT(*) as c FROM approval_types').get
 if (approvalCount === 0) {
   const ins = db.prepare('INSERT INTO approval_types (name, template, signature) VALUES (?, ?, ?)');
   ins.run('אישור נוכחות',
-    'לכל המעוניין,\n\nהנני לאשר שהתלמידה:\n\n{{שם}}\nמספר זהות: {{תז}}\nסטודנטית במוסדנו\nבשנת הלימודים {{שנה}}\nבסמינר גור ירושלים',
+    `לכל המעוניין,\n\nהנני לאשר שהתלמידה:\n\n{{שם}}\nמספר זהות: {{תז}}\nסטודנטית במוסדנו\nבשנת הלימודים {{שנה}}\nב${branding.name}`,
     'principal');
   ins.run('אישור לימודים',
     'לכל המעוניין,\n\nהרני לאשר בי התלמידה: {{שם}} מס\' ת.ז: {{תז}}\nלומדת כתלמידה מן המנין במוסדנו\nבין השנים: {{שנה}}\nבמגמת: {{מסלול}}\nבס"ך כולל של 2100 שעות\ל"הנ זכאית לדיפלמה מטעם מה"ט לאחר שתגיש פרויקט גמר.\n\nבברכה,\nההנהלה',
     'principal');
   db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)').run(
     'אישור 12 שנות לימוד',
-    'לכל המעוניין,\n\nהתלמידה-{{שם}}\nמס\' זהות-{{תז}}\nסיימה במוסדנו, סמינר גור ירושלים\nאת 12 שנות תיכון בשנת {{שנה}},\nסמל מוסד 142075.\n\nבברכה,\nהמנהלת-גב\' דינה כהן',
+    `לכל המעוניין,\n\nהתלמידה-{{שם}}\nמס\' זהות-{{תז}}\nסיימה במוסדנו, ${branding.name}\nאת 12 שנות תיכון בשנת {{שנה}},\nסמל מוסד ${branding.institutionCode}.\n\nבברכה,\n${branding.principalSignoff}`,
     'principal', 'regular');
 }
 
@@ -4128,40 +4209,122 @@ db.prepare(`
     AND template LIKE '%תשפ"ו%'
 `).run();
 
+approvalAssets.initializeApprovalAssetsSchema(db, name => fs.existsSync(path.join(signaturesDir, name)));
+
 app.get('/api/approval-types', (req, res) => {
-  res.json(db.prepare('SELECT * FROM approval_types ORDER BY id').all());
+  res.json(approvalAssets.listApprovalTypes(db));
 });
 
+// אם לא נשלחה רשימת חותמות (לקוח ישן), נבחרת החותמת לפי עמודת signature הישנה
+function signerIdsFromBody(body) {
+  if (body.signer_ids !== undefined) return approvalAssets.normalizeSignerIds(db, body.signer_ids);
+  const legacyKey = body.signature === 'secretary' ? 'secretary' : 'principal';
+  const row = db.prepare('SELECT id FROM approval_signers WHERE legacy_key = ?').get(legacyKey);
+  return row ? [row.id] : [];
+}
+
 app.post('/api/approval-types', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
-    return res.status(403).json({ error: 'הרשאה נדרשת' });
-  }
-  const { name, template, signature, type } = req.body;
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const { name, template, type } = req.body;
   if (!name || !template) return res.status(400).json({ error: 'שם ותבנית חובה' });
   const approvalType = type === 'single' ? 'single' : 'regular';
-  const selectedSignature = signature || 'principal';
-  const result = db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)')
-    .run(name, template, selectedSignature, approvalType);
-  res.json({ id: result.lastInsertRowid, name, template, signature: selectedSignature, type: approvalType });
+  const signerIds = signerIdsFromBody(req.body);
+  const signature = approvalAssets.legacySignatureFor(db, signerIds);
+  const result = db.prepare('INSERT INTO approval_types (name, template, signature, type, signer_ids) VALUES (?, ?, ?, ?, ?)')
+    .run(name, template, signature, approvalType, JSON.stringify(signerIds));
+  res.json({ id: result.lastInsertRowid, name, template, signature, type: approvalType, signer_ids: signerIds });
 });
 
 app.put('/api/approval-types/:id', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
-    return res.status(403).json({ error: 'הרשאה נדרשת' });
-  }
-  const { name, template, signature, type } = req.body;
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const { name, template, type } = req.body;
   if (!name || !template) return res.status(400).json({ error: 'שם ותבנית חובה' });
-  const result = db.prepare('UPDATE approval_types SET name=?, template=?, signature=?, type=? WHERE id=?')
-    .run(name, template, signature || 'principal', type === 'single' ? 'single' : 'regular', req.params.id);
+  const signerIds = signerIdsFromBody(req.body);
+  const result = db.prepare('UPDATE approval_types SET name=?, template=?, signature=?, type=?, signer_ids=? WHERE id=?')
+    .run(name, template, approvalAssets.legacySignatureFor(db, signerIds), type === 'single' ? 'single' : 'regular',
+      JSON.stringify(signerIds), req.params.id);
   if (!result.changes) return res.status(404).json({ error: 'סוג האישור לא נמצא' });
   res.json({ success: true });
 });
 
 app.delete('/api/approval-types/:id', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
-    return res.status(403).json({ error: 'הרשאה נדרשת' });
-  }
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const background = approvalAssets.getTypeBackgroundFile(db, req.params.id);
   db.prepare('DELETE FROM approval_types WHERE id=?').run(req.params.id);
+  if (background) removeApprovalImage(background);
+  res.json({ success: true });
+});
+
+// בלאנק רקע לסוג אישור — מחליף את נייר המכתבים הקבוע בהדפסה של האישור הזה
+app.get('/api/approval-types/:id/background', (req, res) => {
+  sendApprovalImage(res, approvalAssets.getTypeBackgroundFile(db, req.params.id));
+});
+
+app.put('/api/approval-types/:id/background', readApprovalImage, (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  if (!req.file) return res.status(400).json({ error: 'יש לבחור קובץ תמונה (PNG, JPG או WebP)' });
+  if (!db.prepare('SELECT id FROM approval_types WHERE id = ?').get(req.params.id)) {
+    return res.status(404).json({ error: 'סוג האישור לא נמצא' });
+  }
+  const file = storeApprovalImage(req.file, 'background');
+  if (!file) return res.status(400).json({ error: 'הקובץ אינו תמונת PNG, JPG או WebP תקינה' });
+  const result = approvalAssets.setTypeBackground(db, req.params.id, file);
+  if (result?.previousFile) removeApprovalImage(result.previousFile);
+  res.json({ success: true });
+});
+
+app.delete('/api/approval-types/:id/background', (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const result = approvalAssets.setTypeBackground(db, req.params.id, null);
+  if (!result) return res.status(404).json({ error: 'סוג האישור לא נמצא' });
+  if (result.previousFile) removeApprovalImage(result.previousFile);
+  res.json({ success: true });
+});
+
+// חותמות: מנהלת, מזכירה, מורה או כל תפקיד אחר, כל אחת עם תמונת חתימה
+app.get('/api/approval-signers', (req, res) => {
+  res.json(approvalAssets.listSigners(db));
+});
+
+app.get('/api/approval-signers/:id/image', (req, res) => {
+  sendApprovalImage(res, approvalAssets.getSignerFile(db, req.params.id));
+});
+
+app.post('/api/approval-signers', readApprovalImage, (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const { title, error } = approvalAssets.cleanSignerTitle(req.body?.title);
+  if (error) return res.status(400).json({ error });
+  let file = null;
+  if (req.file) {
+    file = storeApprovalImage(req.file, 'signer');
+    if (!file) return res.status(400).json({ error: 'הקובץ אינו תמונת PNG, JPG או WebP תקינה' });
+  }
+  res.json(approvalAssets.createSigner(db, title, file));
+});
+
+app.put('/api/approval-signers/:id', readApprovalImage, (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const { title, error } = approvalAssets.cleanSignerTitle(req.body?.title);
+  if (error) return res.status(400).json({ error });
+  let file;
+  if (req.file) {
+    file = storeApprovalImage(req.file, 'signer');
+    if (!file) return res.status(400).json({ error: 'הקובץ אינו תמונת PNG, JPG או WebP תקינה' });
+  }
+  const result = approvalAssets.updateSigner(db, Number(req.params.id), { title, file });
+  if (!result) {
+    if (file) removeApprovalImage(file);
+    return res.status(404).json({ error: 'החותמת לא נמצאה' });
+  }
+  if (result.previousFile) removeApprovalImage(result.previousFile);
+  res.json(result.signer);
+});
+
+app.delete('/api/approval-signers/:id', (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const result = approvalAssets.deleteSigner(db, Number(req.params.id));
+  if (!result) return res.status(404).json({ error: 'החותמת לא נמצאה' });
+  if (result.file) removeApprovalImage(result.file);
   res.json({ success: true });
 });
 
@@ -4305,6 +4468,7 @@ const examCols = db.prepare('PRAGMA table_info(exams)').all().map((c) => c.name)
 if (!examCols.includes('start_time')) db.exec('ALTER TABLE exams ADD COLUMN start_time TEXT');
 if (!examCols.includes('end_time')) db.exec('ALTER TABLE exams ADD COLUMN end_time TEXT');
 if (!examCols.includes('subject')) db.exec('ALTER TABLE exams ADD COLUMN subject TEXT');
+const examGrades = createExamGrades(db, { today: () => todayInIsrael() });
 
 // רשימת מבחנים + סטטיסטיקות בסיסיות
 app.get('/api/exams', (req, res) => {
@@ -4374,13 +4538,13 @@ app.get('/api/exams/:id', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id=?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'מבחן לא נמצא' });
   const rows = db.prepare(`
-    SELECT s.id_number, s.name, s.track, s.year, c.code, g.grade, g.graded_at
+    SELECT s.id_number, s.name, s.track, s.year, s.parallel, c.code, g.grade, g.graded_at
     FROM exam_codes c
     JOIN students s ON s.id_number = c.id_number
     LEFT JOIN exam_grades g ON g.code = c.code
     WHERE c.exam_id = ?
     ORDER BY s.name
-  `).all(req.params.id);
+  `).all(req.params.id).map(row => ({ ...row, class_name: buildStudentClassName(row.year, row.parallel) || null }));
   res.json({ ...exam, students: rows });
 });
 
@@ -4470,19 +4634,17 @@ app.get('/api/exam-codes/:code', (req, res) => {
 });
 
 // רישום/עדכון ציון לברקוד
+// ההרשאה נבדקת במסנן הכללי: "עדכון ציונים"
 app.put('/api/exam-codes/:code/grade', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const code = req.params.code.trim();
-  const row = db.prepare('SELECT code FROM exam_codes WHERE code = ?').get(code);
+  const row = db.prepare('SELECT exam_id, id_number FROM exam_codes WHERE code = ?').get(code);
   if (!row) return res.status(404).json({ error: 'ברקוד לא מוכר' });
   const grade = Number(req.body?.grade);
-  if (!Number.isFinite(grade) || grade < 0 || grade > 100) {
+  if (req.body?.grade === '' || req.body?.grade == null || !Number.isFinite(grade) || grade < 0 || grade > 100) {
     return res.status(400).json({ error: 'ציון חייב להיות מספר בין 0 ל-100' });
   }
-  db.prepare(`
-    INSERT INTO exam_grades (code, grade, graded_by) VALUES (?, ?, ?)
-    ON CONFLICT(code) DO UPDATE SET grade = excluded.grade, graded_by = excluded.graded_by, graded_at = datetime('now')
-  `).run(code, grade, req.user?.id || null);
+  // דרך אותה שמירה של ההזנה הידנית — כדי שגם ציון מסריקה יופיע בלוח המודעות של התלמידה
+  examGrades.saveExamGrades(row.exam_id, [{ id_number: row.id_number, grade }], req.user?.id);
   res.json({ success: true, grade });
 });
 
@@ -4524,27 +4686,31 @@ app.get('/api/students/:id_number/exams', (req, res) => {
   res.json(rows);
 });
 
-// רישום/עדכון ציון ידני לתלמידה לפי id_number + exam_id (ללא צורך בברקוד)
+// רישום/עדכון ציון ידני לתלמידה לפי id_number + exam_id (ללא צורך בברקוד).
+// אם לתלמידה אין עדיין קוד למבחן — הוא נוצר, כך שאפשר להוסיף ציון גם למבחן ישן.
+// ההרשאה נבדקת במסנן הכללי: "עדכון ציונים"
 app.put('/api/students/:id_number/exams/:exam_id/grade', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
-  const { id_number, exam_id } = req.params;
-  const row = db.prepare('SELECT code FROM exam_codes WHERE id_number = ? AND exam_id = ?').get(id_number, exam_id);
-  if (!row) return res.status(404).json({ error: 'התלמידה אינה משויכת למבחן זה' });
-  const gradeRaw = req.body?.grade;
-  if (gradeRaw === null || gradeRaw === '' || gradeRaw === undefined) {
-    // מחיקת ציון
-    db.prepare('DELETE FROM exam_grades WHERE code = ?').run(row.code);
-    return res.json({ success: true, grade: null });
+  try {
+    const result = examGrades.saveStudentGrade(Number(req.params.exam_id), req.params.id_number, req.body?.grade, req.user?.id);
+    logActivity(req.user.id, result.grade == null ? 'נמחק ציון' : 'עודכן ציון', 'student', req.params.id_number,
+      `${result.exam.name}: ${result.grade == null ? 'ללא ציון' : result.grade}`);
+    res.json({ success: true, grade: result.grade });
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'שגיאה בשמירת הציון' });
   }
-  const grade = Number(gradeRaw);
-  if (!Number.isFinite(grade) || grade < 0 || grade > 100) {
-    return res.status(400).json({ error: 'ציון חייב להיות מספר בין 0 ל-100' });
+});
+
+// הזנת ציונים ידנית לכל הנבחנות במבחן (למבחנים שהודפסו בלי ברקוד).
+// גוף הבקשה: { grades: [{ id_number, grade }] } — ציון ריק מוחק ציון קיים. הכל או כלום.
+app.put('/api/exams/:id/grades', (req, res) => {
+  try {
+    const { exam, saved, cleared } = examGrades.saveExamGrades(Number(req.params.id), req.body?.grades, req.user?.id);
+    logActivity(req.user.id, 'הוזנו ציונים ידנית', 'exam', exam.id,
+      `${exam.name}: ${saved} ציונים נשמרו${cleared ? `, ${cleared} נמחקו` : ''}`);
+    res.json({ success: true, saved, cleared });
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'שגיאה בשמירת הציונים', invalid: error.invalid });
   }
-  db.prepare(`
-    INSERT INTO exam_grades (code, grade, graded_by) VALUES (?, ?, ?)
-    ON CONFLICT(code) DO UPDATE SET grade = excluded.grade, graded_by = excluded.graded_by, graded_at = datetime('now')
-  `).run(row.code, grade, req.user?.id || null);
-  res.json({ success: true, grade });
 });
 
 // ?? Attendance / Schedule ?????????????????????????????????????
@@ -7128,6 +7294,11 @@ if (require.main === module) {
   } else {
     app.listen(port, () => console.log(`Backend running on port ${port} (HTTP, not encrypted)`));
   }
+}
+
+// Seminar-specific startup work (the demo fills an empty database with made-up sample data)
+if (process.env.NODE_ENV !== 'test') {
+  seminarHooks.onReady?.({ db, baseDb, dataDir, uploadsDir, requirementFilesDir, cron });
 }
 
 module.exports = { app, db };

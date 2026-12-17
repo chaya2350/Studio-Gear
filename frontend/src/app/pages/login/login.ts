@@ -1,8 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, OnInit, signal, ViewChild } from '@angular/core';
+import { Component, ElementRef, OnInit, signal, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { BrandingService } from '../../services/branding.service';
 
 interface GoogleCredentialResponse {
   credential: string;
@@ -48,9 +49,10 @@ selector: 'app-login',
 imports: [CommonModule, FormsModule],
 template: `
 <section class="login-card">
-<img src="/logo.png" alt="לוגו סמינר גור" />
+<img src="/logo.png" [alt]="'לוגו ' + brand.shortName()" />
 <h1>כניסה למערכת</h1>
 <p>{{ loginGreeting }}</p>
+<div *ngIf="brand.branding().loginHint as hint" class="login-hint">{{ hint }}</div>
 <form (ngSubmit)="submit()">
 <div class="form-group">
 <label for="email">אימייל</label>
@@ -97,6 +99,16 @@ required
 `,
 styles: [
 `
+.login-hint {
+  white-space: pre-line;
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  background: var(--primary-light, #eef4fb);
+  color: var(--text, #1f2937);
+  font-size: 0.85rem;
+  text-align: center;
+}
 :host {
 min-height: calc(100vh - 120px);
 display: grid;
@@ -168,6 +180,7 @@ justify-content: center;
 ],
 })
 export class LoginComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
 @ViewChild('googleButton', { static: true }) googleButton!: ElementRef<HTMLDivElement>;
 email = '';
 password = '';
@@ -196,6 +209,9 @@ private router: Router,
 ) {}
 
 ngOnInit() {
+// פרטי כניסה ממולאים מראש, אם הסמינר מגדיר כאלה (למשל בדמו)
+const prefill = this.brand.branding().loginPrefill;
+if (prefill && !this.email) { this.email = prefill.email; this.password = prefill.password; }
 this.auth.getGoogleAuthConfiguration().subscribe({
 next: config => {
 const clientId = config.clientId;

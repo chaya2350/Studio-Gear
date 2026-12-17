@@ -967,3 +967,27 @@ app-schedule .schedule-table-wrap { flex: 1; min-height: 0; overflow: auto; }
   .admin-promotion-card { grid-template-columns: 1fr; }
   .graduate-profile-details { grid-template-columns: 1fr 1fr; }
 }
+
+/* ניהול סוגי אישורים: בחירת חתימות ובלאנק רקע (מסך הניהול) */
+.approval-form {
+  .signers-hint { font-size: 0.78rem; color: var(--text-muted); margin: 0 0 10px; line-height: 1.5; }
+  .signer-picker { display: flex; flex-wrap: wrap; gap: 8px; }
+  .signer-option {
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px; cursor: pointer;
+  border: 1.5px solid var(--border); border-radius: var(--radius-sm); font-size: 0.85rem; background: white;
+  img { height: 26px; width: auto; max-width: 70px; object-fit: contain; }
+  &.checked { border-color: var(--primary); background: var(--primary-light); }
+  }
+  .signer-order {
+  background: var(--primary); color: white; border-radius: 50%; width: 18px; height: 18px;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700;
+  }
+  .background-picker { display: flex; gap: 14px; align-items: flex-start; }
+  .background-thumb {
+  width: 74px; height: 105px; flex-shrink: 0; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; background: white;
+  img { width: 100%; height: 100%; object-fit: fill; }
+  }
+  .background-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; .signers-hint { margin: 0; } }
+  .file-btn { cursor: pointer; }
+  .signer-no-image { font-size: 0.7rem; color: #b45309; }
+}
