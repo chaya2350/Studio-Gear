@@ -5,10 +5,11 @@ import { Router, RouterModule } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { toStudyYear } from './study-year';
+import { ApprovalDocPreviewComponent } from './approval-doc-preview';
 
 @Component({
   selector: 'app-approval-request-form',
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, ApprovalDocPreviewComponent],
   template: `
 <div class="page-header">
   <div>
@@ -104,20 +105,7 @@ import { toStudyYear } from './study-year';
       <h3>תצוגה מקדימה</h3>
       <span class="preview-type">{{ selectedType()!.name }}</span>
     </div>
-    <div class="doc-preview">
-      <div class="doc-watermark"></div>
-      <div class="doc-content">
-        <div class="doc-top">
-          <div class="doc-bsd">בס"ד</div>
-          <div class="doc-date">{{ todayStr }}</div>
-        </div>
-        <div class="doc-title">{{ selectedType()!.name }}</div>
-        <div class="doc-body" [innerHTML]="previewHtml()"></div>
-        <div class="doc-sig">
-          <div class="sig-name" *ngFor="let signer of selectedType()!.signers || []">{{ signer.title }}</div>
-        </div>
-      </div>
-    </div>
+    <app-approval-doc-preview [type]="selectedType()" [title]="selectedType()!.name" [bodyHtml]="previewHtml()"></app-approval-doc-preview>
 
     <div class="workflow-info">
       <h4>זרימת העבודה</h4>
@@ -221,24 +209,6 @@ import { toStudyYear } from './study-year';
 .preview-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .preview-header h3 { margin: 0; font-size: 1rem; }
 .preview-type { font-size: 0.8rem; color: var(--text-muted); }
-.doc-preview {
-  position: relative; background: white; border: 1px solid var(--border);
-  border-radius: 8px; padding: 16px 18px 12px; overflow: hidden; min-height: 220px;
-}
-.doc-watermark {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 12px;
-  background: linear-gradient(180deg, #f0ece8 0%, #d4c8bc 30%, #b8a898 60%, #d4c8bc 80%, #f0ece8 100%);
-  opacity: 0.6;
-}
-.doc-content { position: relative; z-index: 1; }
-.doc-top { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 0.72rem; color: #555; }
-.doc-bsd { font-weight: 700; color: #333; }
-.doc-title { font-size: 1rem; font-weight: 900; text-align: center; margin-bottom: 10px; }
-.doc-body { font-size: 0.78rem; line-height: 1.6; color: #1a1a1a; }
-.doc-body p { margin: 0 0 2px; }
-.doc-sig { margin-top: 20px; text-align: center; }
-.sig-name { font-size: 0.72rem; color: #555; border-top: 1px solid #ccc; display: inline-block; padding-top: 4px; min-width: 80px; margin: 0 6px; }
-
 .workflow-info { margin-top: 18px; }
 .workflow-info h4 { font-size: 0.9rem; margin: 0 0 12px; color: var(--text-muted); }
 .workflow-steps { display: flex; flex-direction: column; gap: 2px; }

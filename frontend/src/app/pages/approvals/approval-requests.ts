@@ -8,12 +8,13 @@ import { formatHebrewDate } from './hebrew-date';
 import { toStudyYear } from './study-year';
 import { printApprovalDocument } from './print-document';
 import { approvalBackgroundUrl, signaturesHtml, SIGNATURES_PRINT_CSS } from './approval-print-assets';
+import { ApprovalDocPreviewComponent } from './approval-doc-preview';
 
 type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 
 @Component({
   selector: 'app-approval-requests',
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, ApprovalDocPreviewComponent],
   template: `
 <div class="page-header">
   <div>
@@ -154,7 +155,7 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 
     <!-- Expanded detail -->
     <div *ngIf="expandedId() === req.id" class="request-detail">
-      <div class="detail-preview" [innerHTML]="renderTemplate(req)"></div>
+      <app-approval-doc-preview [type]="typeFor(req)" [title]="req.approval_type_name" [bodyHtml]="renderTemplate(req)"></app-approval-doc-preview>
       <div class="detail-timeline">
         <div class="timeline-item">
           <span class="tl-dot created"></span>
@@ -188,6 +189,9 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
     </div>
     <div class="modal-body">
       <p><strong>{{ reviewModal()!.student_name }}</strong> — {{ reviewModal()!.approval_type_name }}</p>
+      <div class="modal-preview">
+        <app-approval-doc-preview [type]="typeFor(reviewModal())" [title]="reviewModal()!.approval_type_name" [bodyHtml]="renderTemplate(reviewModal())"></app-approval-doc-preview>
+      </div>
       <label class="field">
         <span>הערה (אופציונלי)</span>
         <textarea [(ngModel)]="reviewNote" rows="3" placeholder="הוסיפי הערה לבודקת/תלמידה..."></textarea>
@@ -280,11 +284,7 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 .btn-danger:hover { background: #fecaca; }
 
 .request-detail { border-top: 1px solid var(--border); padding: 16px; display: grid; grid-template-columns: 1fr auto; gap: 20px; }
-.detail-preview {
-  font-size: 0.82rem; line-height: 1.6; color: var(--text);
-  max-height: 200px; overflow-y: auto; padding: 10px;
-  background: var(--surface-2); border-radius: 6px;
-}
+.modal-preview { display: flex; justify-content: center; margin: 12px 0; }
 .detail-timeline { display: flex; flex-direction: column; gap: 10px; min-width: 220px; }
 .timeline-item { display: flex; align-items: center; gap: 10px; font-size: 0.8rem; color: var(--text-muted); }
 .tl-dot {
@@ -298,7 +298,7 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 .pagination { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 20px; }
 
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; }
-.modal { max-width: 440px; width: 90%; }
+.modal { max-width: 440px; width: 90%; max-height: 92vh; overflow-y: auto; }
 .modal-header { padding: 16px 20px; border-bottom: 1px solid var(--border); }
 .modal-header h3 { margin: 0; }
 .modal-body { padding: 20px; display: grid; gap: 14px; }
@@ -409,6 +409,10 @@ export class ApprovalRequestsComponent implements OnInit, OnDestroy {
       .join('');
   }
 
+  typeFor(req: any) {
+    return this.approvalTypes().find(t => t.id === req.approval_type_id) || null;
+  }
+
   statusLabel(s: string) {
     return ({ pending: 'ממתינה', approved: 'מאושרת', rejected: 'נדחתה', issued: 'הופקה' })[s] ?? s;
   }
@@ -462,7 +466,7 @@ export class ApprovalRequestsComponent implements OnInit, OnDestroy {
     const hebrewDate = formatHebrewDate(today);
     const assetUrl = (p: string) => new URL(p, window.location.origin).href;
     // החתימות והרקע נלקחים מההגדרה העדכנית של סוג האישור
-    const type = this.approvalTypes().find(t => t.id === req.approval_type_id);
+    const type = this.typeFor(req);
     const bodyHtml = this.renderTemplate(req);
 
     const win = window.open('', '_blank', 'width=800,height=900');
