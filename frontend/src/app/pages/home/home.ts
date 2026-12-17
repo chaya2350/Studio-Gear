@@ -1284,7 +1284,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   private loadStats(): void {
-    this.http.get<{ activeLoans: number; overdueLoans: number; unreadMessages: number; totalStudents: number }>('/api/stats').subscribe({
+    this.http.get<{ attendancePercent?: number | null; attendanceSessions?: number; lessonsThisWeek?: number; unreadMessages?: number; totalStudents?: number }>('/api/stats').subscribe({
       next: d => {
         this.stats.set({
           attendancePercent: d.attendancePercent ?? null,
