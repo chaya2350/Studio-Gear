@@ -86,6 +86,7 @@ const {
   permissionMapFromRows,
   initializePermissionSchema
 } = require('./permissions');
+const approvalAssets = require('./approval-assets');
 
 const dataDir = process.env.STUDIO_DATA_DIR || __dirname;
 const uploadsDir = process.env.STUDIO_DATA_DIR
@@ -396,21 +397,54 @@ app.get('/uploads/:name', authenticate, (req, res) => {
   });
 });
 
-// חתימות המנהלת והמזכירות לאישורים — קבצים רגישים, לכן הם נשמרים בתיקיית הנתונים
-// (לא בקוד ולא ב-git) ומוגשים רק למשתמשת מחוברת עם הרשאת אישורים.
-// מיקום: <STUDIO_DATA_DIR>/signatures/principal.png ו-secretary.png
+// חתימות (מנהלת, מזכירה, מורה וכל חותמת אחרת) ובלאנק רקע לאישורים — קבצים רגישים,
+// לכן הם נשמרים בתיקיית הנתונים (לא בקוד ולא ב-git) ומוגשים רק למשתמשת מחוברת עם הרשאת אישורים.
+// מיקום: <STUDIO_DATA_DIR>/signatures/ (נכלל בגיבוי היומי)
 const signaturesDir = path.join(dataDir, 'signatures');
-const SIGNATURE_ROLES = new Set(['principal', 'secretary']);
-app.get('/api/signatures/:role', (req, res) => {
-  const role = req.params.role;
-  if (!SIGNATURE_ROLES.has(role)) return res.status(404).json({ error: 'חתימה לא קיימת' });
-  const file = path.join(signaturesDir, `${role}.png`);
-  if (!fs.existsSync(file)) {
-    return res.status(404).json({ error: `קובץ החתימה לא הוגדר בשרת (signatures/${role}.png)` });
-  }
-  res.setHeader('Cache-Control', 'private, no-store');
-  res.sendFile(file);
+fs.mkdirSync(signaturesDir, { recursive: true });
+const approvalImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => cb(null, Boolean(approvalAssets.IMAGE_TYPES[file.mimetype]))
 });
+// קורא קובץ תמונה אחד מהבקשה (אם נשלח), ומחזיר שגיאה ידידותית אם הוא גדול מדי או לא תמונה
+function readApprovalImage(req, res, next) {
+  approvalImageUpload.single('image')(req, res, error => {
+    if (error) {
+      const message = error.code === 'LIMIT_FILE_SIZE' ? 'הקובץ גדול מדי (עד 5MB)' : 'העלאת הקובץ נכשלה';
+      return res.status(400).json({ error: message });
+    }
+    next();
+  });
+}
+// שומר את התמונה שהועלתה בתיקיית החתימות בשם אקראי. מחזיר את שם הקובץ, או null אם התוכן אינו תמונה
+function storeApprovalImage(file, prefix) {
+  const extension = approvalAssets.detectImageExtension(file?.buffer);
+  if (!extension) return null;
+  const name = approvalAssets.randomImageName(prefix, extension);
+  fs.writeFileSync(path.join(signaturesDir, name), file.buffer, { flag: 'wx' });
+  return name;
+}
+function removeApprovalImage(name) {
+  if (!approvalAssets.isSafeStoredName(name)) return;
+  fs.rm(path.join(signaturesDir, name), { force: true }, error => {
+    if (error) console.error('Could not remove approval image:', error.message);
+  });
+}
+function sendApprovalImage(res, name) {
+  if (!approvalAssets.isSafeStoredName(name) || !fs.existsSync(path.join(signaturesDir, name))) {
+    return res.status(404).json({ error: 'הקובץ לא נמצא' });
+  }
+  res.set({
+    'Cache-Control': 'private, max-age=86400',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox"
+  });
+  res.sendFile(name, { root: signaturesDir, dotfiles: 'deny' });
+}
+function canManageApprovals(req) {
+  return req.user.role === 'admin' || req.user.role === 'secretary';
+}
 
 // יומן פעילויות: כל פעולת שינוי נרשמת למשתמשת בביצוע אחרי הסגירה
 app.use('/api', (req, res, next) => {
@@ -4140,40 +4174,122 @@ db.prepare(`
     AND template LIKE '%תשפ"ו%'
 `).run();
 
+approvalAssets.initializeApprovalAssetsSchema(db, name => fs.existsSync(path.join(signaturesDir, name)));
+
 app.get('/api/approval-types', (req, res) => {
-  res.json(db.prepare('SELECT * FROM approval_types ORDER BY id').all());
+  res.json(approvalAssets.listApprovalTypes(db));
 });
 
+// אם לא נשלחה רשימת חותמות (לקוח ישן), נבחרת החותמת לפי עמודת signature הישנה
+function signerIdsFromBody(body) {
+  if (body.signer_ids !== undefined) return approvalAssets.normalizeSignerIds(db, body.signer_ids);
+  const legacyKey = body.signature === 'secretary' ? 'secretary' : 'principal';
+  const row = db.prepare('SELECT id FROM approval_signers WHERE legacy_key = ?').get(legacyKey);
+  return row ? [row.id] : [];
+}
+
 app.post('/api/approval-types', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
-    return res.status(403).json({ error: 'הרשאה נדרשת' });
-  }
-  const { name, template, signature, type } = req.body;
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const { name, template, type } = req.body;
   if (!name || !template) return res.status(400).json({ error: 'שם ותבנית חובה' });
   const approvalType = type === 'single' ? 'single' : 'regular';
-  const selectedSignature = signature || 'principal';
-  const result = db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)')
-    .run(name, template, selectedSignature, approvalType);
-  res.json({ id: result.lastInsertRowid, name, template, signature: selectedSignature, type: approvalType });
+  const signerIds = signerIdsFromBody(req.body);
+  const signature = approvalAssets.legacySignatureFor(db, signerIds);
+  const result = db.prepare('INSERT INTO approval_types (name, template, signature, type, signer_ids) VALUES (?, ?, ?, ?, ?)')
+    .run(name, template, signature, approvalType, JSON.stringify(signerIds));
+  res.json({ id: result.lastInsertRowid, name, template, signature, type: approvalType, signer_ids: signerIds });
 });
 
 app.put('/api/approval-types/:id', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
-    return res.status(403).json({ error: 'הרשאה נדרשת' });
-  }
-  const { name, template, signature, type } = req.body;
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const { name, template, type } = req.body;
   if (!name || !template) return res.status(400).json({ error: 'שם ותבנית חובה' });
-  const result = db.prepare('UPDATE approval_types SET name=?, template=?, signature=?, type=? WHERE id=?')
-    .run(name, template, signature || 'principal', type === 'single' ? 'single' : 'regular', req.params.id);
+  const signerIds = signerIdsFromBody(req.body);
+  const result = db.prepare('UPDATE approval_types SET name=?, template=?, signature=?, type=?, signer_ids=? WHERE id=?')
+    .run(name, template, approvalAssets.legacySignatureFor(db, signerIds), type === 'single' ? 'single' : 'regular',
+      JSON.stringify(signerIds), req.params.id);
   if (!result.changes) return res.status(404).json({ error: 'סוג האישור לא נמצא' });
   res.json({ success: true });
 });
 
 app.delete('/api/approval-types/:id', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
-    return res.status(403).json({ error: 'הרשאה נדרשת' });
-  }
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const background = approvalAssets.getTypeBackgroundFile(db, req.params.id);
   db.prepare('DELETE FROM approval_types WHERE id=?').run(req.params.id);
+  if (background) removeApprovalImage(background);
+  res.json({ success: true });
+});
+
+// בלאנק רקע לסוג אישור — מחליף את נייר המכתבים הקבוע בהדפסה של האישור הזה
+app.get('/api/approval-types/:id/background', (req, res) => {
+  sendApprovalImage(res, approvalAssets.getTypeBackgroundFile(db, req.params.id));
+});
+
+app.put('/api/approval-types/:id/background', readApprovalImage, (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  if (!req.file) return res.status(400).json({ error: 'יש לבחור קובץ תמונה (PNG, JPG או WebP)' });
+  if (!db.prepare('SELECT id FROM approval_types WHERE id = ?').get(req.params.id)) {
+    return res.status(404).json({ error: 'סוג האישור לא נמצא' });
+  }
+  const file = storeApprovalImage(req.file, 'background');
+  if (!file) return res.status(400).json({ error: 'הקובץ אינו תמונת PNG, JPG או WebP תקינה' });
+  const result = approvalAssets.setTypeBackground(db, req.params.id, file);
+  if (result?.previousFile) removeApprovalImage(result.previousFile);
+  res.json({ success: true });
+});
+
+app.delete('/api/approval-types/:id/background', (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const result = approvalAssets.setTypeBackground(db, req.params.id, null);
+  if (!result) return res.status(404).json({ error: 'סוג האישור לא נמצא' });
+  if (result.previousFile) removeApprovalImage(result.previousFile);
+  res.json({ success: true });
+});
+
+// חותמות: מנהלת, מזכירה, מורה או כל תפקיד אחר, כל אחת עם תמונת חתימה
+app.get('/api/approval-signers', (req, res) => {
+  res.json(approvalAssets.listSigners(db));
+});
+
+app.get('/api/approval-signers/:id/image', (req, res) => {
+  sendApprovalImage(res, approvalAssets.getSignerFile(db, req.params.id));
+});
+
+app.post('/api/approval-signers', readApprovalImage, (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const { title, error } = approvalAssets.cleanSignerTitle(req.body?.title);
+  if (error) return res.status(400).json({ error });
+  let file = null;
+  if (req.file) {
+    file = storeApprovalImage(req.file, 'signer');
+    if (!file) return res.status(400).json({ error: 'הקובץ אינו תמונת PNG, JPG או WebP תקינה' });
+  }
+  res.json(approvalAssets.createSigner(db, title, file));
+});
+
+app.put('/api/approval-signers/:id', readApprovalImage, (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const { title, error } = approvalAssets.cleanSignerTitle(req.body?.title);
+  if (error) return res.status(400).json({ error });
+  let file;
+  if (req.file) {
+    file = storeApprovalImage(req.file, 'signer');
+    if (!file) return res.status(400).json({ error: 'הקובץ אינו תמונת PNG, JPG או WebP תקינה' });
+  }
+  const result = approvalAssets.updateSigner(db, Number(req.params.id), { title, file });
+  if (!result) {
+    if (file) removeApprovalImage(file);
+    return res.status(404).json({ error: 'החותמת לא נמצאה' });
+  }
+  if (result.previousFile) removeApprovalImage(result.previousFile);
+  res.json(result.signer);
+});
+
+app.delete('/api/approval-signers/:id', (req, res) => {
+  if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  const result = approvalAssets.deleteSigner(db, Number(req.params.id));
+  if (!result) return res.status(404).json({ error: 'החותמת לא נמצאה' });
+  if (result.file) removeApprovalImage(result.file);
   res.json({ success: true });
 });
 
