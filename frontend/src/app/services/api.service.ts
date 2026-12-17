@@ -176,6 +176,30 @@ export interface RoomCopyConflict {
 
 export interface ApprovedLeave { id: number; id_number: string; from_date: string; to_date: string; reason: string; created_by_name?: string; }
 
+export interface CustomBarcode {
+  id: number;
+  name: string;
+  description: string | null;
+  active: boolean;
+  code: string;
+  scan_count: number;
+  created_at: string;
+}
+export interface CustomBarcodeScan {
+  id: number;
+  id_number: string;
+  name: string;
+  class_name?: string | null;
+  scan_date: string;
+  scanned_at: string;
+}
+export interface CustomBarcodeScans {
+  barcode: CustomBarcode;
+  date: string | null;
+  scans: CustomBarcodeScan[];
+  days: { date: string; count: number }[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private base = '/api';
@@ -623,6 +647,17 @@ export class ApiService {
   getStudentAttendanceBarcodeUrl(id_number: string) { return `${this.base}/attendance/student-barcode/${encodeURIComponent(id_number)}`; }
 
   // ── Attendance Sessions ──
+  // ברקודים מותאמים (מסך ניהול > ברקודים)
+  getCustomBarcodes() { return this.http.get<CustomBarcode[]>(`${this.base}/attendance/custom-barcodes`); }
+  createCustomBarcode(data: { name: string; description?: string }) { return this.http.post<CustomBarcode>(`${this.base}/attendance/custom-barcodes`, data); }
+  updateCustomBarcode(id: number, data: Partial<Pick<CustomBarcode, 'name' | 'description' | 'active'>>) { return this.http.put<CustomBarcode>(`${this.base}/attendance/custom-barcodes/${id}`, data); }
+  deleteCustomBarcode(id: number) { return this.http.delete<{ success: boolean }>(`${this.base}/attendance/custom-barcodes/${id}`); }
+  resolveCustomBarcode(code: string) { return this.http.get<CustomBarcode>(`${this.base}/attendance/custom-barcodes/resolve`, { params: { code } }); }
+  getCustomBarcodeScans(id: number, date?: string) {
+    return this.http.get<CustomBarcodeScans>(`${this.base}/attendance/custom-barcodes/${id}/scans`, { params: date ? { date } : {} });
+  }
+  recordCustomBarcodeScan(id: number, id_number: string) { return this.http.post<CustomBarcodeScan & { already: boolean }>(`${this.base}/attendance/custom-barcodes/${id}/scans`, { id_number }); }
+  deleteCustomBarcodeScan(id: number, scanId: number) { return this.http.delete<{ success: boolean }>(`${this.base}/attendance/custom-barcodes/${id}/scans/${scanId}`); }
   scanAttendanceBarcode(barcode: string) { return this.http.post<any>(`${this.base}/attendance/scan-session`, { barcode }); }
   getAttendanceSession(id: number) { return this.http.get<any>(`${this.base}/attendance/sessions/${id}`); }
   markAbsent(sessionId: number, id_number: string) { return this.http.post<any>(`${this.base}/attendance/sessions/${sessionId}/absent`, { id_number }); }

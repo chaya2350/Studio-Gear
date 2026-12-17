@@ -1,5 +1,5 @@
 import { Component, HostListener, OnInit, computed, effect, signal, inject } from '@angular/core';
-import { isAttendanceSessionBarcode } from './utils/attendance-barcode';
+import { isAttendanceSessionBarcode, isCustomBarcode } from './utils/attendance-barcode';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -1207,7 +1207,7 @@ export class App implements OnInit {
       this.router.navigate(['/loans'], { queryParams: { order: Number(orderMatch[1]) } });
       return;
     }
-    if (isAttendanceSessionBarcode(barcode)) {
+    if (isAttendanceSessionBarcode(barcode) || isCustomBarcode(barcode)) {
       this.beep.success();
       this.router.navigate(['/attendance/scan'], { queryParams: { barcode } });
       return;
@@ -1243,7 +1243,7 @@ export class App implements OnInit {
   }
 
   private isAttendanceSessionBarcode(q: string) {
-    return isAttendanceSessionBarcode(q);
+    return isAttendanceSessionBarcode(q) || isCustomBarcode(q);
   }
 
   onGlobalSearch() {
