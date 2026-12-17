@@ -72,6 +72,7 @@ template: `
 <button class="icon-btn" (click)="goToEditor(e, $event)" title="עריכת שאלות"> ✏️</button>
 <button class="icon-btn" (click)="goToPrint(e, $event)" title="הדפסה לכיתה">🖨</button>
 <button *ngIf="canEnterGrades()" class="icon-btn" (click)="goToGrades(e, $event)" title="הזנת ציונים ידנית">📝</button>
+<button class="icon-btn" [class.kiosk-open]="e.open_registration" (click)="toggleKioskRegistration(e, $event)" [title]="e.open_registration ? 'סגירת הרשמה מהקיוסק' : 'פתיחת הרשמה מהקיוסק'">{{ e.open_registration ? '🟢 הרשמה בקיוסק' : '⚪ פתיחה לקיוסק' }}</button>
 <button class="del-btn" (click)="deleteExam(e, $event)" title="מחיקה"></button>
 </div>
 </div>
@@ -465,6 +466,14 @@ error: (e) => {
   this.saving.set(false);
   this.error.set(e.error?.error || 'שמירה נכשלה');
 }
+});
+}
+
+toggleKioskRegistration(e: any, ev: Event) {
+ev.stopPropagation();
+const open = !e.open_registration;
+this.api.setExamRegistrationOpen(e.id, open).subscribe(() => {
+e.open_registration = open ? 1 : 0;
 });
 }
 

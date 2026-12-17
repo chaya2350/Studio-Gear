@@ -46,7 +46,8 @@ const {
   registerTeacherSpecializationRoutes, validateSpecializationInput
 } = require('./teacher-specializations');
 const { initializeWeddings, updateDueWeddings, registerWedding, validDate } = require('./student-weddings');
-const { getFamilyLeaveSettings, saveFamilyLeaveSettings, excusedAbsenceDates } = require('./family-event-leave');
+const { getFamilyLeaveSettings, saveFamilyLeaveSettings, excusedAbsenceDates, getCustomEventDates, setCustomEventDate, ensureFamilyEventDatesTable } = require('./family-event-leave');
+const attendanceReport = require('./attendance-report');
 const {
   initializeStudentPromotionSchema,
   canUndoStudentYearPromotion,
@@ -59,6 +60,7 @@ const { initializeMessageReplies, findReplyTarget, editOwnMessage } = require('.
 const { createBackup } = require('./backup');
 const { registerBackupRoutes } = require('./backup-restore');
 const { registerICalRoutes } = require('./integrations-ical');
+const { registerKioskRoutes } = require('./kiosk-services');
 const {
   initializePushNotifications,
   saveSubscription,
@@ -3958,8 +3960,10 @@ app.get('/api/approval-requests', (req, res) => {
 
   // non-admin/secretary see only requests they can process
   const isStaff = ['admin','secretary','laborant'].includes(req.user.role) ||
-    perms.approvals?.edit;
-  if (!isStaff) {
+    perms.approvals?.edit || perms.approval_review?.view;
+  // הקיוסק: חשבון שרשאי להגיש בקשות רואה את הבקשות של התלמידה שהזינה ת"ז
+  const kioskStudentLookup = Boolean(studentFilter) && perms.approvals?.create;
+  if (!isStaff && !kioskStudentLookup) {
     // regular user: only their own students' requests (via coordinator_track)
     if (req.user.coordinator_track) {
       conditions.push('s.track LIKE ?');
@@ -4055,7 +4059,7 @@ app.post('/api/approval-requests', (req, res) => {
 
   if (!typeId || !studentId) return res.status(400).json({ error: 'סוג אישור ות"ז תלמידה חובה' });
 
-  const approvalType = db.prepare('SELECT id FROM approval_types WHERE id = ?').get(typeId);
+  const approvalType = db.prepare('SELECT id, name FROM approval_types WHERE id = ?').get(typeId);
   if (!approvalType) return res.status(404).json({ error: 'סוג האישור לא נמצא' });
 
   const student = db.prepare('SELECT id_number FROM students WHERE id_number = ?').get(studentId);
@@ -4080,14 +4084,22 @@ app.post('/api/approval-requests', (req, res) => {
   db.prepare(`
     INSERT INTO activity_log (user_id, action, item_type, item_id, details)
     VALUES (?, 'create', 'approval_request', ?, ?)
-  `).run(req.user.id, String(result.lastInsertRowid), `בקשה לאישור "${approvalType.id}"`);
+  `).run(req.user.id, String(result.lastInsertRowid), `בקשה לאישור "${approvalType.name}"`);
 
   // Notify secretaries/admins about the new request
   try {
     const student = db.prepare('SELECT name FROM students WHERE id_number = ?').get(studentId);
-    const reviewers = db.prepare(
-      "SELECT u.id FROM users u JOIN role_permissions rp ON rp.role_key = u.role WHERE rp.permission_key = 'approvals' AND rp.action = 'edit' AND rp.enabled = 1 AND u.active = 1"
-    ).all();
+    // רק מי שרשאית לאשר בקשות מקבלת התראה
+    const reviewers = db.prepare(`
+      SELECT u.id FROM users u
+      WHERE u.active = 1 AND (
+        u.role = 'admin' OR EXISTS (
+          SELECT 1 FROM role_permissions rp
+          WHERE rp.role_key = u.role AND rp.permission_key = 'approval_review'
+            AND rp.action = 'view' AND rp.enabled = 1
+        )
+      )
+    `).all();
     for (const reviewer of reviewers) {
       sendNotification(db, reviewer.id, {
         type: 'page_access_requests',
@@ -4104,7 +4116,7 @@ app.post('/api/approval-requests', (req, res) => {
 // PATCH /api/approval-requests/:id/review — approve or reject (secretary/admin)
 app.patch('/api/approval-requests/:id/review', (req, res) => {
   const perms = getUserPermissions(req.user.role);
-  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה לסקור בקשות' });
+  if (!perms.approval_review?.view) return res.status(403).json({ error: 'אין לך הרשאה לאשר בקשות אישור' });
 
   const id = Number(req.params.id);
   const decision = req.body?.decision; // 'approved' | 'rejected'
@@ -4141,7 +4153,7 @@ app.patch('/api/approval-requests/:id/review', (req, res) => {
 // PATCH /api/approval-requests/:id/issue — mark as issued (after printing)
 app.patch('/api/approval-requests/:id/issue', (req, res) => {
   const perms = getUserPermissions(req.user.role);
-  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה' });
+  if (!perms.approval_review?.view) return res.status(403).json({ error: 'אין לך הרשאה להפיק אישורים' });
 
   const id = Number(req.params.id);
   const request = db.prepare('SELECT * FROM approval_requests WHERE id = ?').get(id);
@@ -4207,6 +4219,13 @@ db.prepare(`
     AND template LIKE '%תשפ"ו%'
 `).run();
 
+// סוג "אישור כללי" — לבקשות "אחר" שתלמידות שולחות מהקיוסק
+if (!db.prepare("SELECT id FROM approval_types WHERE name = 'אישור כללי'").get()) {
+  db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)').run(
+    'אישור כללי',
+    'לכל המעוניין,\n\nהריני לאשר כי {{שם}}, ת.ז. {{תז}},\nהיא תלמידה במוסדנו בשנת הלימודים {{שנה}}.\n\nבברכה,\nההנהלה',
+    'secretary', 'regular');
+}
 approvalAssets.initializeApprovalAssetsSchema(db, name => fs.existsSync(path.join(signaturesDir, name)));
 
 app.get('/api/approval-types', (req, res) => {
@@ -4883,6 +4902,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS schedule_change_log_week_idx ON schedule_change_log(week_start, action);
 `);
 
+attendanceReport.ensureLettersTable(db);
+ensureFamilyEventDatesTable(db);
+
 // Attendance sessions: one per teacher-class-date event
 db.exec(`
   CREATE TABLE IF NOT EXISTS attendance_sessions (
@@ -5268,6 +5290,7 @@ registerTrackScheduleRoutes(app, db, {
 });
 registerTrackScheduleImportRoutes(app, db, { upload: xlsxUpload });
 registerStudentFeeRoutes(app, db, { logActivity, paymentService: payments });
+registerKioskRoutes(app, db, { sendNotification, encodeExamCode, paymentService: payments });
 
 // ── הדפסת מערכות (לפי מורה / חדר / יום) ושליחה למורות במייל ──
 function printWeekFromQuery(value) {
@@ -6559,7 +6582,8 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
   const excusedDates = excusedAbsenceDates(
     student,
     sessions.filter(s => s.status === 'absent').map(s => s.lesson_date),
-    getFamilyLeaveSettings(db)
+    getFamilyLeaveSettings(db),
+    getCustomEventDates(db, student.id_number)
   );
   for (const sess of sessions) {
     if (sess.status === 'absent' && excusedDates.has(sess.lesson_date)) {
@@ -6594,8 +6618,95 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
     excused_days: [...excusedDates].map(([date, reason]) => ({ date, reason })),
     attendance_pct: totalSessions > 0 ? Math.round((1 - totalAbsent / totalSessions) * 100) : 100,
     by_subject: summary,
-    sessions
+    sessions,
+    // סטטוס מול סף הנוכחות (קודש / מסלול) ומכתבים שכבר הופקו
+    attendance_status: attendanceReport.getStudentAttendanceDetails(db, student)
   });
+});
+
+// ?? Attendance report for students (secretary / admin) ????????
+app.get('/api/attendance/students-report', (req, res) => {
+  try {
+    res.json(attendanceReport.buildAttendanceReport(db));
+  } catch (error) {
+    console.error('Attendance report error:', error);
+    res.status(500).json({ error: 'שגיאה בהפקת דוח הנוכחות' });
+  }
+});
+
+app.get('/api/attendance/thresholds', (req, res) => {
+  res.json(attendanceReport.getAttendanceThresholds(db));
+});
+
+app.put('/api/attendance/thresholds', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
+  try {
+    const thresholds = attendanceReport.saveAttendanceThresholds(db, req.body);
+    logActivity(req.user.id, 'עודכנו ספי הנוכחות (קודש / מסלול)', 'settings', 'attendance_thresholds');
+    res.json(thresholds);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// סף נוכחות אישי לתלמידה (קודש / מסלול). ערך ריק = ברירת המחדל הכללית
+app.put('/api/students/:id_number/attendance-thresholds', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
+  const student = db.prepare('SELECT id_number, name FROM students WHERE id_number = ?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  try {
+    const override = attendanceReport.saveStudentThresholdOverride(db, student.id_number, req.body || {});
+    logActivity(req.user.id, 'עודכן סף נוכחות אישי', 'student', student.id_number,
+      `קודש: ${override.kodesh_min_pct ?? 'ברירת מחדל'}, מסלול: ${override.track_min_pct ?? 'ברירת מחדל'}`);
+    res.json(override);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post('/api/attendance/letters', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
+  try {
+    const letter = attendanceReport.issueAttendanceLetter(db, req.body || {}, req.user.name);
+    const student = db.prepare('SELECT name FROM students WHERE id_number = ?').get(letter.id_number);
+    const typeLabel = attendanceReport.LETTER_TYPES[letter.letter_type];
+    logActivity(req.user.id, `הופק ${typeLabel} (${letter.category})`, 'student', letter.id_number, student?.name || '');
+    res.json(letter);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// סוגי חופשה נוספים: תאריך האירוע של כל תלמידה
+app.get('/api/students/:id_number/family-event-dates', (req, res) => {
+  const student = db.prepare('SELECT id_number FROM students WHERE id_number=?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  const dates = getCustomEventDates(db, student.id_number);
+  res.json({
+    events: getFamilyLeaveSettings(db).custom.map(rule => ({
+      id: rule.id, label: rule.label, enabled: rule.enabled, date: dates[rule.id] || null
+    }))
+  });
+});
+
+app.put('/api/students/:id_number/family-event-dates/:eventId', (req, res) => {
+  const student = db.prepare('SELECT id_number, name FROM students WHERE id_number=?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  const rule = getFamilyLeaveSettings(db).custom.find(r => r.id === req.params.eventId);
+  if (!rule) return res.status(404).json({ error: 'סוג החופשה לא נמצא' });
+  try {
+    const date = setCustomEventDate(db, student.id_number, rule.id, req.body?.date ?? null);
+    logActivity(req.user.id, `עודכן תאריך ${rule.label}`, 'student', student.id_number, date || 'הוסר');
+    res.json({ date });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
 });
 
 // Barcode image for an attendance session slot

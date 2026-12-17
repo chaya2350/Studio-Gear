@@ -4,6 +4,9 @@ const PERMISSION_CATALOG = [
   { key: 'students', label: 'תלמידות', group: 'לימודים ותלמידות', description: 'כרטיסי תלמידות, פרטים אישיים, תמונות, רשימות ונתוני רישום.' },
   { key: 'tracks', label: 'מסלולים ודרישות', group: 'לימודים ותלמידות', description: 'מסלולי לימוד, דרישות, התקדמות ושיוך תלמידות למסלולים.' },
   { key: 'approvals', label: 'אישורים', group: 'לימודים ותלמידות', description: 'סוגי אישורים, בקשות והפקת אישורים.' },
+  // מי רשאית לאשר או לדחות בקשות אישור (כולל בקשות מהקיוסק) ולסמן אישור כהופק.
+  // הרשאה אחת בלבד: הסימון בעמודה הראשונה פירושו "רשאית לאשר".
+  { key: 'approval_review', label: 'אישור בקשות אישורים', group: 'לימודים ותלמידות', description: 'מי רשאית לאשר או לדחות בקשות אישור (גם בקשות שתלמידות שלחו מהקיוסק) ולהפיק את האישור.', supportsChange: false, viewLabel: 'רשאית לאשר', defaultRoles: ['admin', 'secretary'] },
   { key: 'attendance', label: 'נוכחות', group: 'לימודים ותלמידות', description: 'רישומי נוכחות, היעדרויות ואיחורים.' },
   // מידע כספי — כברירת מחדל רק למנהלת ולמזכירות; אפשר לשנות במסך ההרשאות
   { key: 'fees', label: 'תשלומים', group: 'לימודים ותלמידות', description: 'תשלומי תלמידות (פרקטיקום וכו\'), מי חייבת ורישום תשלומים.', defaultRoles: ['admin', 'secretary'] },
@@ -55,6 +58,7 @@ const apiRoutes = [
   [/^\/loans(?:\/|$)/, 'loans'],
   [/^\/laptops(?:\/|$)/, 'loans'],
   [/^\/fees(?:\/|$)/, 'fees'],
+  [/^\/kiosk(?:\/|$)/, 'equipment'],
   [/^\/messages(?:\/|$)/, 'messages'],
   [/^\/tasks(?:\/|$)/, 'messages'],
   [/^\/pages(?:\/|$)/, 'pages'],
@@ -101,7 +105,14 @@ function getApiPermission(pathname, method) {
   if (pathname === '/admin/reset-database' && method === 'POST') {
     return { feature: 'students', action: 'delete' };
   }
+  // אישור/דחייה והפקה של בקשת אישור — לפי הרשאת "אישור בקשות אישורים"
+  if (/^\/approval-requests\/[^/]+\/(review|issue)\/?$/.test(pathname) && method === 'PATCH') {
+    return { feature: 'approval_review', action: 'view' };
+  }
   if (/^\/attendance\/sessions\/[^/]+\/(absent|late|lock)\/?$/.test(pathname) && method === 'POST') {
+    return { feature: 'attendance', action: 'edit' };
+  }
+  if (/^\/attendance\/letters\/?$/.test(pathname) && method === 'POST') {
     return { feature: 'attendance', action: 'edit' };
   }
   const route = apiRoutes.find(([pattern]) => pattern.test(pathname));

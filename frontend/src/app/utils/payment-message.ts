@@ -14,6 +14,31 @@ export function readPaymentFrameMessage(
   return message['status'] === 'returned' || message['status'] === 'cancelled' ? message['status'] : null;
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * פתרון זמני לפיתוח: כשהאפליקציה רצה על localhost ועמוד התשלום חיצוני (PeleCard),
+ * כרום חוסם הפניה של iframe מאתר ציבורי חזרה ל-localhost (Private Network Access).
+ * במצב כזה פותחים את עמוד התשלום בחלון קופץ, שם החזרה ל-localhost עובדת.
+ * בשרת עם כתובת ציבורית ממשיכים להשתמש ב-iframe.
+ */
+export function shouldUsePaymentPopup(paymentUrl: string): boolean {
+  if (!LOCAL_HOSTS.has(window.location.hostname)) return false;
+  try {
+    return !LOCAL_HOSTS.has(new URL(paymentUrl, window.location.origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** פותח חלון קופץ ממורכז לעמוד התשלום. חייב להיקרא מתוך לחיצה של המשתמש, אחרת הדפדפן יחסום. */
+export function openPaymentPopup(url: string): Window | null {
+  const width = 520, height = 720;
+  const left = Math.max(0, window.screenX + (window.outerWidth - width) / 2);
+  const top = Math.max(0, window.screenY + (window.outerHeight - height) / 2);
+  return window.open(url, 'studio-payment', `popup=yes,width=${width},height=${height},left=${left},top=${top}`);
+}
+
 /** האם השאלה עשויה לחייב (ולכן נדרש לשמור כרטיס) — זהה ללוגיקה בשרת. */
 export function loanMayCharge(
   loanType: string, items: Array<{ category?: string; subcategory?: string; overdue_price_per_day?: number | null }>,

@@ -436,6 +436,7 @@ export class ApiService {
   getExam(id: number) { return this.http.get<any>(`${this.base}/exams/${id}`); }
   createExam(data: { name: string; subject?: string; track?: string; year?: string; exam_date?: string; parallel?: string; start_time?: string; end_time?: string }) { return this.http.post<{ id: number }>(`${this.base}/exams`, data); }
   deleteExam(id: number) { return this.http.delete(`${this.base}/exams/${id}`); }
+  setExamRegistrationOpen(id: number, open: boolean) { return this.http.put<{ ok: boolean; open_registration: boolean }>(`${this.base}/exams/${id}/registration`, { open }); }
   generateExamCodes(id: number, data: { track?: string; year?: string; id_number?: string; parallel?: string }) { return this.http.post<{ created: number }>(`${this.base}/exams/${id}/codes`, data); }
   getExamCode(code: string) { return this.http.get<any>(`${this.base}/exam-codes/${encodeURIComponent(code)}`); }
   setExamCodeGrade(code: string, grade: number) { return this.http.put(`${this.base}/exam-codes/${encodeURIComponent(code)}/grade`, { grade }); }
@@ -622,6 +623,21 @@ export class ApiService {
     return this.http.put<{success:boolean}>(`${this.base}/attendance/sessions/${sessionId}/records`, { records });
   }
   getStudentAttendance(id_number: string) { return this.http.get<any>(`${this.base}/students/${encodeURIComponent(id_number)}/attendance`); }
+  getAttendanceStudentsReport() { return this.http.get<any>(`${this.base}/attendance/students-report`); }
+  getStudentFamilyEventDates(id_number: string) { return this.http.get<{ events: { id: string; label: string; enabled: boolean; date: string | null }[] }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates`); }
+  saveStudentFamilyEventDate(id_number: string, eventId: string, date: string | null) {
+    return this.http.put<{ date: string | null }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates/${encodeURIComponent(eventId)}`, { date });
+  }
+  saveStudentAttendanceThresholds(id_number: string, body: { kodesh_min_pct: number | null; track_min_pct: number | null }) {
+    return this.http.put<any>(`${this.base}/students/${encodeURIComponent(id_number)}/attendance-thresholds`, body);
+  }
+  getAttendanceThresholds() { return this.http.get<any>(`${this.base}/attendance/thresholds`); }
+  saveAttendanceThresholds(thresholds: { kodesh_min_pct: number; track_min_pct: number; warning_margin_pct: number }) {
+    return this.http.put<any>(`${this.base}/attendance/thresholds`, thresholds);
+  }
+  issueAttendanceLetter(body: { id_number: string; letter_type: 'warning' | 'reprimand'; category: 'קודש' | 'מסלול' | 'כללי'; note?: string }) {
+    return this.http.post<any>(`${this.base}/attendance/letters`, body);
+  }
   updateStudentParallel(id_number: string, parallel: string) {
     return this.http.put<{success:boolean}>(`${this.base}/students/${encodeURIComponent(id_number)}/parallel`, { parallel });
   }
