@@ -197,6 +197,11 @@ import { DomSanitizer } from '@angular/platform-browser';
         class="sidebar"
         [class.collapsed]="sidebarCollapsed"
       >
+        <!-- לוגו המערכת בראש התפריט -->
+        <div class="sidebar-product" aria-label="סמינר בClick">
+          <app-brand-logo [size]="32" />
+        </div>
+
         <!-- Kiosk shortcut at top -->
         <a *ngIf="auth.hasPermission('equipment')" routerLink="/kiosk" class="sidebar-kiosk" [title]="sidebarCollapsed ? 'קיוסק' : ''" (click)="clearSearch()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -553,6 +558,8 @@ import { DomSanitizer } from '@angular/platform-browser';
       font-weight: 800;
       font-size: 1rem;
       flex-shrink: 0;
+      white-space: nowrap;
+      .topbar-logo, .topbar-title { flex-shrink: 0; }
       .topbar-logo {
         height: 36px;
         width: auto;
@@ -824,6 +831,7 @@ import { DomSanitizer } from '@angular/platform-browser';
       &::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
     }
 
+    .sidebar-product { display: flex; justify-content: center; padding: 14px 10px 6px; }
     .sidebar-kiosk {
       display: flex;
       align-items: center;
@@ -898,7 +906,7 @@ import { DomSanitizer } from '@angular/platform-browser';
 
       &.active {
         background: var(--primary-light);
-        color: var(--primary);
+        color: var(--primary-dark);
         font-weight: 700;
         svg { color: var(--primary); }
         &::before {

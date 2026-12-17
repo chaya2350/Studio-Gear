@@ -22,10 +22,12 @@ import { Component, HostListener, Input, signal } from '@angular/core';
     :host { display: inline-flex; }
     .brand-logo { display: inline-flex; direction: rtl; line-height: 0; user-select: none; }
     img { width: auto; display: block; }
+    .play { animation: brand-float 5s ease-in-out 1s infinite; }
     .play img { animation: brand-in .6s cubic-bezier(.2,.8,.2,1) both; }
+    @keyframes brand-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
     @keyframes brand-in { from { opacity: 0; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: none; } }
     @media (prefers-reduced-motion: reduce) {
-      .brand-logo img { animation: none !important; }
+      .brand-logo, .brand-logo img { animation: none !important; }
     }
   `],
 })
