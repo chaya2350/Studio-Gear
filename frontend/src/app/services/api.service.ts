@@ -174,37 +174,7 @@ export interface RoomCopyConflict {
   teacher_name: string | null;
 }
 
-export interface AttendanceThresholds { kodesh: number; track: number; near_margin: number; }
-export type AttendanceStatus = 'ok' | 'near' | 'below' | 'no_data';
-export interface AttendanceBucket {
-  total: number; absent: number; late: number; excused: number; pct: number | null;
-  required_pct?: number; status?: AttendanceStatus;
-}
-export interface AttendanceLetter {
-  id: number; id_number: string; letter_type: 'warning' | 'reprimand' | 'final'; category: 'kodesh' | 'track' | 'overall' | 'subject';
-  subject?: string | null;
-  attendance_pct: number | null; required_pct: number | null; note?: string | null; issued_date: string;
-  notice_id?: number | null; label: string; created_by_name?: string;
-}
 export interface ApprovedLeave { id: number; id_number: string; from_date: string; to_date: string; reason: string; created_by_name?: string; }
-export interface AttendanceOverviewRow {
-  id_number: string; name: string; class_year: string; class_parallel: string; track: string;
-  kodesh: AttendanceBucket; track_attendance: AttendanceBucket; overall: AttendanceBucket;
-  excused_days: number; status: AttendanceStatus; letters_count: number; last_letter: AttendanceLetter | null;
-  subjects_below: AttendanceSubjectStatus[]; subjects_near: AttendanceSubjectStatus[];
-}
-export interface AttendanceSubjectStatus { subject: string; category: string; pct: number | null; required_pct: number; status: AttendanceStatus; }
-export interface AttendanceLessonRow {
-  subject: string; category: string; class_year: string; class_parallel: string; students: number; sessions: number;
-  total: number; absent: number; late: number; excused: number; below: number; near: number; pct: number | null;
-}
-export interface AttendanceOverview {
-  thresholds: AttendanceThresholds;
-  summary: { students: number; with_data: number; average_kodesh: number | null; average_track: number | null;
-    average_overall: number | null; below: number; near: number; };
-  students: AttendanceOverviewRow[];
-  lessons: AttendanceLessonRow[];
-}
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
@@ -468,6 +438,7 @@ export class ApiService {
   getExam(id: number) { return this.http.get<any>(`${this.base}/exams/${id}`); }
   createExam(data: { name: string; subject?: string; track?: string; year?: string; exam_date?: string; parallel?: string; start_time?: string; end_time?: string }) { return this.http.post<{ id: number }>(`${this.base}/exams`, data); }
   deleteExam(id: number) { return this.http.delete(`${this.base}/exams/${id}`); }
+  setExamRegistrationOpen(id: number, open: boolean) { return this.http.put<{ ok: boolean; open_registration: boolean }>(`${this.base}/exams/${id}/registration`, { open }); }
   generateExamCodes(id: number, data: { track?: string; year?: string; id_number?: string; parallel?: string }) { return this.http.post<{ created: number }>(`${this.base}/exams/${id}/codes`, data); }
   getExamCode(code: string) { return this.http.get<any>(`${this.base}/exam-codes/${encodeURIComponent(code)}`); }
   setExamCodeGrade(code: string, grade: number) { return this.http.put(`${this.base}/exam-codes/${encodeURIComponent(code)}/grade`, { grade }); }
@@ -654,18 +625,26 @@ export class ApiService {
     return this.http.put<{success:boolean}>(`${this.base}/attendance/sessions/${sessionId}/records`, { records });
   }
   getStudentAttendance(id_number: string) { return this.http.get<any>(`${this.base}/students/${encodeURIComponent(id_number)}/attendance`); }
-  // אחוזי נוכחות נדרשים, חופשות מאושרות ומכתבי התרעה
-  getAttendanceThresholds() { return this.http.get<AttendanceThresholds>(`${this.base}/attendance/thresholds`); }
-  saveAttendanceThresholds(data: AttendanceThresholds) { return this.http.put<AttendanceThresholds>(`${this.base}/attendance/thresholds`, data); }
-  getAttendanceOverview() { return this.http.get<AttendanceOverview>(`${this.base}/attendance/overview`); }
   addApprovedLeave(id_number: string, data: { from_date: string; to_date: string; reason: string }) {
     return this.http.post<ApprovedLeave>(`${this.base}/attendance/approved-leave/${encodeURIComponent(id_number)}`, data);
   }
   deleteApprovedLeave(id_number: string, leave_id: number) {
     return this.http.delete<{ success: boolean }>(`${this.base}/attendance/approved-leave/${encodeURIComponent(id_number)}/${leave_id}`);
   }
-  issueAttendanceLetter(id_number: string, data: { letter_type: string; category: string; subject?: string; note?: string; notify_student?: boolean }) {
-    return this.http.post<AttendanceLetter>(`${this.base}/attendance/letters/${encodeURIComponent(id_number)}`, data);
+  getAttendanceStudentsReport() { return this.http.get<any>(`${this.base}/attendance/students-report`); }
+  getStudentFamilyEventDates(id_number: string) { return this.http.get<{ events: { id: string; label: string; enabled: boolean; date: string | null }[] }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates`); }
+  saveStudentFamilyEventDate(id_number: string, eventId: string, date: string | null) {
+    return this.http.put<{ date: string | null }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates/${encodeURIComponent(eventId)}`, { date });
+  }
+  saveStudentAttendanceThresholds(id_number: string, body: { kodesh_min_pct: number | null; track_min_pct: number | null }) {
+    return this.http.put<any>(`${this.base}/students/${encodeURIComponent(id_number)}/attendance-thresholds`, body);
+  }
+  getAttendanceThresholds() { return this.http.get<any>(`${this.base}/attendance/thresholds`); }
+  saveAttendanceThresholds(thresholds: { kodesh_min_pct: number; track_min_pct: number; warning_margin_pct: number }) {
+    return this.http.put<any>(`${this.base}/attendance/thresholds`, thresholds);
+  }
+  issueAttendanceLetter(body: { id_number: string; letter_type: 'warning' | 'reprimand'; category: 'קודש' | 'מסלול' | 'כללי' | 'שיעור'; subject?: string; note?: string; notify_student?: boolean }) {
+    return this.http.post<any>(`${this.base}/attendance/letters`, body);
   }
   updateStudentParallel(id_number: string, parallel: string) {
     return this.http.put<{success:boolean}>(`${this.base}/students/${encodeURIComponent(id_number)}/parallel`, { parallel });

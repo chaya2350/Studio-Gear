@@ -4,7 +4,6 @@ import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HDate, months } from '@hebcal/core';
 import { ApiService, StudentRequirement, StudentRequirements } from '../../services/api.service';
-import { StudentAttendancePolicyComponent } from './student-attendance-policy';
 import { AuthService } from '../../services/auth.service';
 import { Student } from '../../models';
 import { StudentProfileCardComponent } from '../../components/student-profile-card/student-profile-card';
@@ -14,6 +13,7 @@ import { FeesService, StudentFee } from '../../services/fees.service';
 import { formatShekels } from '../../utils/fees';
 import { FavoriteButtonComponent } from '../../components/favorite-button/favorite-button';
 import { BrandingService } from '../../services/branding.service';
+import { StudentApprovedLeaveComponent } from './student-approved-leave';
 
 interface StudentTimelineEntry {
   id: string;
@@ -47,7 +47,7 @@ function toHebrewDateLabel(dateStr: string): string {
 
 @Component({
 selector: 'app-student',
-imports: [CommonModule, FormsModule, RouterLink, StudentProfileCardComponent, FavoriteButtonComponent, StudentAttendancePolicyComponent],
+imports: [CommonModule, FormsModule, RouterLink, StudentProfileCardComponent, FavoriteButtonComponent, StudentApprovedLeaveComponent],
 template: `
 <div *ngIf="student()" #studentProfileContent>
 <div class="page-header">
@@ -644,13 +644,6 @@ type="checkbox"
       <span>{{ att.total_sessions }} שיעורים | {{ att.total_absent }} היעדרויות | {{ att.total_late }} איחורים</span>
     </div>
   </div>
-  <div class="att-thresholds" *ngIf="att.thresholds">
-    <div *ngFor="let c of thresholdCategories" class="att-threshold" [class]="'att-threshold status-' + att.thresholds.by_category[c.key].status">
-      <span>נוכחות ב{{ c.label }}</span>
-      <strong>{{ att.categories[c.key].pct === null ? '—' : att.categories[c.key].pct + '%' }}</strong>
-      <span>נדרש {{ att.thresholds.by_category[c.key].required_pct }}% · {{ attendanceStatusLabel(att.thresholds.by_category[c.key].status) }}</span>
-    </div>
-  </div>
   <p *ngIf="att.total_excused > 0" class="req-note">
     💍 {{ att.total_excused }} שיעורים ב־{{ att.excused_days.length }} ימי חופשה מאושרים
     ({{ excusedDaysLabel(att.excused_days) }}) — אינם נספרים באחוז הנוכחות.
@@ -668,7 +661,7 @@ type="checkbox"
         <span *ngIf="subj.late > 0" class="stat-chip late">איחרה {{ subj.late }}</span>
         <span *ngIf="subj.excused > 0" class="stat-chip excused">חופשה מאושרת {{ subj.excused }}</span>
         <span class="stat-chip total">{{ subj.total }} שיעורים</span>
-        <span *ngIf="subjectStatus(att, subj.subject) as st" class="stat-chip" [class]="'stat-chip subj-' + st.status" [title]="'נדרש ' + st.required_pct + '%'">{{ st.pct === null ? '—' : st.pct + '%' }}</span>
+        <span *ngIf="subjectStatus(att, subj.subject) as st" class="stat-chip" [ngClass]="'att-st-' + st.status" [title]="'סף ' + st.min_pct + '%'">{{ st.pct === null ? '—' : st.pct + '%' }}</span>
       </div>
     </div>
   </div>
@@ -677,7 +670,40 @@ type="checkbox"
   <p class="req-note">עדיין לא נרשמה נוכחות לתלמידה זו.</p>
 </ng-template>
 
-<app-student-attendance-policy [attendance]="att" [student]="student()!" [className]="gradeSheetYearLabel() + (student()!.parallel || '')" (changed)="loadAttendance(student()!.id_number)"></app-student-attendance-policy>
+<!-- סטטוס מול סף הנוכחות -->
+<div class="att-status-row" *ngIf="att.attendance_status as st" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:14px;">
+  <div *ngFor="let cat of ['קודש', 'מסלול']" class="att-st-item" [ngClass]="'att-st-' + st.categories[cat].status" style="flex:1;min-width:200px;border:1px solid #e5e7eb;border-radius:10px;padding:12px;">
+    <strong>{{ cat }}</strong>
+    <div>
+      <span *ngIf="st.categories[cat].pct !== null; else noCategoryData">{{ st.categories[cat].pct }}% (סף {{ st.categories[cat].min_pct }}%)</span>
+      <ng-template #noCategoryData><span>אין נתונים</span></ng-template>
+    </div>
+    <small>{{ attendanceStatusLabel(st.categories[cat].status) }}</small>
+  </div>
+
+  <div style="flex-basis:100%;">
+    <strong>מכתבים שהופקו</strong>
+    <ul *ngIf="st.letters?.length; else noLetters" style="margin:6px 0 0;padding-inline-start:20px;">
+      <li *ngFor="let l of st.letters">
+        {{ l.letter_type === 'warning' ? 'מכתב התרעה' : 'מכתב נזיפה' }} · {{ l.category === 'שיעור' ? 'שיעור ' + l.subject : l.category }}
+        <span *ngIf="l.pct_at_issue !== null">({{ l.pct_at_issue }}%)</span>
+        · {{ l.issued_at | slice:0:10 }}
+        <span *ngIf="l.issued_by_name">· הופק על ידי {{ l.issued_by_name }}</span>
+      </li>
+    </ul>
+    <ng-template #noLetters><p class="req-note">לא הופקו מכתבים לתלמידה זו.</p></ng-template>
+  </div>
+</div>
+<app-student-approved-leave [idNumber]="student()!.id_number" [leaves]="att.approved_leave || []" (changed)="loadAttendance(student()!.id_number)"></app-student-approved-leave>
+</div>
+
+<div class="card" *ngIf="familyEvents().length" style="margin-top:20px;">
+  <div class="section-title">💍 אירועים משפחתיים</div>
+  <p class="req-note">תאריכי אירועים לסוגי החופשה שהוגדרו בהגדרות המערכת. לפי התאריך נקבעות היעדרויות מאושרות.</p>
+  <div *ngFor="let ev of familyEvents()" style="display:flex;gap:10px;align-items:center;margin-top:8px;">
+    <span style="min-width:140px;">{{ ev.label }}</span>
+    <input type="date" [ngModel]="ev.date" [ngModelOptions]="{ standalone: true }" (ngModelChange)="saveFamilyEventDate(ev, $event)">
+  </div>
 </div>
 
 <div class="card student-timeline-card">
@@ -1147,10 +1173,7 @@ margin-bottom: 14px; border: 1.5px solid;
 .att-pct { font-size: 2rem; font-weight: 800; min-width: 60px; text-align: center; }
 .att-text { strong { display: block; font-size: 0.9rem; } span { font-size: 0.8rem; color: var(--text-muted); } }
 .att-subjects { display: flex; flex-direction: column; gap: 8px; }
-.att-thresholds{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0}
-.att-threshold{display:flex;flex-direction:column;padding:10px 14px;border-radius:12px;border:1px solid #e5e7eb}
-.att-threshold strong{font-size:1.4rem}.att-threshold span{font-size:.85rem;color:#6b7280}
-.status-below,.subj-below{background:#fef2f2;color:#b91c1c}.status-near,.subj-near{background:#fffbeb;color:#92400e}.subj-ok{color:#166534}
+.stat-chip.att-st-exceeded{background:#fee2e2;color:#b91c1c}.stat-chip.att-st-near{background:#fef3c7;color:#92400e}
 .att-subject-row {
 display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
 background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -1256,7 +1279,6 @@ addGradeExamOptions = computed(() => {
     .sort((a, b) => String(b.exam_date || '').localeCompare(String(a.exam_date || '')));
 });
 attendance = signal<any>(null);
-readonly thresholdCategories = [{ key: 'kodesh', label: 'קודש' }, { key: 'track', label: 'מסלול' }] as const;
 studentActivity = signal<ActivityItem[]>([]);
 activityLoading = signal(true);
 activityError = signal('');
@@ -1782,7 +1804,26 @@ saveColorPrint() {
   });
 }
 
+familyEvents = signal<{ id: string; label: string; enabled: boolean; date: string | null }[]>([]);
+
+loadFamilyEvents(id_number: string) {
+this.api.getStudentFamilyEventDates(id_number).subscribe({
+next: res => this.familyEvents.set(res.events.filter(ev => ev.enabled || ev.date)),
+error: () => this.familyEvents.set([])
+});
+}
+
+saveFamilyEventDate(ev: { id: string }, value: string | null) {
+const id_number = this.student()?.id_number;
+if (!id_number) return;
+this.api.saveStudentFamilyEventDate(id_number, ev.id, value || null).subscribe({
+next: () => this.loadFamilyEvents(id_number),
+error: () => this.loadFamilyEvents(id_number)
+});
+}
+
 loadAttendance(id_number: string) {
+this.loadFamilyEvents(id_number);
 this.api.getStudentAttendance(id_number).subscribe({
 next: att => this.attendance.set(att),
 error: () => {
@@ -1792,18 +1833,17 @@ error: () => {
 });
 }
 
-attendanceStatusLabel(status: string) {
-return ({ below: 'חרגה מהנדרש', near: 'קרובה לחריגה', ok: 'תקין', no_data: 'אין עדיין נתונים' } as Record<string, string>)[status] || '';
+private gradeCategory(exam: any): 'קודש' | 'מסלול' {
+return exam.track ? 'מסלול' : 'קודש';
 }
 
 subjectStatus(att: any, subject: string) {
-return (att?.thresholds?.by_subject || []).find((s: any) => s.subject === subject) || null;
+return (att?.attendance_status?.subjects || []).find((s: any) => s.subject === subject) || null;
 }
 
-formatIsoDate(date: string) { return date ? date.split('-').reverse().join('/') : ''; }
-
-private gradeCategory(exam: any): 'קודש' | 'מסלול' {
-return exam.track ? 'מסלול' : 'קודש';
+attendanceStatusLabel(status: string): string {
+const labels: Record<string, string> = { exceeded: 'מתחת לסף הנוכחות', near: 'קרוב לסף הנוכחות', ok: 'תקין', none: 'אין נתונים' };
+return labels[status] ?? '';
 }
 
 excusedDaysLabel(days: { date: string; reason: string }[]): string {

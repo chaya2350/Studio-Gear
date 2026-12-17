@@ -349,9 +349,10 @@ import { DomSanitizer } from '@angular/platform-browser';
           </a>
           <a *ngIf="auth.hasPermission('attendance')" routerLink="/attendance/students" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'נוכחות תלמידות' : ''" (click)="clearSearch()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="20" x2="18" y2="10"/>
-              <line x1="12" y1="20" x2="12" y2="4"/>
-              <line x1="6" y1="20" x2="6" y2="14"/>
+              <circle cx="9" cy="8" r="4"/>
+              <path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              <path d="M22 21v-1a6 6 0 0 0-4-5.66"/>
             </svg>
             <span>נוכחות תלמידות</span>
           </a>
@@ -1492,7 +1493,7 @@ export class App implements OnInit {
   }
 
   private refreshPendingApprovals(background = false) {
-    if (!this.auth.hasPermission('approvals', 'edit')) {
+    if (!this.auth.hasPermission('approval_review')) {
       this.pendingApprovalsCount.set(0);
       return;
     }
