@@ -35,6 +35,9 @@
     #dv-card .logo { display: block; margin: 0 auto 30px; height: auto; }
     #dv-card .logo.big { width: 620px; }
     #dv-card .logo.small { width: 360px; margin-bottom: 26px; }
+    #dv-card .mcp-title { font-size: 58px; white-space: nowrap; margin-bottom: 40px; }
+    #dv-card .logo.mcp { width: 520px; margin-bottom: 26px; }
+    #dv-card .mcp-tag { font-size: 40px; font-weight: 800; color: #93c5fd; }
     #dv-card .eyebrow { font-size: 24px; font-weight: 800; color: #5eead4; letter-spacing: .08em; margin-bottom: 14px; }
     #dv-card h1 { font-size: 86px; font-weight: 900; line-height: 1.1; margin: 0 0 18px; }
     #dv-card .sub { font-size: 34px; font-weight: 600; color: #cbd5e1; line-height: 1.45; }

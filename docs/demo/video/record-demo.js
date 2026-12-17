@@ -10,6 +10,7 @@ const { chromium } = require(process.env.PW || 'playwright');
 const OUT_DIR = path.join(__dirname, 'out');
 // הלוגו החדש של סמינר בקליק (גרסה לרקע כהה)
 const LOGO = 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'logo-dark.svg')).toString('base64');
+const MCP_LOGO = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'mcp-logo.png')).toString('base64');
 const logo = cls => `<img class="logo ${cls}" src="${LOGO}" alt="סמינר בקליק">`;
 const RAW_DIR = path.join(OUT_DIR, 'raw');
 const W = cfg.width, H = cfg.height;
@@ -672,6 +673,14 @@ CHAPTERS.s_rooms = async () => {
 
 CHAPTERS.s_outro = async () => {
   await CHAPTERS.outro();
+  // מעבר רך בין השקופיות בלי לחשוף את האתר שמאחור
+  await page.evaluate(() => { const b = document.querySelector('#dv-card .box'); b.style.transition = 'opacity .5s'; b.style.opacity = '0'; });
+  await wait(550);
+  // בסוף בסוף: MCP
+  const m = cfg.mcp;
+  await page.evaluate(h => { window.__dv.card(h); requestAnimationFrame(() => { document.querySelector('#dv-card .box').style.opacity = '1'; }); },
+    `<h1 class="mcp-title">${m.title}</h1><img class="logo mcp" src="${MCP_LOGO}" alt="MCP"><div class="mcp-tag">${m.tagline}</div>`);
+  await wait(6500);
 };
 
 // ---------- הרצה ----------
