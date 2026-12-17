@@ -21,7 +21,7 @@ import { approvalBackgroundUrl, approvalSigners } from './approval-print-assets'
     <div class="ad-footer">
       <div *ngFor="let signer of signers()" class="ad-sig">
         <img *ngIf="signer.image_url" [src]="signer.image_url" alt="">
-        <div *ngIf="!signer.image_url" class="ad-sig-space"></div>
+        <div *ngIf="!signer.image_url" class="ad-sig-missing" title="לחותמת הזו לא הועלתה תמונה. מעלים אותה בניהול ← סוגי אישורים">חסרה תמונת חתימה</div>
         <div class="ad-sig-name">{{ signer.title }}</div>
       </div>
     </div>
@@ -45,7 +45,7 @@ import { approvalBackgroundUrl, approvalSigners } from './approval-print-assets'
 .ad-footer { margin-top: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: 8px 14px; padding-left: 18%; }
 .ad-sig { display: flex; flex-direction: column; align-items: center; }
 .ad-sig img { height: 30px; width: auto; max-width: 80px; object-fit: contain; }
-.ad-sig-space { height: 30px; }
+.ad-sig-missing { height: 30px; display: flex; align-items: center; padding: 0 6px; font-size: 0.55rem; color: #b45309; border: 1px dashed #f59e0b; border-radius: 4px; background: #fffbeb; }
 .ad-sig-name { font-size: 0.55rem; color: #444; margin-top: 2px; }
 `]
 })

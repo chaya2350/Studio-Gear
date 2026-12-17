@@ -989,4 +989,5 @@ app-schedule .schedule-table-wrap { flex: 1; min-height: 0; overflow: auto; }
   }
   .background-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; .signers-hint { margin: 0; } }
   .file-btn { cursor: pointer; }
+  .signer-no-image { font-size: 0.7rem; color: #b45309; }
 }

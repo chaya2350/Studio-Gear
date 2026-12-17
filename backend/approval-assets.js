@@ -41,6 +41,14 @@ function initializeApprovalAssetsSchema(db, legacyFileExists = () => false) {
     }
   }
 
+  // קובץ חתימה ישן (principal.png / secretary.png) שהונח בתיקייה אחרי ההפעלה הראשונה
+  // מתחבר לחותמת שלו, כל עוד לא הועלתה לה תמונה מתוך המערכת
+  const missingImage = db.prepare('SELECT id, legacy_key FROM approval_signers WHERE legacy_key IS NOT NULL AND file IS NULL').all();
+  const attachLegacy = db.prepare('UPDATE approval_signers SET file = ? WHERE id = ?');
+  for (const row of missingImage) {
+    if (legacyFileExists(`${row.legacy_key}.png`)) attachLegacy.run(`${row.legacy_key}.png`, row.id);
+  }
+
   // סוגי אישורים קיימים ממשיכים להדפיס את אותה חתימה שהייתה מוגדרת להם
   const legacyIds = Object.fromEntries(
     db.prepare('SELECT id, legacy_key FROM approval_signers WHERE legacy_key IS NOT NULL').all()

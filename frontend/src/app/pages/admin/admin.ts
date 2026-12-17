@@ -619,6 +619,7 @@ class="section-tab"
 <input type="checkbox" [checked]="isSignerSelected(signer.id)" (change)="toggleSigner(signer.id)">
 <img *ngIf="signer.image_url" [src]="signer.image_url" alt="">
 <span>{{ signer.title }}</span>
+<small *ngIf="!signer.image_url" class="signer-no-image">אין תמונה</small>
 <small *ngIf="isSignerSelected(signer.id) && editingApproval()!.signer_ids.length > 1" class="signer-order">{{ editingApproval()!.signer_ids.indexOf(signer.id) + 1 }}</small>
 </label>
 <p *ngIf="!approvalSigners().length" class="signers-hint">אין עדיין חתימות. אפשר להוסיף אותן למעלה, ב"חתימות לאישורים".</p>
