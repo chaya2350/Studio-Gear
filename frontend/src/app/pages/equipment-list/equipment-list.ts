@@ -807,7 +807,7 @@ return this.isOverdue(item) ? 'badge-overdue' : 'badge-loaned';
 }
 
 private readonly catPalette = [
-  { accent: '#0d9488', bg: '#f0fdfa' }, // teal
+  { accent: '#0B7F78', bg: '#f0fdfa' }, // teal
   { accent: '#7c3aed', bg: '#f5f3ff' }, // violet
   { accent: '#db2777', bg: '#fdf2f8' }, // pink
   { accent: '#d97706', bg: '#fffbeb' }, // amber
@@ -830,8 +830,8 @@ getCatAccentColor(name: string): { accent: string; bg: string } {
 getCatBarColor(loaned: number, total: number): string {
   if (!total) return 'var(--grad-primary)';
   const ratio = loaned / total;
-  if (ratio === 0) return 'linear-gradient(135deg, #10b981 0%, #0d9488 100%)';
-  if (ratio <= 0.5) return 'linear-gradient(135deg, #0d9488 0%, #f59e0b 100%)';
+  if (ratio === 0) return 'linear-gradient(135deg, #10b981 0%, #0B7F78 100%)';
+  if (ratio <= 0.5) return 'linear-gradient(135deg, #0B7F78 0%, #f59e0b 100%)';
   if (ratio < 1) return 'linear-gradient(135deg, #f59e0b 0%, #e11d48 100%)';
   return 'linear-gradient(135deg, #e11d48 0%, #be123c 100%)';
 }

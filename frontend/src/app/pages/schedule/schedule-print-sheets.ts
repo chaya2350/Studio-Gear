@@ -261,13 +261,13 @@ function countLessons(grid: Grid<unknown>): number {
     }
     .sheet-head {
       display: flex; justify-content: space-between; align-items: flex-end; gap: 16px;
-      padding-bottom: 12px; margin-bottom: 14px; border-bottom: 2px solid #0d9488;
+      padding-bottom: 12px; margin-bottom: 14px; border-bottom: 2px solid #0B7F78;
     }
-    .kicker { display: block; font-size: 0.72rem; font-weight: 700; color: #0d9488; letter-spacing: .04em; margin-bottom: 2px; }
+    .kicker { display: block; font-size: 0.72rem; font-weight: 700; color: #0B7F78; letter-spacing: .04em; margin-bottom: 2px; }
     .sheet-head h2 { margin: 0; font-size: 1.45rem; line-height: 1.2; }
     .sheet-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 0.8rem; color: #475569; text-align: left; }
     .sheet-meta .school { font-weight: 700; color: #0f172a; }
-    .sheet-meta .count { color: #0d9488; font-weight: 700; }
+    .sheet-meta .count { color: #0B7F78; font-weight: 700; }
     .sheet-meta .dates { direction: ltr; unicode-bidi: isolate; }
 
     /* ── טבלת מערכת ── */

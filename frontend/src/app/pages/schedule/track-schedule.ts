@@ -304,11 +304,11 @@ interface TrackScheduleSlot {
     .lesson-card {
       position: absolute; right: 4px; left: 4px; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px;
       overflow: hidden; padding: 6px 8px; border: 0; border-radius: 7px; text-align: right; color: #0f172a;
-      background: color-mix(in srgb, var(--teacher-color, #0d9488) 11%, #fff);
-      border-inline-start: 4px solid var(--teacher-color, #0d9488);
+      background: color-mix(in srgb, var(--teacher-color, #0B7F78) 11%, #fff);
+      border-inline-start: 4px solid var(--teacher-color, #0B7F78);
       box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
     }
-    .lesson-subject { font-size: .86rem; font-weight: 800; line-height: 1.25; color: color-mix(in srgb, var(--teacher-color, #0d9488) 45%, #0f172a); }
+    .lesson-subject { font-size: .86rem; font-weight: 800; line-height: 1.25; color: color-mix(in srgb, var(--teacher-color, #0B7F78) 45%, #0f172a); }
     .lesson-teacher { font-size: .76rem; font-weight: 600; color: #334155; }
     .lesson-subject, .lesson-teacher { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .lesson-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px 4px; min-width: 0; margin-top: auto; }

@@ -297,11 +297,11 @@ function addDays(dateStr: string, days: number): string {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    border-bottom: 2.5px solid #0d9488;
+    border-bottom: 2.5px solid #0B7F78;
     padding-bottom: 6px;
     margin-bottom: 10px;
   }
-  .print-school-name { font-size: 20pt; font-weight: 800; color: #0d9488; line-height: 1.2; }
+  .print-school-name { font-size: 20pt; font-weight: 800; color: #0B7F78; line-height: 1.2; }
   .print-sheet-title { font-size: 11pt; color: #666; margin-top: 2px; }
   .print-info-line { font-size: 10pt; margin-bottom: 3px; line-height: 1.5; }
   .print-label { font-weight: 700; margin-left: 4px; }

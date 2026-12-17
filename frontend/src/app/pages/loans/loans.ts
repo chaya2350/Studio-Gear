@@ -187,7 +187,7 @@ margin-top: 10px; font-size: 0.82rem; font-weight: 700; color: #166534; backgrou
 .student-link { color: var(--primary); text-decoration: none; font-weight: 700; &:hover { text-decoration: underline; } }
 .cat-chip { background: var(--primary-light); color: var(--primary); padding: 3px 10px; border-radius: 20px; font-size: 0.72rem; font-weight: 700; }
 .overdue-row td { background: #fef2f2 !important; }
-.badge-tomorrow { background: var(--primary-light, #ccfbf1); color: var(--primary, #0d9488); margin-inline-start: 6px; font-size: 0.68rem; animation: tomorrow-glow 2.4s ease-in-out infinite; }
+.badge-tomorrow { background: var(--primary-light, #ccfbf1); color: var(--primary, #0B7F78); margin-inline-start: 6px; font-size: 0.68rem; animation: tomorrow-glow 2.4s ease-in-out infinite; }
 @keyframes tomorrow-glow { 0%,100% { opacity: 1; } 50% { opacity: 0.6; } }
 @media (prefers-reduced-motion: reduce) { .badge-tomorrow { animation: none; } }
 .order-highlight-row td { background: #f0fdfa !important; box-shadow: inset 0 0 0 1px rgba(99, 102, 241, 0.2); }

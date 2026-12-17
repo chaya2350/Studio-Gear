@@ -45,6 +45,9 @@ import { DomSanitizer } from '@angular/platform-browser';
         <span *ngIf="topbarBadge() as badge" class="topbar-badge">{{ badge }}</span>
       </a>
 
+      <!-- לוגו המוצר בין שם הסמינר לחיפוש, עם תנועה מתמשכת -->
+      <app-brand-logo class="topbar-product" [size]="30" />
+
       <!-- Global search -->
       <div *ngIf="auth.hasPermission('search')" class="global-search" (click)="$event.stopPropagation()">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -197,6 +200,11 @@ import { DomSanitizer } from '@angular/platform-browser';
         class="sidebar"
         [class.collapsed]="sidebarCollapsed"
       >
+        <!-- לוגו המערכת בראש התפריט -->
+        <div class="sidebar-product" aria-label="סמינר בClick">
+          <app-brand-logo [size]="32" />
+        </div>
+
         <!-- Kiosk shortcut at top -->
         <a *ngIf="auth.hasPermission('equipment')" routerLink="/kiosk" class="sidebar-kiosk" [title]="sidebarCollapsed ? 'קיוסק' : ''" (click)="clearSearch()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -481,7 +489,7 @@ import { DomSanitizer } from '@angular/platform-browser';
 
         <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" class="app-footer">
           <div class="footer-brands">
-            <app-brand-logo [size]="28" />
+            <app-brand-logo [size]="32" />
             <span class="footer-by">מבית</span>
             <img src="/MCP.png" alt="MCP" class="footer-logo" />
           </div>
@@ -553,6 +561,9 @@ import { DomSanitizer } from '@angular/platform-browser';
       font-weight: 800;
       font-size: 1rem;
       flex-shrink: 0;
+      white-space: nowrap;
+      .topbar-logo, .topbar-title { flex-shrink: 0; }
+    .topbar-product { flex-shrink: 0; margin-inline-start: 4px; }
       .topbar-logo {
         height: 36px;
         width: auto;
@@ -824,6 +835,7 @@ import { DomSanitizer } from '@angular/platform-browser';
       &::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
     }
 
+    .sidebar-product { display: flex; justify-content: center; padding: 14px 10px 6px; }
     .sidebar-kiosk {
       display: flex;
       align-items: center;
@@ -898,7 +910,7 @@ import { DomSanitizer } from '@angular/platform-browser';
 
       &.active {
         background: var(--primary-light);
-        color: var(--primary);
+        color: var(--primary-dark);
         font-weight: 700;
         svg { color: var(--primary); }
         &::before {
@@ -1137,7 +1149,7 @@ export class App implements OnInit {
 
   accentPickerOpen = false;
   readonly accentPresets = [
-    { id: 'turquoise', label: 'טורקיז', color: '#0d9488', light: 'rgba(13,148,136,.1)', glow: 'rgba(13,148,136,.18)', gradient: 'linear-gradient(135deg,#0d9488,#0891b2)' },
+    { id: 'turquoise', label: 'טורקיז', color: '#0B7F78', light: 'rgba(13,148,136,.1)', glow: 'rgba(13,148,136,.18)', gradient: 'linear-gradient(135deg,#0B7F78,#0891b2)' },
     { id: 'blue', label: 'כחול', color: '#2563eb', light: 'rgba(37,99,235,.1)', glow: 'rgba(37,99,235,.18)', gradient: 'linear-gradient(135deg,#2563eb,#06b6d4)' },
     { id: 'purple', label: 'סגול', color: '#7c3aed', light: 'rgba(124,58,237,.1)', glow: 'rgba(124,58,237,.18)', gradient: 'linear-gradient(135deg,#7c3aed,#c026d3)' },
     { id: 'rose', label: 'ורוד', color: '#e11d48', light: 'rgba(225,29,72,.1)', glow: 'rgba(225,29,72,.18)', gradient: 'linear-gradient(135deg,#e11d48,#f97316)' },
