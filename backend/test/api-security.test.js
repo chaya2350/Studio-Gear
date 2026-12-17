@@ -37,6 +37,17 @@ test('API security guards reject unauthenticated access and unconfirmed destruct
   const usersResponse = await fetch(`${baseUrl}/api/users`);
   assert.equal(usersResponse.status, 401);
 
+  const foreignPreflight = await fetch(`${baseUrl}/api/auth/me`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'GET' }
+  });
+  assert.equal(foreignPreflight.headers.get('access-control-allow-origin'), null);
+  const devPreflight = await fetch(`${baseUrl}/api/auth/me`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'http://localhost:4200', 'Access-Control-Request-Method': 'GET' }
+  });
+  assert.equal(devPreflight.headers.get('access-control-allow-origin'), 'http://localhost:4200');
+
   const loginResponse = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -46,6 +57,16 @@ test('API security guards reject unauthenticated access and unconfirmed destruct
   const setCookie = loginResponse.headers.get('set-cookie');
   assert.ok(setCookie);
   const cookie = setCookie.split(';', 1)[0];
+
+  const tryWrongPassword = () => fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'guess@test.local', password: 'wrong' })
+  });
+  for (let i = 0; i < 8; i++) assert.equal((await tryWrongPassword()).status, 401);
+  const blockedLogin = await tryWrongPassword();
+  assert.equal(blockedLogin.status, 429);
+  assert.ok(Number(blockedLogin.headers.get('retry-after')) > 0);
 
   const resetMissingConfirmation = await fetch(`${baseUrl}/api/admin/reset-database`, {
     method: 'POST',
