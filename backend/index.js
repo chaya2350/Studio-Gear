@@ -135,7 +135,8 @@ db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOStr
 const sessionCols2 = db.prepare('PRAGMA table_info(sessions)').all().map(c => c.name);
 if (!sessionCols2.includes('last_seen')) db.exec('ALTER TABLE sessions ADD COLUMN last_seen TEXT');
 
-app.use(cors());
+// Only the system's own address (and the local dev server) may call the API from a browser.
+app.use(cors((req, callback) => callback(null, { origin: isAllowedOrigin(req), credentials: true })));
 app.use(express.json());
 app.use((req, res, next) => {
   if (useHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000');

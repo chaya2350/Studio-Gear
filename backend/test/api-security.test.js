@@ -37,6 +37,17 @@ test('API security guards reject unauthenticated access and unconfirmed destruct
   const usersResponse = await fetch(`${baseUrl}/api/users`);
   assert.equal(usersResponse.status, 401);
 
+  const foreignPreflight = await fetch(`${baseUrl}/api/auth/me`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'GET' }
+  });
+  assert.equal(foreignPreflight.headers.get('access-control-allow-origin'), null);
+  const devPreflight = await fetch(`${baseUrl}/api/auth/me`, {
+    method: 'OPTIONS',
+    headers: { Origin: 'http://localhost:4200', 'Access-Control-Request-Method': 'GET' }
+  });
+  assert.equal(devPreflight.headers.get('access-control-allow-origin'), 'http://localhost:4200');
+
   const loginResponse = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
