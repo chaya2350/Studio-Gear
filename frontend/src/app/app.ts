@@ -347,6 +347,14 @@ import { DomSanitizer } from '@angular/platform-browser';
             </svg>
             <span>סריקת נוכחות</span>
           </a>
+          <a *ngIf="auth.hasPermission('attendance')" routerLink="/attendance/students" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'נוכחות תלמידות' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="20" x2="18" y2="10"/>
+              <line x1="12" y1="20" x2="12" y2="4"/>
+              <line x1="6" y1="20" x2="6" y2="14"/>
+            </svg>
+            <span>נוכחות תלמידות</span>
+          </a>
 
           <!-- ── מנהל ── -->
           <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && (auth.hasPermission('approvals') || auth.hasPermission('exams') || auth.hasPermission('pages') || auth.hasPermission('messages') || auth.hasPermission('reports') || auth.hasPermission('admin_panel'))">ניהול</div>

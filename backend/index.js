@@ -46,7 +46,11 @@ const {
   registerTeacherSpecializationRoutes, validateSpecializationInput
 } = require('./teacher-specializations');
 const { initializeWeddings, updateDueWeddings, registerWedding, validDate } = require('./student-weddings');
-const { getFamilyLeaveSettings, saveFamilyLeaveSettings, excusedAbsenceDates } = require('./family-event-leave');
+const { getFamilyLeaveSettings, saveFamilyLeaveSettings } = require('./family-event-leave');
+const {
+  initializeAttendanceThresholds, getThresholds, saveThresholds, computeStudentAttendance, evaluateThresholds,
+  listApprovedLeave, addApprovedLeave, attendanceOverview, issueLetter, listLetters, LETTER_TYPES
+} = require('./attendance-thresholds');
 const {
   initializeStudentPromotionSchema,
   canUndoStudentYearPromotion,
@@ -4916,6 +4920,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS attendance_records_session_idx ON attendance_records(session_id);
   CREATE INDEX IF NOT EXISTS attendance_records_student_idx ON attendance_records(id_number);
 `);
+initializeAttendanceThresholds(db);
 
 const DAYS_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי'];
 
@@ -6555,47 +6560,129 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
     ORDER BY s.lesson_date DESC
   `).all(student.id_number, student.year, student.parallel || '');
 
-  // היעדרות בחופשה לחתונה / אירוסין — מאושרת ואינה נספרת באחוזים
-  const excusedDates = excusedAbsenceDates(
-    student,
-    sessions.filter(s => s.status === 'absent').map(s => s.lesson_date),
-    getFamilyLeaveSettings(db)
-  );
-  for (const sess of sessions) {
-    if (sess.status === 'absent' && excusedDates.has(sess.lesson_date)) {
-      sess.status = 'excused';
-      sess.excused_reason = excusedDates.get(sess.lesson_date);
-    }
-  }
+  // היעדרות בחופשה מאושרת (חתונה / אירוסין / יום שהוזן ידנית) אינה נספרת באחוזים
+  const computed = computeStudentAttendance(student, sessions, {
+    familyLeaveSettings: getFamilyLeaveSettings(db),
+    leaves: listApprovedLeave(db, student.id_number)
+  });
+  const thresholds = getThresholds(db);
 
   // Summarize by subject (total = שיעורים שנספרים, בלי היעדרויות מאושרות)
   const bySubject = {};
   for (const sess of sessions) {
     const key = sess.subject || 'כללי';
-    if (!bySubject[key]) bySubject[key] = { subject: key, teacher_name: sess.teacher_name, total: 0, absent: 0, late: 0, excused: 0 };
+    if (!bySubject[key]) bySubject[key] = { subject: key, teacher_name: sess.teacher_name, category: sess.category, total: 0, absent: 0, late: 0, excused: 0 };
     if (sess.status === 'excused') { bySubject[key].excused++; continue; }
     bySubject[key].total++;
     if (sess.status === 'absent') bySubject[key].absent++;
     if (sess.status === 'late') bySubject[key].late++;
   }
 
-  const summary = Object.values(bySubject);
-  const totalExcused = sessions.filter(s => s.status === 'excused').length;
-  const totalSessions = sessions.length - totalExcused;
-  const totalAbsent = sessions.filter(s => s.status === 'absent').length;
-  const totalLate = sessions.filter(s => s.status === 'late').length;
-
+  const overall = computed.overall;
   res.json({
     student: { id_number: student.id_number, name: student.name, class_year: student.year, class_parallel: student.parallel },
-    total_sessions: totalSessions,
-    total_absent: totalAbsent,
-    total_late: totalLate,
-    total_excused: totalExcused,
-    excused_days: [...excusedDates].map(([date, reason]) => ({ date, reason })),
-    attendance_pct: totalSessions > 0 ? Math.round((1 - totalAbsent / totalSessions) * 100) : 100,
-    by_subject: summary,
+    total_sessions: overall.total,
+    total_absent: overall.absent,
+    total_late: overall.late,
+    total_excused: overall.excused,
+    excused_days: computed.excused_days,
+    attendance_pct: overall.pct ?? 100,
+    categories: computed.categories,
+    thresholds: { ...thresholds, ...evaluateThresholds(computed.categories, thresholds, computed.subjects) },
+    letters: listLetters(db, student.id_number),
+    approved_leave: listApprovedLeave(db, student.id_number),
+    by_subject: Object.values(bySubject),
     sessions
   });
+});
+
+// ── אחוזי נוכחות נדרשים, חופשות מאושרות ומכתבי התרעה ─────────────
+function canManageAttendancePolicy(user) {
+  return user?.role === 'admin' || user?.role === 'secretary';
+}
+
+app.get('/api/attendance/thresholds', (req, res) => {
+  res.json(getThresholds(db));
+});
+
+app.put('/api/attendance/thresholds', (req, res) => {
+  if (!canManageAttendancePolicy(req.user)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  try {
+    const thresholds = saveThresholds(db, req.body);
+    logActivity(req.user.id, 'עודכנו אחוזי הנוכחות הנדרשים', 'settings', 'attendance_thresholds',
+      `קודש ${thresholds.kodesh}%, מסלול ${thresholds.track}%`);
+    res.json(thresholds);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.get('/api/attendance/overview', (req, res) => {
+  res.json(attendanceOverview(db, { familyLeaveSettings: getFamilyLeaveSettings(db) }));
+});
+
+app.get('/api/attendance/approved-leave/:id_number', (req, res) => {
+  res.json(listApprovedLeave(db, req.params.id_number));
+});
+
+app.post('/api/attendance/approved-leave/:id_number', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
+  const student = db.prepare('SELECT id_number FROM students WHERE id_number = ?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  try {
+    const leave = addApprovedLeave(db, student.id_number, req.body, req.user.id);
+    logActivity(req.user.id, 'נוספה חופשה מאושרת', 'student', student.id_number,
+      `${leave.reason}: ${leave.from_date}${leave.to_date !== leave.from_date ? ` עד ${leave.to_date}` : ''}`);
+    res.status(201).json(leave);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.delete('/api/attendance/approved-leave/:id_number/:leave_id', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
+  const leave = db.prepare('SELECT * FROM attendance_approved_leave WHERE id = ? AND id_number = ?')
+    .get(Number(req.params.leave_id), req.params.id_number);
+  if (!leave) return res.status(404).json({ error: 'החופשה לא נמצאה' });
+  db.prepare('DELETE FROM attendance_approved_leave WHERE id = ?').run(leave.id);
+  logActivity(req.user.id, 'נמחקה חופשה מאושרת', 'student', leave.id_number, leave.reason);
+  res.json({ success: true });
+});
+
+app.get('/api/attendance/letters/:id_number', (req, res) => {
+  res.json(listLetters(db, req.params.id_number));
+});
+
+app.post('/api/attendance/letters/:id_number', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
+  const student = db.prepare('SELECT * FROM students WHERE id_number = ?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  const sessions = db.prepare(`
+    SELECT s.lesson_date, s.subject, COALESCE(r.status, 'present') AS status
+    FROM attendance_sessions s
+    LEFT JOIN attendance_records r ON r.session_id = s.id AND r.id_number = ?
+    WHERE s.class_year = ? AND s.class_parallel = ?
+  `).all(student.id_number, student.year, student.parallel || '');
+  const attendance = computeStudentAttendance(student, sessions, {
+    familyLeaveSettings: getFamilyLeaveSettings(db),
+    leaves: listApprovedLeave(db, student.id_number)
+  });
+  try {
+    const letter = issueLetter(db, student.id_number, req.body, {
+      createdBy: req.user.id, today: todayInIsrael(), thresholds: getThresholds(db), attendance
+    });
+    logActivity(req.user.id, `הופק ${LETTER_TYPES[letter.letter_type]}`, 'student', student.id_number,
+      letter.attendance_pct !== null ? `נוכחות ${letter.attendance_pct}%` : '');
+    res.status(201).json({ ...letter, label: LETTER_TYPES[letter.letter_type] });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
 });
 
 // Barcode image for an attendance session slot

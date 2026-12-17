@@ -1151,6 +1151,7 @@ export class HomeComponent implements OnInit, OnDestroy {
     { link: '/schedule', title: 'מערכת שעות', desc: 'ניהול שיעורים שבועיים', badge: 0, group: 'attendance', permission: 'schedule' },
     { link: '/attendance/print', title: 'דפי נוכחות', desc: 'הדפסת דפים שבועיים', badge: 0, group: 'attendance', permission: 'attendance' },
     { link: '/attendance/scan', title: 'רישום נוכחות', desc: 'סריקת ברקוד שיעור', badge: 0, group: 'attendance', permission: 'attendance' },
+    { link: '/attendance/students', title: 'נוכחות תלמידות', desc: 'ממוצעים, חריגות ומכתבי התרעה', badge: 0, group: 'attendance', permission: 'attendance' },
     { link: '/pages', title: 'דפים', desc: 'נושאים ודפים אישיים', badge: 0, group: '', permission: 'pages' },
     { link: '/messages', title: 'הודעות', desc: 'שיחות פרטיות', badge: 0, group: '', permission: 'messages' },
     { link: '/calendar/personal', title: 'לוח שנה', desc: 'הלוח האישי ולוח הציוד', badge: 0, group: '', permission: 'calendar' },

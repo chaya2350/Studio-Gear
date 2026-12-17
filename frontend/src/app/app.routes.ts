@@ -213,6 +213,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/attendance/attendance-scan').then((m) => m.AttendanceScanComponent),
       },
       {
+        path: 'attendance/students',
+        loadComponent: () => import('./pages/attendance/attendance-overview').then((m) => m.AttendanceOverviewComponent),
+      },
+      {
         path: 'attendance/print',
         loadComponent: () => import('./pages/attendance/attendance-print').then((m) => m.AttendancePrintComponent),
       },

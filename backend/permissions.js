@@ -104,6 +104,10 @@ function getApiPermission(pathname, method) {
   if (/^\/attendance\/sessions\/[^/]+\/(absent|late|lock)\/?$/.test(pathname) && method === 'POST') {
     return { feature: 'attendance', action: 'edit' };
   }
+  // חופשה מאושרת ומכתבי התרעה — כמו עדכון נוכחות
+  if (/^\/attendance\/(approved-leave|letters)\/[^/]+(?:\/[^/]+)?\/?$/.test(pathname) && ['POST', 'DELETE'].includes(method)) {
+    return { feature: 'attendance', action: 'edit' };
+  }
   const route = apiRoutes.find(([pattern]) => pattern.test(pathname));
   if (!route) return null;
   const action = ['GET', 'HEAD'].includes(method) ? 'view'
