@@ -511,7 +511,7 @@ export class StudentProfileCardComponent implements OnChanges {
   @Input() examGrades: { name: string; grade: number }[] = [];
 
   initials = '';
-  avatarColor = '#0d9488';
+  avatarColor = '#0B7F78';
   completionPct = 0;
   statusLevel: 'ok' | 'warn' | 'danger' = 'ok';
   statusLabel = '';
@@ -532,7 +532,7 @@ export class StudentProfileCardComponent implements OnChanges {
   }
 
   private readonly PALETTE = [
-    '#0d9488', '#0891b2', '#6366f1', '#8b5cf6',
+    '#0B7F78', '#0891b2', '#6366f1', '#8b5cf6',
     '#ec4899', '#f97316', '#10b981', '#f59e0b',
   ];
 

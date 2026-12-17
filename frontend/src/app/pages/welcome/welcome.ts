@@ -199,11 +199,11 @@ interface ModuleGuide {
     .welcome-seminar img { height: 30px; width: auto; }
     .welcome-nav-links { display: flex; gap: 20px; margin-inline-start: auto; }
     .welcome-nav-links a { text-decoration: none; font-weight: 600; font-size: 0.92rem; color: var(--text-muted, #64748b); }
-    .welcome-nav-links a:hover { color: var(--primary, #0d9488); }
+    .welcome-nav-links a:hover { color: var(--primary, #0B7F78); }
     .welcome-cta-small {
       text-decoration: none; font-weight: 700; font-size: 0.9rem;
       padding: 8px 18px; border-radius: 999px; color: #fff;
-      background: var(--grad-primary, linear-gradient(135deg,#0d9488,#0891b2));
+      background: var(--grad-primary, linear-gradient(135deg,#0B7F78,#0891b2));
     }
 
     /* hero */
@@ -214,7 +214,7 @@ interface ModuleGuide {
     .hero-product { margin-bottom: 18px; }
     .eyebrow {
       font-size: 0.78rem; font-weight: 800; letter-spacing: 1px;
-      text-transform: uppercase; color: var(--primary, #0d9488); margin-bottom: 12px;
+      text-transform: uppercase; color: var(--primary, #0B7F78); margin-bottom: 12px;
     }
     .eyebrow.center { text-align: center; }
     .hero h1 { font-size: clamp(2.1rem, 4.5vw, 3.4rem); line-height: 1.15; font-weight: 900; letter-spacing: -0.5px; }
@@ -225,12 +225,12 @@ interface ModuleGuide {
       font-weight: 800; font-size: 1rem; text-decoration: none; transition: transform .15s, box-shadow .15s;
     }
     .btn-primary-lg {
-      color: #fff; background: var(--grad-primary, linear-gradient(135deg,#0d9488,#0891b2));
+      color: #fff; background: var(--grad-primary, linear-gradient(135deg,#0B7F78,#0891b2));
       box-shadow: 0 8px 24px rgba(13,148,136,0.28);
     }
     .btn-primary-lg:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(13,148,136,0.36); }
-    .btn-ghost-lg { color: var(--primary, #0d9488); border: 1.5px solid var(--border, #e2e8f0); background: #fff; }
-    .btn-ghost-lg:hover { border-color: var(--primary, #0d9488); }
+    .btn-ghost-lg { color: var(--primary, #0B7F78); border: 1.5px solid var(--border, #e2e8f0); background: #fff; }
+    .btn-ghost-lg:hover { border-color: var(--primary, #0B7F78); }
 
     /* mock window (CSS-only preview; replace with real screenshots later) */
     .mock-window {
@@ -280,7 +280,7 @@ interface ModuleGuide {
     .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 36px; }
     .guide-card {
       border-radius: 18px; padding: 26px; background: #f8fafc; border: 1px solid var(--border, #e2e8f0);
-      border-top: 4px solid var(--primary, #0d9488);
+      border-top: 4px solid var(--primary, #0B7F78);
     }
     .guide-card.tone-violet { border-top-color: #7c3aed; }
     .guide-card.tone-amber { border-top-color: #d97706; }
@@ -288,7 +288,7 @@ interface ModuleGuide {
     .guide-summary { margin: 6px 0 14px; color: var(--text-muted, #64748b); line-height: 1.6; font-size: 0.93rem; }
     .guide-card ol { padding-inline-start: 20px; display: grid; gap: 8px; }
     .guide-card li { line-height: 1.6; font-size: 0.95rem; }
-    .guide-open { display: inline-block; margin-top: 16px; font-weight: 800; font-size: 0.9rem; color: var(--primary, #0d9488); text-decoration: none; }
+    .guide-open { display: inline-block; margin-top: 16px; font-weight: 800; font-size: 0.9rem; color: var(--primary, #0B7F78); text-decoration: none; }
     .guide-open:hover { text-decoration: underline; }
 
     .sample-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-top: 32px; }
@@ -297,19 +297,19 @@ interface ModuleGuide {
       background: #fff; border: 1px solid var(--border, #e2e8f0); box-shadow: 0 1px 4px rgba(15,23,42,0.05);
       transition: transform .15s, box-shadow .15s, border-color .15s;
     }
-    .sample-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(15,23,42,0.09); border-color: var(--primary, #0d9488); }
-    .sample-card:focus-visible { outline: 3px solid var(--primary, #0d9488); outline-offset: 2px; }
+    .sample-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(15,23,42,0.09); border-color: var(--primary, #0B7F78); }
+    .sample-card:focus-visible { outline: 3px solid var(--primary, #0B7F78); outline-offset: 2px; }
     .sample-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 1.2rem; background: var(--primary-light, #f0fdfa); flex-shrink: 0; }
     .sample-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
     .sample-body strong { font-size: 0.98rem; color: var(--text, #1e293b); }
     .sample-body small { font-size: 0.82rem; color: var(--text-muted, #64748b); line-height: 1.45; }
-    .sample-cta { font-size: 0.82rem; font-weight: 800; color: var(--primary, #0d9488); white-space: nowrap; }
+    .sample-cta { font-size: 0.82rem; font-weight: 800; color: var(--primary, #0B7F78); white-space: nowrap; }
 
     .shot-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 36px; }
     @media (max-width: 920px) { .shot-grid { grid-template-columns: 1fr; } }
     .shot { margin: 0; background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 16px; overflow: hidden; box-shadow: 0 6px 18px rgba(15,23,42,0.08); }
     .shot img { display: block; width: 100%; height: auto; cursor: zoom-in; }
-    .shot img:focus-visible { outline: 3px solid var(--primary, #0d9488); outline-offset: 2px; }
+    .shot img:focus-visible { outline: 3px solid var(--primary, #0B7F78); outline-offset: 2px; }
     .lightbox {
       position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
       padding: 24px; background: rgba(15,23,42,0.85); cursor: zoom-out;
@@ -326,7 +326,7 @@ interface ModuleGuide {
 
     .cta-band {
       max-width: 1100px; margin: 40px auto 64px; padding: 36px clamp(20px, 4vw, 48px); border-radius: 24px;
-      background: var(--grad-primary, linear-gradient(135deg,#0d9488,#0891b2)); color: #fff;
+      background: var(--grad-primary, linear-gradient(135deg,#0B7F78,#0891b2)); color: #fff;
       display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap;
     }
     .cta-band h2 { font-size: 1.7rem; font-weight: 900; text-align: start; }

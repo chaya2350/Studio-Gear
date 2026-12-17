@@ -1145,7 +1145,7 @@ export class App implements OnInit {
 
   accentPickerOpen = false;
   readonly accentPresets = [
-    { id: 'turquoise', label: 'טורקיז', color: '#0d9488', light: 'rgba(13,148,136,.1)', glow: 'rgba(13,148,136,.18)', gradient: 'linear-gradient(135deg,#0d9488,#0891b2)' },
+    { id: 'turquoise', label: 'טורקיז', color: '#0B7F78', light: 'rgba(13,148,136,.1)', glow: 'rgba(13,148,136,.18)', gradient: 'linear-gradient(135deg,#0B7F78,#0891b2)' },
     { id: 'blue', label: 'כחול', color: '#2563eb', light: 'rgba(37,99,235,.1)', glow: 'rgba(37,99,235,.18)', gradient: 'linear-gradient(135deg,#2563eb,#06b6d4)' },
     { id: 'purple', label: 'סגול', color: '#7c3aed', light: 'rgba(124,58,237,.1)', glow: 'rgba(124,58,237,.18)', gradient: 'linear-gradient(135deg,#7c3aed,#c026d3)' },
     { id: 'rose', label: 'ורוד', color: '#e11d48', light: 'rgba(225,29,72,.1)', glow: 'rgba(225,29,72,.18)', gradient: 'linear-gradient(135deg,#e11d48,#f97316)' },

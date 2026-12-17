@@ -68,22 +68,22 @@ import { AuthService } from '../../services/auth.service';
     .grad-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 1px 2px rgba(15,23,42,.04); transition: box-shadow .15s, transform .15s; }
     .grad-card:hover { box-shadow: 0 6px 18px rgba(15,23,42,.08); transform: translateY(-1px); }
     .grad-head { display: flex; align-items: center; gap: 10px; }
-    .grad-avatar { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .85rem; color: #fff; background: linear-gradient(135deg, var(--primary, #0d9488), #6366f1); }
+    .grad-avatar { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .85rem; color: #fff; background: linear-gradient(135deg, var(--primary, #0B7F78), #6366f1); }
     .grad-names { min-width: 0; }
     .grad-names h2 { margin: 0; font-size: .98rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .grad-maiden { font-size: .75rem; color: var(--text-muted); }
     .grad-tags { display: flex; flex-wrap: wrap; gap: 6px; }
     .grad-tag { font-size: .72rem; font-weight: 600; padding: 2px 9px; border-radius: 999px; background: var(--surface-2, #f1f5f9); color: var(--text-muted); }
-    .grad-tag--year { background: rgba(13,148,136,.12); color: var(--primary, #0d9488); }
+    .grad-tag--year { background: rgba(13,148,136,.12); color: var(--primary, #0B7F78); }
     .grad-info { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: .8rem; }
     .grad-info li { display: flex; flex-direction: column; min-width: 0; }
     .grad-info li.grad-wide { grid-column: 1 / -1; }
     .grad-info span { font-size: .68rem; color: var(--text-muted); }
     .grad-info b, .grad-info a { font-weight: 500; color: var(--text); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
-    .grad-info a:hover { color: var(--primary, #0d9488); }
+    .grad-info a:hover { color: var(--primary, #0B7F78); }
     .grad-address { display: flex; gap: 6px; margin-top: auto; }
     .grad-address input { flex: 1; min-width: 0; padding: 6px 9px; font: inherit; font-size: .8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, #f8fafc); color: var(--text); }
-    .grad-save { flex: none; padding: 6px 12px; font: inherit; font-size: .78rem; font-weight: 600; border: 0; border-radius: 8px; background: var(--primary, #0d9488); color: #fff; cursor: pointer; }
+    .grad-save { flex: none; padding: 6px 12px; font: inherit; font-size: .78rem; font-weight: 600; border: 0; border-radius: 8px; background: var(--primary, #0B7F78); color: #fff; cursor: pointer; }
     .grad-save:disabled { opacity: .55; cursor: default; }
   `],
 })

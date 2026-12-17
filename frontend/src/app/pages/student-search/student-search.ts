@@ -226,7 +226,7 @@ overflow: hidden; animation: slideIn 0.2s ease;
 .result-header { display: flex; align-items: center; gap: 14px; padding: 16px; }
 .result-avatar {
 width: 56px; height: 56px; border-radius: 50%; flex-shrink: 0;
-background: linear-gradient(135deg, #0d9488, #0891b2);
+background: linear-gradient(135deg, #0B7F78, #0891b2);
 color: white; font-size: 1.5rem; font-weight: 800;
 display: flex; align-items: center; justify-content: center;
 overflow: hidden; position: relative; transition: transform 0.15s;
@@ -270,7 +270,7 @@ background: white; border: 1px solid #ddd6fe; border-radius: 8px; padding: 7px 1
 .loan-chip-date { font-size: 0.78rem; font-weight: 600; }
 .view-full-btn {
 display: block; text-align: center; padding: 12px;
-border-top: 1px solid #ddd6fe; color: #0d9488; font-weight: 700;
+border-top: 1px solid #ddd6fe; color: #0B7F78; font-weight: 700;
 font-size: 0.875rem; text-decoration: none;
 &:hover { background: #ede9ff; }
 }
@@ -360,7 +360,7 @@ activeCount() { return this.activeLoans().length; }
 overdueCount() { return this.activeLoans().filter((l: any) => this.isOverdue(l)).length; }
 isOverdue(l: any) { return !l.actual_return && l.expected_return < this.today; }
 
-private readonly PALETTE = ['#0d9488','#0891b2','#6366f1','#8b5cf6','#ec4899','#f97316','#10b981','#f59e0b'];
+private readonly PALETTE = ['#0B7F78','#0891b2','#6366f1','#8b5cf6','#ec4899','#f97316','#10b981','#f59e0b'];
 avatarColor(): string {
   const id = this.selected()?.id_number || '';
   let hash = 0;

@@ -961,12 +961,12 @@ function formatHebrewDayHeading(dateStr: string): string {
 .day-grid-cell .day-lesson, .day-class-cell .day-lesson {
   position: relative; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; min-width: 0;
   border: 0; border-radius: 7px; text-align: right;
-  background: color-mix(in srgb, var(--teacher-color, #0d9488) 11%, #fff);
-  border-inline-start: 4px solid var(--teacher-color, #0d9488);
+  background: color-mix(in srgb, var(--teacher-color, #0B7F78) 11%, #fff);
+  border-inline-start: 4px solid var(--teacher-color, #0B7F78);
 }
 .day-grid-cell .day-teacher-link, .day-class-cell .day-teacher-link {
   font-size: 0.86rem; font-weight: 800; white-space: normal; overflow: visible; line-height: 1.25;
-  color: color-mix(in srgb, var(--teacher-color, #0d9488) 45%, #0f172a);
+  color: color-mix(in srgb, var(--teacher-color, #0B7F78) 45%, #0f172a);
 }
 .day-grid-cell .day-lesson-subject, .day-class-cell .day-lesson-subject {
   font-size: 0.74rem; color: #475569; white-space: normal;

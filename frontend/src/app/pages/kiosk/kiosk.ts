@@ -665,7 +665,7 @@ function localDateStr(d: Date): string {
       transition: border-color 0.2s;
       padding: 0 16px;
 
-      &:focus { border-color: #0d9488; box-shadow: 0 0 0 4px rgba(13,148,136,0.15); }
+      &:focus { border-color: #0B7F78; box-shadow: 0 0 0 4px rgba(13,148,136,0.15); }
       &::placeholder { color: rgba(255,255,255,0.15); letter-spacing: 2px; font-size: 1.1rem; }
     }
     .kiosk-btn--approval { background: linear-gradient(135deg, #7c3aed, #4f46e5); }
@@ -744,7 +744,7 @@ function localDateStr(d: Date): string {
       transition: all 0.18s;
 
       &--primary {
-        background: linear-gradient(135deg, #0d9488 0%, #0891b2 100%);
+        background: linear-gradient(135deg, #0B7F78 0%, #0891b2 100%);
         color: white;
         box-shadow: 0 6px 20px rgba(13,148,136,0.35);
         &:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(13,148,136,0.45); }
@@ -841,7 +841,7 @@ function localDateStr(d: Date): string {
         &:hover { border-color: rgba(13,148,136,0.4); color: rgba(255,255,255,0.8); }
         &.active {
           background: rgba(13,148,136,0.2);
-          border-color: #0d9488;
+          border-color: #0B7F78;
           color: #5eead4;
         }
       }
@@ -871,7 +871,7 @@ function localDateStr(d: Date): string {
       }
 
       &--selected {
-        border-color: #0d9488;
+        border-color: #0B7F78;
         background: rgba(13,148,136,0.12);
         box-shadow: 0 0 0 2px rgba(13,148,136,0.2);
       }
@@ -900,7 +900,7 @@ function localDateStr(d: Date): string {
     .equip-check {
       width: 20px;
       height: 20px;
-      background: #0d9488;
+      background: #0B7F78;
       border-radius: 50%;
       display: flex;
       align-items: center;
