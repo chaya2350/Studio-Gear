@@ -5,6 +5,7 @@ import { backgroundLoadingContext } from './loading.interceptor';
 
 export interface PaymentConfig { provider: 'mock' | 'pelecard' | 'disabled'; enabled: boolean; isTest: boolean; }
 export interface PaymentSession { sessionId: string; url: string; returnOrigin: string; isTest: boolean; }
+export interface ApprovalSigner { id: number; title: string; has_image: boolean; image_url: string | null; }
 export interface SavedPaymentCard { paymentMethodId: number; last4: string; expiry: string; holder: string; }
 
 export interface UnknownSpecializationItem {
@@ -326,22 +327,46 @@ export class ApiService {
   }
 
   getApprovalTypes() { return this.http.get<any[]>(`${this.base}/approval-types`); }
-  createApprovalType(data: { name: string; template: string; signature: string; type: 'single' | 'regular' }) {
+  createApprovalType(data: { name: string; template: string; type: 'single' | 'regular'; signer_ids: number[] }) {
     return this.http.post<any>(`${this.base}/approval-types`, data);
   }
-  updateApprovalType(id: number, data: { name: string; template: string; signature: string; type: 'single' | 'regular' }) {
+  updateApprovalType(id: number, data: { name: string; template: string; type: 'single' | 'regular'; signer_ids: number[] }) {
     return this.http.put<{ success: boolean }>(`${this.base}/approval-types/${id}`, data);
+  }
+  uploadApprovalBackground(id: number, file: File) {
+    const fd = new FormData();
+    fd.append('image', file);
+    return this.http.put<{ success: boolean }>(`${this.base}/approval-types/${id}/background`, fd);
+  }
+  removeApprovalBackground(id: number) {
+    return this.http.delete<{ success: boolean }>(`${this.base}/approval-types/${id}/background`);
+  }
+
+  // ── חותמות לאישורים (מנהלת, מזכירה, מורה...) ──
+  getApprovalSigners() { return this.http.get<ApprovalSigner[]>(`${this.base}/approval-signers`); }
+  saveApprovalSigner(id: number | null, title: string, file?: File | null) {
+    const fd = new FormData();
+    fd.append('title', title);
+    if (file) fd.append('image', file);
+    return id
+      ? this.http.put<ApprovalSigner>(`${this.base}/approval-signers/${id}`, fd)
+      : this.http.post<ApprovalSigner>(`${this.base}/approval-signers`, fd);
+  }
+  deleteApprovalSigner(id: number) {
+    return this.http.delete<{ success: boolean }>(`${this.base}/approval-signers/${id}`);
   }
   deleteApprovalType(id: number) { return this.http.delete(`${this.base}/approval-types/${id}`); }
 
   // ── Approval Requests (Workflow) ──
-  getApprovalRequests(params: { status?: string; student_id?: string; type_id?: number; page?: number; per_page?: number } = {}) {
+  getApprovalRequests(params: { status?: string; student_id?: string; q?: string; type_id?: number; page?: number; per_page?: number } = {}, background = false) {
     const p = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') p.set(k, String(v)); });
-    return this.http.get<{ rows: any[]; total: number; page: number; per_page: number }>(`${this.base}/approval-requests?${p}`);
+    return this.http.get<{ rows: any[]; total: number; page: number; per_page: number }>(
+      `${this.base}/approval-requests?${p}`, { context: this.requestContext(background) });
   }
-  getApprovalRequestStats() {
-    return this.http.get<{ pending: number; approved: number; rejected: number; issued: number }>(`${this.base}/approval-requests/stats`);
+  getApprovalRequestStats(background = false) {
+    return this.http.get<{ pending: number; approved: number; rejected: number; issued: number }>(
+      `${this.base}/approval-requests/stats`, { context: this.requestContext(background) });
   }
   getApprovalRequest(id: number) { return this.http.get<any>(`${this.base}/approval-requests/${id}`); }
   createApprovalRequest(data: { approval_type_id: number; student_id_number: string; requester_note?: string; requires_principal?: boolean }) {
@@ -421,6 +446,9 @@ export class ApiService {
       `${this.base}/students/${encodeURIComponent(id_number)}/exams/${exam_id}/grade`,
       { grade }
     );
+  }
+  saveExamGrades(exam_id: number, grades: { id_number: string; grade: number | null }[]) {
+    return this.http.put<{ success: boolean; saved: number; cleared: number }>(`${this.base}/exams/${exam_id}/grades`, { grades });
   }
   getExamBarcodeUrl(code: string) { return `${this.base}/exam-codes/${encodeURIComponent(code)}/barcode`; }
   getExamTemplate(id: number) { return this.http.get<any>(`${this.base}/exams/${id}/template`); }

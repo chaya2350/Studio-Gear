@@ -11,6 +11,9 @@ const PERMISSION_CATALOG = [
   // מידע כספי — כברירת מחדל רק למנהלת ולמזכירות; אפשר לשנות במסך ההרשאות
   { key: 'fees', label: 'תשלומים', group: 'לימודים ותלמידות', description: 'תשלומי תלמידות (פרקטיקום וכו\'), מי חייבת ורישום תשלומים.', defaultRoles: ['admin', 'secretary'] },
   { key: 'exams', label: 'מבחנים וציונים', group: 'לימודים ותלמידות', description: 'מבחנים, קודים, ציונים וסטטיסטיקות.' },
+  // מי רשאית להזין ולתקן ציונים: בסריקת ברקוד, בהזנה ידנית לפי מבחן ובכרטיס התלמידה.
+  // הרשאה אחת בלבד: הסימון בעמודה הראשונה פירושו "רשאית לעדכן".
+  { key: 'grades', label: 'עדכון ציונים', group: 'לימודים ותלמידות', description: 'הזנה ותיקון של ציונים: סריקת ברקוד, הזנה ידנית לפי מבחן ועדכון ציון בכרטיס התלמידה.', supportsChange: false, viewLabel: 'רשאית לעדכן', defaultRoles: ['admin', 'secretary'] },
   { key: 'teachers', label: 'מורות', group: 'צוות ומערכת', description: 'פרטי המורות, הרשימות וייבוא נתונים.' },
   { key: 'schedule', label: 'מערכת שעות', group: 'צוות ומערכת', description: 'שיעורים, חדרים, שיבוצים ומבנה מערכת השעות.' },
   { key: 'equipment', label: 'ציוד', group: 'ציוד והשאלות', description: 'פריטי ציוד, קטגוריות, תמונות ופרטי מלאי.' },
@@ -40,7 +43,7 @@ const apiRoutes = [
   [/^\/track-schedules(?:\/|$)/, 'schedule'],
   [/^\/approval-types(?:\/|$)/, 'approvals'],
   [/^\/approval-requests(?:\/|$)/, 'approvals'],
-  [/^\/signatures(?:\/|$)/, 'approvals'],
+  [/^\/approval-signers(?:\/|$)/, 'approvals'],
   [/^\/teachers(?:\/|$)/, 'teachers'],
   [/^\/schedule(?:\/|$)/, 'schedule'],
   [/^\/attendance(?:\/|$)/, 'attendance'],
@@ -77,6 +80,14 @@ function getApiPermission(pathname, method) {
   };
   if (method === 'POST' && importFeatures[pathname]) {
     return { feature: importFeatures[pathname], actions: ['create', 'edit'] };
+  }
+  // הזנה ועדכון של ציונים — לפי הרשאת "עדכון ציונים" בלבד
+  if (method === 'PUT' && (
+    /^\/exam-codes\/[^/]+\/grade\/?$/.test(pathname) ||
+    /^\/exams\/[^/]+\/grades\/?$/.test(pathname) ||
+    /^\/students\/[^/]+\/exams\/[^/]+\/grade\/?$/.test(pathname)
+  )) {
+    return { feature: 'grades', action: 'view' };
   }
   if (['/students/promote-year', '/students/undo-promotion'].includes(pathname) && method === 'POST') {
     return { feature: 'students', actions: ['create', 'edit'] };

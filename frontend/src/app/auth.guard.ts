@@ -1,12 +1,15 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthService, PermissionAction } from './services/auth.service';
+import { seminarExtension } from './seminar';
 
 export const authGuard: CanActivateFn = async (_route, state) => {
   const auth = inject(AuthService);
   const router = inject(Router);
   const user = await auth.loadUser();
   if (!user) {
+    const redirect = seminarExtension.signedOutRedirect?.();
+    if (redirect) return router.createUrlTree([redirect]);
     // מבקר שלא מחובר תמיד מופנה לדף הנחיתה; הכניסה למערכת נעשית משם.
     return router.createUrlTree(['/welcome']);
   }

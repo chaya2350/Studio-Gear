@@ -1,0 +1,64 @@
+# Base repo only: every push to main opens (or updates) a PR in each seminar repo with the base changes.
+# Inactive until the repo variable DOWNSTREAM_REPOS is set, so it does nothing in a seminar repo.
+#
+# Setup in the base repo (Settings > Secrets and variables > Actions):
+#   Variable DOWNSTREAM_REPOS: the seminar repos, space separated, e.g. "mcpsmartcode/seminar-gur mcpsmartcode/seminarbeclick"
+#   Secret   SYNC_TOKEN: a fine-grained token with Contents and Pull requests (read and write) on those repos
+name: Send base updates to seminar repos
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: sync-downstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: vars.DOWNSTREAM_REPOS != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Push the base to each seminar repo and open a PR
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          DOWNSTREAM_REPOS: ${{ vars.DOWNSTREAM_REPOS }}
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::Missing secret SYNC_TOKEN"
+            exit 1
+          fi
+          branch=update-from-base
+          failed=0
+          for repo in ${DOWNSTREAM_REPOS}; do
+            echo "::group::${repo}"
+            if ! git push --force "https://x-access-token:${GH_TOKEN}@github.com/${repo}.git" "HEAD:refs/heads/${branch}"; then
+              echo "::error::Could not push to ${repo}"
+              failed=1
+              echo "::endgroup::"
+              continue
+            fi
+            open=$(gh api "repos/${repo}/pulls?head=${repo%%/*}:${branch}&state=open" --jq 'length')
+            if [ "${open}" = "0" ]; then
+              gh api "repos/${repo}/pulls" \
+                -f title="עדכון מהבסיס" \
+                -f head="${branch}" \
+                -f base=main \
+                -f body="עדכונים מ-${SOURCE_REPO} (עד ${SOURCE_SHA:0:7}). כל עדכון נוסף בבסיס מתווסף ל-PR הזה. אם יש התנגשות, היא בדרך כלל בקובץ ששונה גם כאן וגם בבסיס." \
+                --jq '.html_url'
+            else
+              echo "An update PR is already open in ${repo}; its branch now has the latest base."
+            fi
+            echo "::endgroup::"
+          done
+          exit ${failed}

@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, signal } from '@angular/core';
 import { catchError, firstValueFrom, Observable, of, tap, throwError } from 'rxjs';
+import { seminarExtension } from '../seminar';
 
 export type UserRole = string;
 export type PermissionAction = 'view' | 'create' | 'edit' | 'delete';
@@ -14,6 +15,8 @@ export interface AuthUser {
   role_name?: string;
   coordinator_track?: string;
   permissions?: Record<string, Record<PermissionAction, boolean>>;
+  /** שדות נוספים שקוד ייחודי לסמינר מוסיף בשרת */
+  [extra: string]: unknown;
 }
 
 export interface GoogleAuthConfiguration {
@@ -78,7 +81,7 @@ export class AuthService {
           .get<AuthUser>('/api/auth/me')
           .pipe(
             catchError((error: HttpErrorResponse) =>
-              error.status === 401 ? of(null) : throwError(() => error),
+              error.status === 401 || seminarExtension.isSignedOutError?.(error) ? of(null) : throwError(() => error),
             ),
           ),
       )

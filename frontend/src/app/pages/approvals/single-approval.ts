@@ -8,6 +8,7 @@ import { Student } from '../../models';
 import { formatHebrewDate } from './hebrew-date';
 import { toStudyYear } from './study-year';
 import { printApprovalDocument } from './print-document';
+import { approvalBackgroundUrl, approvalSigners, signaturesHtml, SIGNATURES_PRINT_CSS } from './approval-print-assets';
 
 @Component({
 selector: 'app-single-approval',
@@ -54,29 +55,31 @@ template: `
 </div>
 <label class="background-option">
 <input type="checkbox" [(ngModel)]="useBlankBackground">
-הדפסה על נייר המכתבים (blank)
+{{ approvalType?.has_background ? 'הדפסה על הרקע של סוג האישור' : 'הדפסה על נייר המכתבים (blank)' }}
 </label>
 </div>
 
 <div class="card">
 <div class="section-title"> תצוגה מקדימה</div>
 <div class="doc-preview">
-<div class="doc-watermark"></div>
+<img *ngIf="useBlankBackground && approvalType?.background_url" [src]="approvalType.background_url" class="doc-custom-bg" alt="">
+<div class="doc-watermark" *ngIf="!(useBlankBackground && approvalType?.background_url)"></div>
 <div class="doc-top">
 <div class="doc-top-left">
 <div class="doc-bsd">בס"ד</div>
 <div class="doc-date">{{ todayStr }}</div>
 </div>
-<img src="/logo.png" class="doc-logo">
+<img src="/logo.png" class="doc-logo" [style.visibility]="useBlankBackground && approvalType?.background_url ? 'hidden' : null">
 </div>
 <div class="doc-title">{{ approvalType?.name || 'אישור רווקה' }}</div>
 <div class="doc-body" [innerHTML]="previewHtml()"></div>
 <div class="doc-footer">
-<div class="doc-sig-block">
-<img [src]="approvalType?.signature === 'principal' ? '/api/signatures/principal' : '/api/signatures/secretary'" class="doc-sig-img">
-<div class="doc-sig-name">{{ approvalType?.signature === 'principal' ? 'המנהלת' : 'המזכירות' }}</div>
+<div *ngFor="let signer of approvalSigners(approvalType)" class="doc-sig-block">
+<img *ngIf="signer.image_url" [src]="signer.image_url" class="doc-sig-img" alt="">
+<div *ngIf="!signer.image_url" class="doc-sig-missing" title="לחותמת הזו לא הועלתה תמונה. מעלים אותה בניהול ← סוגי אישורים">חסרה תמונת חתימה</div>
+<div class="doc-sig-name">{{ signer.title }}</div>
 </div>
-<img src="/logo.png" class="doc-footer-logo">
+<img src="/logo.png" class="doc-footer-logo" *ngIf="!(useBlankBackground && approvalType?.background_url)">
 </div>
 </div>
 
@@ -124,8 +127,9 @@ padding: 10px 12px; margin-bottom: 14px;
 position: relative; background: white; border: 1px solid var(--border);
 border-radius: var(--radius-sm); padding: 18px 20px 14px 20px;
 overflow: hidden; min-height: 380px; display: flex; flex-direction: column;
-box-shadow: var(--shadow-sm);
+box-shadow: var(--shadow-sm); isolation: isolate;
 }
+.doc-custom-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; z-index: -1; }
 .doc-watermark {
 position: absolute; left: 0; top: 0; bottom: 0; width: 14px;
 background: linear-gradient(180deg, #f0ece8 0%, #d4c8bc 30%, #b8a898 60%, #d4c8bc 80%, #f0ece8 100%);
@@ -140,9 +144,10 @@ opacity: 0.7;
 .doc-body { font-size: 0.88rem; line-height: 1.65; text-align: right; color: #1a1a1a; }
 .doc-body p { margin: 0 0 2mm; }
 .doc-body p.ap-spacer { height: 2mm; font-size: 0; line-height: 0; margin: 0; }
-.doc-footer { margin-top: 14mm; display: flex; justify-content: flex-end; align-items: flex-end; gap: 12px; padding-left: 28mm; }
+.doc-footer { margin-top: 14mm; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: 12px; padding-left: 28mm; }
 .doc-sig-block { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.doc-sig-img { height: 40px; width: auto; }
+.doc-sig-img { height: 40px; width: auto; max-width: 110px; object-fit: contain; }
+.doc-sig-missing { height: 40px; display: flex; align-items: center; padding: 0 6px; font-size: 0.62rem; color: #b45309; border: 1px dashed #f59e0b; border-radius: 4px; background: #fffbeb; }
 .doc-sig-name { font-size: 0.68rem; color: #555; }
 .doc-footer-logo { height: 28px; width: auto; opacity: 0.6; margin-right: auto; }
 `]
@@ -163,6 +168,7 @@ selectedStudent: Student | null = null;
 useBlankBackground = true;
 
 toStudyYear = toStudyYear;
+approvalSigners = approvalSigners;
 
 constructor(private api: ApiService, private route: ActivatedRoute) {}
 
@@ -249,8 +255,6 @@ const today = new Date();
 const dateHe = today.toLocaleDateString('he-IL');
 const hebrewDate = formatHebrewDate(today);
 
-const sig = this.approvalType.signature === 'principal' ? '/api/signatures/principal' : '/api/signatures/secretary';
-const sigName = this.approvalType.signature === 'principal' ? 'המנהלת' : 'המזכירות';
 const assetUrl = (path: string) => new URL(path, window.location.origin).href;
 const bodyHtml = this.fillTemplate(this.approvalText)
 .split('\n')
@@ -288,10 +292,7 @@ break-inside: avoid; page-break-inside: avoid; isolation: isolate;
 .ap-body { font-size: 0.95rem; line-height: 1.7; text-align: right; color: #1a1a1a; padding-right: 3mm; }
 .ap-body p { margin: 0 0 2.5mm; }
 .ap-body p.ap-spacer { height: 2mm; font-size: 0; line-height: 0; margin: 0; }
-.ap-footer { margin-top: 14mm; display: flex; justify-content: flex-end; align-items: flex-end; gap: 8mm; padding-left: 28mm; }
-.ap-sig { display: flex; flex-direction: column; align-items: center; }
-.ap-sig-img { height: 46px; width: auto; }
-.ap-sig-name { font-size: 0.68rem; color: #555; margin-top: 3px; }
+${SIGNATURES_PRINT_CSS}
 @media print {
 @page { size: A5 portrait; margin: 0; }
 html, body { width: 148mm; height: 210mm; margin: 0; }
@@ -300,7 +301,7 @@ html, body { width: 148mm; height: 210mm; margin: 0; }
 }
 </style></head><body>
 <div class="approval-page">
-${this.useBlankBackground ? `<img src="${assetUrl('/blank-background.png')}" class="ap-background" alt="">` : ''}
+${this.useBlankBackground ? `<img src="${assetUrl(approvalBackgroundUrl(this.approvalType))}" class="ap-background" alt="">` : ''}
 <div class="ap-content">
 <div class="ap-top">
 <div class="ap-top-left">
@@ -311,12 +312,7 @@ ${this.useBlankBackground ? `<img src="${assetUrl('/blank-background.png')}" cla
 </div>
 <div class="ap-title">${this.escapeHtml(this.approvalType.name)}</div>
 <div class="ap-body">${bodyHtml}</div>
-<div class="ap-footer">
-<div class="ap-sig">
-<img src="${assetUrl(sig)}" class="ap-sig-img">
-<div class="ap-sig-name">${sigName}</div>
-</div>
-</div>
+<div class="ap-footer">${signaturesHtml(this.approvalType, assetUrl)}</div>
 </div>
 </div>
 </body></html>`);
