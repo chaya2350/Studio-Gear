@@ -8,6 +8,9 @@ const cfg = require('./config');
 const { chromium } = require(process.env.PW || 'playwright');
 
 const OUT_DIR = path.join(__dirname, 'out');
+// הלוגו החדש של סמינר בקליק (גרסה לרקע כהה)
+const LOGO = 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'logo-dark.svg')).toString('base64');
+const logo = cls => `<img class="logo ${cls}" src="${LOGO}" alt="סמינר בקליק">`;
 const RAW_DIR = path.join(OUT_DIR, 'raw');
 const W = cfg.width, H = cfg.height;
 const only = process.argv.slice(2);
@@ -108,7 +111,7 @@ CHAPTERS.intro = async () => {
   const i = cfg.intro;
   const e = page.evaluate.bind(page);
   await e(() => window.__dv.hideCaption());
-  await card(`<div class="eyebrow">${i.eyebrow}</div><h1>${i.title}</h1><div class="sub">${i.subtitle}</div>
+  await card(`${logo('big')}<div class="sub">${i.subtitle}</div>
     <div class="chips"><span>${i.note}</span></div>`, 5200);
   await hideCard();
   chapterName = 'כניסה למערכת';
@@ -518,7 +521,7 @@ CHAPTERS.outro = async () => {
   const o = cfg.outro;
   await page.evaluate(() => window.__dv.hideCaption());
   const lines = o.lines.map(l => `<div>${l}</div>`).join('');
-  await card(`<div class="eyebrow">${o.eyebrow}</div><h1>${o.title}</h1><div class="lines">${lines}</div>
+  await card(`${logo('small')}<h1>${o.title}</h1><div class="lines">${lines}</div>
     <div class="mail">${o.email}</div>`, 9000);
 };
 
@@ -535,7 +538,7 @@ CHAPTERS.s_intro = async () => {
       await page.screenshot({ path: path.join(OUT_DIR, 'snaps', '000' + n + '.jpg'), type: 'jpeg', quality: 55 });
     }
   } else await wait(10700);
-  await card(`<div class="eyebrow">${i.eyebrow}</div><h1>${i.title}</h1>
+  await card(`${logo('big')}
     <div class="sub">${i.subtitle}</div><div class="chips"><span>${i.note}</span></div>`, 4200);
   await hideCard();
   await page.locator('button[type=submit]').click();

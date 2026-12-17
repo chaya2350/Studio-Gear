@@ -32,6 +32,9 @@
       transition: opacity .5s; text-align: center; }
     #dv-card.on { opacity: 1; }
     #dv-card .box { max-width: 1200px; padding: 40px; }
+    #dv-card .logo { display: block; margin: 0 auto 30px; height: auto; }
+    #dv-card .logo.big { width: 620px; }
+    #dv-card .logo.small { width: 360px; margin-bottom: 26px; }
     #dv-card .eyebrow { font-size: 24px; font-weight: 800; color: #5eead4; letter-spacing: .08em; margin-bottom: 14px; }
     #dv-card h1 { font-size: 86px; font-weight: 900; line-height: 1.1; margin: 0 0 18px; }
     #dv-card .sub { font-size: 34px; font-weight: 600; color: #cbd5e1; line-height: 1.45; }
