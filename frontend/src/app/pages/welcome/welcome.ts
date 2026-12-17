@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, HostListener, signal, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { BrandingService } from '../../services/branding.service';
+import { BrandLogoComponent } from '../../components/brand-logo/brand-logo';
 
 interface Feature {
   icon: string;
@@ -27,7 +28,7 @@ interface ModuleGuide {
 @Component({
   selector: 'app-welcome',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [CommonModule, RouterLink, BrandLogoComponent],
   template: `
     <div class="welcome" dir="rtl">
       <header class="welcome-nav">
@@ -45,6 +46,7 @@ interface ModuleGuide {
 
       <section class="hero">
         <div class="hero-copy">
+          <app-brand-logo class="hero-product" [size]="56" />
           <p class="eyebrow">מערכת ניהול לסמינר</p>
           <h1>כל הסמינר במקום אחד</h1>
           <p class="lead">
@@ -203,6 +205,7 @@ interface ModuleGuide {
       display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center;
       max-width: 1180px; margin: 0 auto; padding: 72px clamp(16px, 4vw, 48px) 56px;
     }
+    .hero-product { margin-bottom: 18px; }
     .eyebrow {
       font-size: 0.78rem; font-weight: 800; letter-spacing: 1px;
       text-transform: uppercase; color: var(--primary, #0d9488); margin-bottom: 12px;
