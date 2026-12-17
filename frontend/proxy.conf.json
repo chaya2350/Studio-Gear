@@ -10,5 +10,21 @@
   "/payment-gateway": {
     "target": "http://localhost:3000",
     "secure": false
+  },
+  "/logo.png": {
+    "target": "http://localhost:3000",
+    "secure": false
+  },
+  "/blank-background.png": {
+    "target": "http://localhost:3000",
+    "secure": false
+  },
+  "/landing": {
+    "target": "http://localhost:3000",
+    "secure": false
+  },
+  "/samples": {
+    "target": "http://localhost:3000",
+    "secure": false
   }
 }

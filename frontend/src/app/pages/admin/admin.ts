@@ -2,10 +2,11 @@
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { ApiService, TeacherImportResponse, UnknownSpecializationItem } from '../../services/api.service';
+import { ApiService, ApprovalSigner, TeacherImportResponse, UnknownSpecializationItem } from '../../services/api.service';
 import { AuthService, PermissionAction, PermissionFeature, PermissionsConfiguration, RolePermissionSet, SystemRole, UserRole } from '../../services/auth.service';
 import { TracksComponent } from '../tracks/tracks';
 import { UserPresenceComponent } from './user-presence';
+import { ApprovalSignersManagerComponent } from './approval-signers-manager';
 import { SpecializationPickerComponent } from '../../components/specialization-picker/specialization-picker';
 import { SpecializationMapperComponent } from '../../components/specialization-mapper/specialization-mapper';
 type AdminSection = 'tracks' | 'students' | 'approvals' | 'users' | 'teachers' | 'schedule_admin' | 'permissions';
@@ -33,7 +34,7 @@ coordinator_track?: string | null;
 
 @Component({
 selector: 'app-admin',
-imports: [CommonModule, FormsModule, TracksComponent, UserPresenceComponent, SpecializationPickerComponent, SpecializationMapperComponent],
+imports: [CommonModule, FormsModule, TracksComponent, UserPresenceComponent, ApprovalSignersManagerComponent, SpecializationPickerComponent, SpecializationMapperComponent],
 template: `
 <div class="page-header">
 <div>
@@ -240,13 +241,13 @@ class="section-tab"
                            class="permission-choice"
                            [class.permission-choice-allowed]="selectedRole.permissions[feature.key][action]"
                            [class.permission-choice-disabled]="selectedRole.role_key === 'admin' || savingRole()"
-                           [attr.title]="feature.label + ' — ' + permissionActionLabel(action)">
+                           [attr.title]="feature.label + ' — ' + featureActionLabel(feature, action)">
                       <input type="checkbox" [checked]="selectedRole.permissions[feature.key][action]"
                              [disabled]="selectedRole.role_key === 'admin' || savingRole()"
-                             [attr.aria-label]="feature.label + ' — ' + permissionActionLabel(action)"
+                             [attr.aria-label]="feature.label + ' — ' + featureActionLabel(feature, action)"
                              (change)="setRolePermission(feature.key, action, $any($event.target).checked)">
                       <span class="permission-choice-mark" aria-hidden="true">{{ selectedRole.permissions[feature.key][action] ? '✓' : '×' }}</span>
-                      <span>{{ permissionActionLabel(action) }}</span>
+                      <span>{{ featureActionLabel(feature, action) }}</span>
                     </label>
                     <span *ngIf="action !== 'view' && feature.supportsChange === false" class="permission-not-supported">—</span>
                   </ng-container>
@@ -582,7 +583,9 @@ class="section-tab"
 
 <!-- ניהול סוגי אישורים -->
 <div *ngIf="activeSection() === 'approvals'" class="card" style="max-width:760px;">
-<div class="section-title"> ניהול סוגי אישורים</div>
+<app-approval-signers-manager [signers]="approvalSigners()" [approvalTypes]="approvalTypes()" (changed)="loadApprovals()"></app-approval-signers-manager>
+
+<div class="section-title" style="margin-top:28px;"> ניהול סוגי אישורים</div>
 
 <div class="approval-list">
 <div *ngFor="let t of approvalTypes()" class="approval-row">
@@ -610,11 +613,35 @@ class="section-tab"
 </select>
 </div>
 <div class="form-group">
-<label>חתימה</label>
-<select [(ngModel)]="editingApproval()!.signature">
-<option value="principal">מנהלת</option>
-<option value="secretary">מזכירות</option>
-</select>
+<label>חתימות בתחתית האישור</label>
+<div class="signer-picker">
+<label *ngFor="let signer of approvalSigners()" class="signer-option" [class.checked]="isSignerSelected(signer.id)">
+<input type="checkbox" [checked]="isSignerSelected(signer.id)" (change)="toggleSigner(signer.id)">
+<img *ngIf="signer.image_url" [src]="signer.image_url" alt="">
+<span>{{ signer.title }}</span>
+<small *ngIf="!signer.image_url" class="signer-no-image">אין תמונה</small>
+<small *ngIf="isSignerSelected(signer.id) && editingApproval()!.signer_ids.length > 1" class="signer-order">{{ editingApproval()!.signer_ids.indexOf(signer.id) + 1 }}</small>
+</label>
+<p *ngIf="!approvalSigners().length" class="signers-hint">אין עדיין חתימות. אפשר להוסיף אותן למעלה, ב"חתימות לאישורים".</p>
+</div>
+<small class="signers-hint" *ngIf="editingApproval()!.signer_ids.length > 1">החתימות יופיעו לפי סדר הבחירה (המספר ליד כל חתימה).</small>
+</div>
+<div class="form-group">
+<label>בלאנק רקע לאישור</label>
+<div class="background-picker">
+<div class="background-thumb">
+<img [src]="backgroundPreview() || '/blank-background.png'" alt="">
+</div>
+<div class="background-actions">
+<span class="signers-hint">{{ backgroundPreview() ? (pendingBackground() ? 'רקע חדש, יישמר בלחיצה על שמור' : 'רקע מיוחד לאישור הזה') : 'נייר המכתבים הקבוע של הסמינר' }}</span>
+<label class="btn btn-secondary file-btn" style="font-size:0.78rem; padding:5px 12px;">
+{{ backgroundPreview() ? 'החלפת רקע' : 'העלאת רקע' }}
+<input type="file" accept="image/png,image/jpeg,image/webp" (change)="onBackgroundFile($event)" hidden>
+</label>
+<button *ngIf="backgroundPreview()" type="button" class="btn btn-secondary" style="font-size:0.78rem; padding:5px 12px;" (click)="clearBackground()">חזרה לרקע הקבוע</button>
+<span class="signers-hint">מומלץ תמונה בגודל A5 לאורך (148×210 מ"מ).</span>
+</div>
+</div>
 </div>
 <div class="form-group">
 <label>תבנית טקסט</label>
@@ -969,16 +996,26 @@ class="section-tab"
 </div>
 `,
 styles: [`
-.section-tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
-.section-tab {
-display: flex; align-items: center; gap: 8px; padding: 12px 22px; cursor: pointer;
-background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius-sm);
-font: inherit; font-weight: 700; color: var(--text-muted); box-shadow: var(--shadow-xs);
-transition: all var(--transition);
+:host { display: block; max-width: 1120px; margin-inline: auto; }
+.page-header { padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+/* פס לשוניות אחד ומסודר במקום כפתורים נפרדים */
+.section-tabs {
+display: flex; gap: 4px; padding: 6px; margin-bottom: 24px; overflow-x: auto;
+background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-xs);
+position: sticky; top: 64px; z-index: 5;
 }
-.section-tab:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
-.section-tab.active { background: var(--grad-primary); border-color: transparent; color: #fff; box-shadow: var(--shadow-primary); }
-.tab-icon { font-size: 1.15rem; }
+.section-tab {
+flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 8px;
+padding: 10px 18px; cursor: pointer; white-space: nowrap;
+background: transparent; border: 0; border-radius: 10px;
+font: inherit; font-weight: 700; color: var(--text-muted);
+transition: background var(--transition), color var(--transition);
+}
+.section-tab:hover { color: var(--primary); background: var(--primary-light); }
+.section-tab.active { background: var(--grad-primary); color: #fff; box-shadow: var(--shadow-primary); }
+.tab-icon { font-size: 1.05rem; }
+.tab-icon:empty { display: none; }
+.users-tab, .user-management { max-width: none; }
 .upload-area {
 border: 2px dashed var(--border); border-radius: var(--radius); padding: 40px 20px;
 text-align: center; cursor: pointer; transition: all var(--transition);
@@ -1282,6 +1319,10 @@ name: '', email: '', password: '', role: 'laborant'
 };
 approvalSaveError = signal('');
 savingApproval = signal(false);
+approvalSigners = signal<ApprovalSigner[]>([]);
+// רקע שנבחר בטופס ועוד לא נשמר: קובץ חדש, או null = הסרת הרקע ומעבר לרקע הקבוע
+pendingBackground = signal<File | null | undefined>(undefined);
+pendingBackgroundUrl = signal<string | null>(null);
 section = signal<AdminSection | null>(null);
 resettingDb = signal(false);
 resetDbMessage = signal('');
@@ -1717,6 +1758,10 @@ selectedRolePermissions(): RolePermissionSet | null {
   return this.permissionConfig()?.roles.find(role => role.role_key === this.selectedPermissionRole()) || null;
 }
 
+featureActionLabel(feature: PermissionFeature, action: PermissionAction): string {
+  return action === 'view' && feature.viewLabel ? feature.viewLabel : this.permissionActionLabel(action);
+}
+
 permissionActionLabel(action: PermissionAction): string {
   return ({
     view: 'צפייה',
@@ -1760,7 +1805,8 @@ setPermissionPreset(preset: 'view' | 'full' | 'none') {
 
   const permissions = { ...role.permissions };
   for (const feature of config.catalog) {
-    const enabled = preset === 'full' || preset === 'view';
+    // "צפייה בלבד" לא נותנת הרשאת אישור (הרשאות עם כותרת מיוחדת כמו "רשאית לאשר")
+    const enabled = preset === 'full' || (preset === 'view' && !feature.viewLabel);
     permissions[feature.key] = {
       view: enabled,
       create: preset === 'full' && feature.supportsChange !== false,
@@ -2469,33 +2515,102 @@ importSchedule(file: File) {
 
 loadApprovals() {
 this.api.getApprovalTypes().subscribe(t => this.approvalTypes.set(t));
+this.api.getApprovalSigners().subscribe(s => this.approvalSigners.set(s));
 }
 
 newApproval() {
 this.approvalSaveError.set('');
-this.editingApproval.set({ id: null, name: '', template: '', signature: 'principal', type: 'regular' });
+this.resetPendingBackground();
+const first = this.approvalSigners()[0];
+this.editingApproval.set({ id: null, name: '', template: '', type: 'regular', signer_ids: first ? [first.id] : [], background_url: null });
 }
 
 editApproval(t: any) {
 this.approvalSaveError.set('');
-this.editingApproval.set({ ...t });
+this.resetPendingBackground();
+this.editingApproval.set({ ...t, signer_ids: [...(t.signer_ids || [])] });
+}
+
+isSignerSelected(id: number): boolean {
+return this.editingApproval()?.signer_ids.includes(id) ?? false;
+}
+
+toggleSigner(id: number) {
+const t = this.editingApproval();
+if (!t) return;
+const ids: number[] = t.signer_ids;
+this.editingApproval.set({ ...t, signer_ids: ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id] });
+}
+
+backgroundPreview(): string | null {
+const pending = this.pendingBackground();
+if (pending === null) return null;
+if (pending) return this.pendingBackgroundUrl();
+return this.editingApproval()?.background_url || null;
+}
+
+onBackgroundFile(event: Event) {
+const input = event.target as HTMLInputElement;
+const file = input.files?.[0];
+input.value = '';
+if (!file) return;
+if (file.size > 5 * 1024 * 1024) {
+this.approvalSaveError.set('קובץ הרקע גדול מדי (עד 5MB).');
+return;
+}
+this.approvalSaveError.set('');
+this.resetPendingBackground();
+this.pendingBackground.set(file);
+this.pendingBackgroundUrl.set(URL.createObjectURL(file));
+}
+
+clearBackground() {
+this.resetPendingBackground();
+this.pendingBackground.set(null);
+}
+
+private resetPendingBackground() {
+const url = this.pendingBackgroundUrl();
+if (url) URL.revokeObjectURL(url);
+this.pendingBackgroundUrl.set(null);
+this.pendingBackground.set(undefined);
 }
 
 saveApproval() {
 const t = this.editingApproval()!;
 this.approvalSaveError.set('');
 this.savingApproval.set(true);
-const obs = t.id ? this.api.updateApprovalType(t.id, t) : this.api.createApprovalType(t);
-obs.subscribe({
-next: () => {
+const data = { name: t.name, template: t.template, type: t.type, signer_ids: t.signer_ids };
+const obs = t.id ? this.api.updateApprovalType(t.id, data) : this.api.createApprovalType(data);
+const fail = (error: any, fallback: string) => {
 this.savingApproval.set(false);
 this.loadApprovals();
-this.editingApproval.set(null);
-},
-error: (error) => {
+this.approvalSaveError.set(error.error?.error || fallback);
+};
+obs.subscribe({
+next: (result: any) => {
+const id = t.id || result?.id;
+// אחרי שסוג האישור נשמר — שומרים גם את שינוי הרקע, אם היה
+const pending = this.pendingBackground();
+const background = pending === undefined || !id ? null
+: pending ? this.api.uploadApprovalBackground(id, pending)
+: t.background_url ? this.api.removeApprovalBackground(id) : null;
+const done = () => {
 this.savingApproval.set(false);
-this.approvalSaveError.set(error.error?.error || 'שמירת האישור נכשלה. נסי שוב.');
+this.resetPendingBackground();
+this.loadApprovals();
+this.editingApproval.set(null);
+};
+if (!background) return done();
+background.subscribe({
+next: done,
+error: error => {
+if (!t.id) this.editingApproval.set({ ...t, id });
+fail(error, 'האישור נשמר, אבל שמירת הרקע נכשלה. נסי שוב.');
 }
+});
+},
+error: (error) => fail(error, 'שמירת האישור נכשלה. נסי שוב.')
 });
 }
 

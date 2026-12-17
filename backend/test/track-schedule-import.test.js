@@ -24,11 +24,11 @@ const SAMPLE = [
   ['9:00-15:30', '12:45-16:00', '', ''],
   ['תכנון ותולדות', 'עיצוב', '', ''],
   ['גב\' מלכא', 'גב\' כהן', '', ''],
-  ['ה/2 - 209', 'מחשבים - 406', '', ''],
+  ['ה/2 - 209', 'מחשבים - 308', '', ''],
   ['', '16:15-19:15', '', '17:00'],
   ['', 'תירגול', '', ''],
   ['', 'גב\' דזילובסקי', '', 'גב\' קראם'],
-  ['', 'מחשבים-406', '', ''],
+  ['', 'מחשבים-308', '', ''],
   [],
   ['יום שישי'],
   HEADER,
@@ -73,7 +73,7 @@ test('parses lessons per track and day, skipping Friday; a lone start time lasts
 test('never creates tracks or teachers: unresolved names need a mapping, and can be skipped', () => {
   const db = setup();
   db.prepare("INSERT INTO tracks (name) VALUES ('גרפיקה'), ('חינוך מיוחד')").run();
-  db.prepare("UPDATE rooms SET usable = 1 WHERE number = '406'").run();
+  db.prepare("UPDATE rooms SET usable = 1 WHERE number = '308'").run();
   const parsed = parseTrackScheduleWorkbook(workbook(SAMPLE));
 
   const first = importTrackSchedule(db, parsed);
@@ -90,7 +90,7 @@ test('never creates tracks or teachers: unresolved names need a mapping, and can
   assert.equal(summary.lessons, 3);
   assert.equal(db.prepare('SELECT COUNT(*) c FROM teachers').get().c, 4);
   const graphic = db.prepare("SELECT s.room_number, t.name FROM track_schedule_slots s JOIN teachers t ON t.id = s.teacher_id WHERE s.start_time = '12:45'").get();
-  assert.deepEqual({ ...graphic }, { room_number: '406', name: 'כהן שרה' });
+  assert.deepEqual({ ...graphic }, { room_number: '308', name: 'כהן שרה' });
 
   const again = importTrackSchedule(db, parsed, { teacherMap: { ...teachers, קראם: null } });
   assert.equal(again.removed, 3);

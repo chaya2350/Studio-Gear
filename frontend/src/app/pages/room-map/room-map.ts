@@ -1,11 +1,12 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ViewChild, ElementRef, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../services/auth.service';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { BrowserMultiFormatReader } from '@zxing/browser';
+import { BrandingService } from '../../services/branding.service';
 
 interface Room {
   number: string;
@@ -68,7 +69,7 @@ interface BookingResults {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V5l8-3 8 3v16M2 21h20M9 21v-5h6v5M8 7h.01M12 7h.01M16 7h.01M8 11h.01M12 11h.01M16 11h.01" stroke-width="2"/></svg>
         </div>
         <div class="hero-copy">
-          <span class="eyebrow">סמינר בית יעקב גור ירושלים</span>
+          <span class="eyebrow">{{ brand.fullName() }}</span>
           <h1>מפת חדרים ושיבוצים</h1>
           <p>כל החדרים במקום אחד — בדיקת תפוסה ושיבוץ לפי קומה</p>
         </div>
@@ -402,6 +403,7 @@ interface BookingResults {
   `],
 })
 export class RoomMapComponent implements OnInit, OnDestroy {
+  protected readonly brand = inject(BrandingService);
   @ViewChild('laptopVideoEl') laptopVideoEl?: ElementRef<HTMLVideoElement>;
   rooms: Room[] = [];
   loading = false;
