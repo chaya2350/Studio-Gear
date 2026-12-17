@@ -4995,10 +4995,8 @@ initializeApprovedLeave(db);
 
 const DAYS_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי'];
 
-// Helper: build attendance barcode string
-function encodeAttendanceCode(teacherId, classYear, classParallel, date) {
-  return `ATT-T${teacherId}-${classYear}${classParallel}-${date}`;
-}
+// ברקוד שיעור: פורמט קומפקטי וספרתי שנסרק היטב (ראו attendance-barcode.js)
+const { encodeAttendanceCode, parseAttendanceCode } = require('./attendance-barcode');
 
 function addDays(dateStr, days) {
   const d = new Date(`${dateStr}T12:00:00`);
@@ -6415,23 +6413,29 @@ app.get('/api/attendance/track-weekly-sheets', async (req, res) => {
 // ?? Attendance Sessions CRUD ???????????????????????????????????
 
 // Resolve or create a session from a scanned attendance barcode
-// barcode format: ATT-T{teacherId}-{year}{parallel}-{date}
+// barcode format: A + 14 digits (see attendance-barcode.js), or the old ATT-T{teacherId}-{year}{parallel}-{date}
 app.post('/api/attendance/scan-session', async (req, res) => {
   try {
     await ensureSchoolYearHolidays();
     const { barcode } = req.body || {};
     if (!barcode) return res.status(400).json({ error: 'ברקוד חסר' });
 
-    const match = String(barcode).match(/^ATT-T(\d+)-([^-]+)-(\d{4}-\d{2}-\d{2})$/);
-    if (!match) return res.status(400).json({ error: 'ברקוד לא מוכר — פורמט שגוי' });
+    const parsed = parseAttendanceCode(barcode);
+    if (!parsed) return res.status(400).json({ error: 'ברקוד לא מוכר — פורמט שגוי' });
+    const { teacherId, classParallel, date: lessonDate } = parsed;
+    let classYear = parsed.classYear;
 
-    const [, teacherIdStr, classFull, lessonDate] = match;
-    const teacherId = Number(teacherIdStr);
-
-  // Split class into year + parallel (year = 'ה'/'ו', parallel = digits)
-  const classMatch = classFull.match(/^([\u05d0-\u05ea]+)(\d+)$/);
-  if (!classMatch) return res.status(400).json({ error: 'ברקוד לא מוכר — פורמט כיתה שגוי' });
-  const [, classYear, classParallel] = classMatch;
+  // ברקוד ישן שהאות העברית שבו נקראה משובשת: משלימים את השנה ממערכת השעות של המורה באותו יום
+  if (!classYear) {
+    const years = db.prepare(`
+      SELECT DISTINCT class_year FROM schedule_slots
+      WHERE teacher_id=? AND class_parallel=? AND day_of_week=? AND week_start=?
+    `).all(teacherId, classParallel, new Date(lessonDate).getDay(), getWeekStart(lessonDate)).map(r => r.class_year);
+    if (years.length !== 1) {
+      return res.status(400).json({ error: 'לא ניתן לזהות את הכיתה מהברקוד. יש להדפיס את דף הנוכחות מחדש' });
+    }
+    classYear = years[0];
+  }
 
   const schoolHoliday = schoolHolidayForDate(lessonDate);
   if (schoolHoliday) return res.status(409).json({ error: `אין לימודים בחג ${schoolHoliday.title}` });
@@ -6804,7 +6808,8 @@ app.get('/api/attendance/barcode', async (req, res) => {
   const { code } = req.query;
   if (!code) return res.status(400).json({ error: 'code חסר' });
   try {
-    const png = await bwipjs.toBuffer({ bcid: 'code128', text: String(code), scale: 3, height: 12, includetext: false });
+    // אזור שקט (paddingwidth) משני הצדדים — בלעדיו סורקים מתקשים למצוא את תחילת הברקוד
+    const png = await bwipjs.toBuffer({ bcid: 'code128', text: String(code), scale: 4, height: 12, includetext: false, paddingwidth: 10, backgroundcolor: 'FFFFFF' });
     res.type('image/png');
     res.send(png);
   } catch {
@@ -6816,7 +6821,7 @@ app.get('/api/attendance/barcode', async (req, res) => {
 app.get('/api/attendance/student-barcode/:id_number', async (req, res) => {
   const code = `STU-${req.params.id_number}`;
   try {
-    const png = await bwipjs.toBuffer({ bcid: 'code128', text: code, scale: 3, height: 12, includetext: false });
+    const png = await bwipjs.toBuffer({ bcid: 'code128', text: code, scale: 4, height: 12, includetext: false, paddingwidth: 10, backgroundcolor: 'FFFFFF' });
     res.type('image/png');
     res.send(png);
   } catch {

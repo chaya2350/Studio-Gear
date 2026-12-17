@@ -128,7 +128,7 @@ function addDays(dateStr: string, days: number): string {
           <span class="day-label">יום {{ day.day_name }} {{ day.lesson_date }}</span>
           <span *ngIf="day.subject" class="subject-label">{{ day.subject }}</span>
           <span class="barcode-code">{{ day.barcode }}</span>
-          <a *ngIf="day.barcode?.startsWith('ATT-')" class="btn btn-secondary btn-sm manual-fill-btn"
+          <a *ngIf="day.barcode && !day.barcode.startsWith('TRK-')" class="btn btn-secondary btn-sm manual-fill-btn"
              routerLink="/attendance/scan" [queryParams]="{ barcode: day.barcode }"
              title="רישום נוכחות לשיעור זה בלי סריקה">✏️ מילוי ידני</a>
         </div>
@@ -324,7 +324,8 @@ function addDays(dateStr: string, days: number): string {
   .print-day-date { font-size: 9pt; color: #333; margin-bottom: 1px; }
   .print-day-subject { font-size: 9pt; color: #333; margin-top: 4px; }
   .print-day-time { font-size: 10pt; color: #333; font-weight: 700; margin-top: 2px; }
-  .print-barcode { width: 150px; height: 26px; object-fit: contain; display: block; margin: 6px auto 2px; }
+  /* ברקוד ברוחב התא (עד 48 מ"מ) ובגובה 11 מ"מ: פסים עבים מספיק לסריקה במצלמה ובסורק יד */
+  .print-barcode { width: 100%; max-width: 48mm; height: 11mm; object-fit: fill; image-rendering: pixelated; display: block; margin: 6px auto 2px; }
   .print-barcode-text { font-size: 7pt; color: #444; font-family: monospace; letter-spacing: 0.5px; }
 
   /* Students table */
@@ -360,8 +361,8 @@ function addDays(dateStr: string, days: number): string {
   .print-students-table tbody tr { height: 34px; }
   .num-cell { width: 26px; text-align: center; font-size: 9pt; color: #333; }
   .name-cell { min-width: 120px; font-size: 11pt; font-weight: 500; }
-  .barcode-cell { width: 120px; padding: 2px 4px; text-align: center; }
-  .student-barcode-img { width: 110px; height: 22px; object-fit: contain; display: block; margin: 0 auto; }
+  .barcode-cell { width: 150px; padding: 2px 4px; text-align: center; }
+  .student-barcode-img { width: 140px; height: 7mm; object-fit: fill; image-rendering: pixelated; display: block; margin: 0 auto; }
   .barcode-manual-text {
     font-family: monospace;
     font-size: 6.5pt;

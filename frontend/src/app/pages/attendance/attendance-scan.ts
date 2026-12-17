@@ -1,4 +1,5 @@
 import { Component, OnDestroy, signal, ViewChild, ElementRef, AfterViewInit } from '@angular/core';
+import { isAttendanceSessionBarcode } from '../../utils/attendance-barcode';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -53,7 +54,7 @@ type ScanPhase = 'session' | 'absent' | 'late' | 'done';
 
     <div class="scan-card card" *ngIf="mode()==='manual'">
       <div class="manual-section">
-         <input [(ngModel)]="manualCode" placeholder="הקלד/סרוק קוד שיעור (ATT-...)"
+         <input [(ngModel)]="manualCode" placeholder="הקלידי או סרקי את ברקוד השיעור"
                (keyup.enter)="processSessionBarcode(manualCode)" class="code-input" #manualInput autofocus autocomplete="off">
         <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:12px"
                 (click)="processSessionBarcode(manualCode)">חפש שיעור</button>
@@ -344,7 +345,7 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
     this.route.queryParamMap.subscribe((params) => {
       const barcode = params.get('barcode');
       if (!barcode) return;
-      if (barcode.startsWith('ATT-') && this.phase() === 'session') {
+      if (isAttendanceSessionBarcode(barcode) && this.phase() === 'session') {
         this.processSessionBarcode(barcode);
         return;
       }

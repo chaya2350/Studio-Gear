@@ -46,12 +46,12 @@ function escapeHtml(value: unknown): string {
   <div class="att-cards">
     <div class="att-card">
       <span>ממוצע נוכחות קודש</span>
-      <strong>{{ data.averages['קודש'] ?? '—' }}%</strong>
+      <strong>{{ data.averages['קודש'] !== null ? data.averages['קודש'] + '%' : '—' }}</strong>
       <small>סף: {{ data.thresholds.kodesh_min_pct }}%</small>
     </div>
     <div class="att-card">
       <span>ממוצע נוכחות מסלול</span>
-      <strong>{{ data.averages['מסלול'] ?? '—' }}%</strong>
+      <strong>{{ data.averages['מסלול'] !== null ? data.averages['מסלול'] + '%' : '—' }}</strong>
       <small>סף: {{ data.thresholds.track_min_pct }}%</small>
     </div>
     <div class="att-card bad">
@@ -62,6 +62,11 @@ function escapeHtml(value: unknown): string {
       <span>כמעט לחריגה (קודש / מסלול)</span>
       <strong>{{ data.counts['קודש'].near }} / {{ data.counts['מסלול'].near }}</strong>
     </div>
+  </div>
+
+  <div *ngIf="!data.students.length" class="card empty-state">
+    <strong>עדיין לא נסרקה נוכחות</strong>
+    <p>הממוצעים והטבלה יתמלאו אוטומטית אחרי שסורקים דפי נוכחות בשיעורים ("רישום נוכחות" בתפריט). את הסף אפשר לקבוע כבר עכשיו.</p>
   </div>
 
   <!-- הגדרת הסף -->
@@ -155,7 +160,7 @@ function escapeHtml(value: unknown): string {
   </div>
 
   <!-- טבלה -->
-  <div class="card table-wrap">
+  <div class="card table-wrap" *ngIf="data.students.length">
     <table>
       <thead>
         <tr>
@@ -220,29 +225,51 @@ function escapeHtml(value: unknown): string {
 </ng-template>
 `,
   styles: [`
+    :host { display: block; }
     .att-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .att-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
-    .att-card span { color: #6b7280; font-size: 13px; }
-    .att-card strong { font-size: 24px; }
-    .att-card small { color: #6b7280; }
+    .att-card { background: var(--surface, #fff); border: 1px solid var(--border, #e5e7eb); border-radius: 14px; padding: 16px 18px;
+      display: flex; flex-direction: column; gap: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.03); }
+    .att-card span { color: var(--text-muted, #6b7280); font-size: 13px; }
+    .att-card strong { font-size: 1.7rem; font-weight: 800; }
+    .att-card small { color: var(--text-muted, #6b7280); }
     .att-card.bad strong { color: #b91c1c; }
     .att-card.warn strong { color: #b45309; }
+    .empty-state { margin-bottom: 16px; text-align: center; padding: 22px; }
+    .empty-state p { margin: 6px 0 0; color: var(--text-muted, #6b7280); }
     .thresholds-card, .filters-card { margin-bottom: 16px; }
-    .thresholds-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
-    .thresholds-row .field { display: flex; flex-direction: column; gap: 4px; min-width: 180px; }
+    .thresholds-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; margin-bottom: 10px; }
+    .thresholds-row .field { display: flex; flex-direction: column; gap: 6px; min-width: 170px; flex: 1; max-width: 240px;
+      font-size: .85rem; font-weight: 700; color: var(--text-muted, #6b7280); }
+    input[type=number], input[type=search], select {
+      border: 1.5px solid var(--border, #e5e7eb); border-radius: 10px; padding: 9px 12px; font: inherit; font-weight: 500;
+      background: var(--surface, #fff); color: var(--text, #111827); min-height: 40px; box-sizing: border-box; }
+    input:focus, select:focus { outline: none; border-color: var(--primary, #0f8a8a); box-shadow: 0 0 0 3px var(--primary-light, #e6f4f4); }
+    .thresholds-card .req-note { font-size: .85rem; color: var(--text-muted, #6b7280); margin: 6px 0 0; line-height: 1.6; }
     .filters-card { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    .seg { display: inline-flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
-    .seg button { background: #fff; border: 0; padding: 7px 12px; cursor: pointer; }
-    .seg button.active { background: #1f2937; color: #fff; }
-    .pct { display: inline-flex; gap: 6px; align-items: baseline; font-weight: 600; }
-    .pct small { font-weight: 400; }
+    .filters-card input[type=search] { min-width: 200px; }
+    .seg { display: inline-flex; border: 1.5px solid var(--border, #e5e7eb); border-radius: 10px; overflow: hidden; background: var(--surface, #fff); }
+    .seg button { background: transparent; border: 0; padding: 8px 14px; cursor: pointer; font: inherit; color: inherit; }
+    .seg button + button { border-inline-start: 1px solid var(--border, #e5e7eb); }
+    .seg button.active { background: var(--primary, #0f8a8a); color: #fff; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: right; font-size: .82rem; font-weight: 700; color: var(--text-muted, #6b7280); padding: 10px 12px;
+      background: var(--bg-subtle, #f8fafc); border-bottom: 1px solid var(--border, #e5e7eb); white-space: nowrap; }
+    td { padding: 12px; border-bottom: 1px solid var(--border, #eef0f3); vertical-align: middle; }
+    tbody tr:hover { background: var(--bg-subtle, #f8fafc); }
+    .pct { display: inline-flex; gap: 6px; align-items: baseline; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+    .pct small { font-weight: 500; font-size: .75rem; }
+    .pct.status-exceeded { background: #fee2e2; }
+    .pct.status-near { background: #fef3c7; }
+    .pct.status-ok { background: #dcfce7; }
     .status-exceeded { color: #b91c1c; }
-    .status-near { color: #b45309; }
-    .status-ok { color: #047857; }
-    .muted { color: #6b7280; font-size: 12px; }
-    .letter-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .override-cell { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .override-input { width: 70px; }
+    .status-near { color: #92400e; }
+    .status-ok { color: #166534; }
+    .muted { color: var(--text-muted, #6b7280); font-size: 12px; }
+    td.letter-actions, td.override-cell { white-space: nowrap; }
+    td.letter-actions > *, td.override-cell > * { vertical-align: middle; margin-inline-end: 4px; }
+    .letter-actions select { min-height: 34px; padding: 5px 10px; max-width: 130px; }
+    input.override-input { width: 76px; min-height: 34px; padding: 5px 8px; }
     .view-toggle { margin-bottom: 12px; }
     .lesson-flags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
     .flag { font-size: 12px; border-radius: 6px; padding: 1px 6px; }
