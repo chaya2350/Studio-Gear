@@ -301,33 +301,6 @@ import { DomSanitizer } from '@angular/platform-browser';
             <span>הדפסת מערכות</span>
           </a>
 
-          <!-- ── ציוד ── -->
-          <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && auth.hasPermission('equipment')">ציוד</div>
-          <div class="sidebar-divider" *ngIf="sidebarCollapsed && auth.hasPermission('equipment')"></div>
-          <a *ngIf="auth.hasPermission('equipment')" routerLink="/equipment" [class.active]="isEquipmentSection()" class="sidebar-item" [title]="sidebarCollapsed ? 'השאלת ציוד' : ''" (click)="clearSearch()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 7h16M4 12h16M4 17h7"/>
-              <rect x="14" y="13" width="7" height="7" rx="1"/>
-            </svg>
-            <span>השאלת ציוד</span>
-          </a>
-          <a *ngIf="auth.hasPermission('equipment')" routerLink="/scan" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'סריקה' : ''" (click)="clearSearch()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
-              <line x1="7" y1="12" x2="17" y2="12"/>
-            </svg>
-            <span>סריקה</span>
-          </a>
-          <a *ngIf="auth.hasPermission('loans')" routerLink="/loans" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'השאלות' : ''" (click)="clearSearch()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-              <polyline points="14 2 14 8 20 8"/>
-              <line x1="9" y1="13" x2="15" y2="13"/>
-              <line x1="9" y1="17" x2="12" y2="17"/>
-            </svg>
-            <span>השאלות</span>
-          </a>
-
           <!-- ── לוחות שנה ── -->
           <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))">לוח שנה</div>
           <div class="sidebar-divider" *ngIf="sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))"></div>
@@ -355,6 +328,33 @@ import { DomSanitizer } from '@angular/platform-browser';
               <path d="M22 21v-1a6 6 0 0 0-4-5.66"/>
             </svg>
             <span>נוכחות תלמידות</span>
+          </a>
+
+          <!-- ── ציוד ── -->
+          <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && auth.hasPermission('equipment')">ציוד</div>
+          <div class="sidebar-divider" *ngIf="sidebarCollapsed && auth.hasPermission('equipment')"></div>
+          <a *ngIf="auth.hasPermission('equipment')" routerLink="/equipment" [class.active]="isEquipmentSection()" class="sidebar-item" [title]="sidebarCollapsed ? 'השאלת ציוד' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7h16M4 12h16M4 17h7"/>
+              <rect x="14" y="13" width="7" height="7" rx="1"/>
+            </svg>
+            <span>השאלת ציוד</span>
+          </a>
+          <a *ngIf="auth.hasPermission('equipment')" routerLink="/scan" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'סריקה' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>
+              <line x1="7" y1="12" x2="17" y2="12"/>
+            </svg>
+            <span>סריקה</span>
+          </a>
+          <a *ngIf="auth.hasPermission('loans')" routerLink="/loans" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'השאלות' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="9" y1="13" x2="15" y2="13"/>
+              <line x1="9" y1="17" x2="12" y2="17"/>
+            </svg>
+            <span>השאלות</span>
           </a>
 
           <!-- ── מנהל ── -->
