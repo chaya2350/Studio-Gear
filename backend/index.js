@@ -94,6 +94,7 @@ const {
   initializePermissionSchema
 } = require('./permissions');
 const approvalAssets = require('./approval-assets');
+const approvalRequests = require('./approval-requests');
 
 const dataDir = process.env.STUDIO_DATA_DIR || __dirname;
 const uploadsDir = process.env.STUDIO_DATA_DIR
@@ -4052,21 +4053,28 @@ app.post('/api/approval-requests', (req, res) => {
   const perms = getUserPermissions(req.user.role);
   if (!perms.approvals?.create) return res.status(403).json({ error: 'אין הרשאה להגיש בקשת אישור' });
 
-  const typeId = Number(req.body?.approval_type_id);
+  // "אישור אחר": בלי סוג קיים, עם פירוט של האישור המבוקש
+  const requestedType = approvalRequests.cleanRequestedType(req.body?.requested_type);
+  const typeId = Number(req.body?.approval_type_id) || (requestedType ? approvalRequests.getOtherTypeId(db) : 0);
   const studentId = String(req.body?.student_id_number || '').trim();
   const note = String(req.body?.requester_note || '').trim().slice(0, 500);
   const requiresPrincipal = req.body?.requires_principal ? 1 : 0;
 
   if (!typeId || !studentId) return res.status(400).json({ error: 'סוג אישור ות"ז תלמידה חובה' });
 
-  const approvalType = db.prepare('SELECT id, name FROM approval_types WHERE id = ?').get(typeId);
+  const approvalType = db.prepare('SELECT id, name, type FROM approval_types WHERE id = ?').get(typeId);
   if (!approvalType) return res.status(404).json({ error: 'סוג האישור לא נמצא' });
+  const isOther = approvalRequests.isOtherType(approvalType);
+  if (isOther) {
+    const requestedError = approvalRequests.validateRequestedType(requestedType);
+    if (requestedError) return res.status(400).json({ error: requestedError });
+  }
 
   const student = db.prepare('SELECT id_number FROM students WHERE id_number = ?').get(studentId);
   if (!student) return res.status(404).json({ error: 'התלמידה לא נמצאה' });
 
   // Check for existing pending request for same type+student
-  const existing = db.prepare(`
+  const existing = !isOther && db.prepare(`
     SELECT id FROM approval_requests
     WHERE approval_type_id = ? AND student_id_number = ? AND status IN ('pending','approved')
   `).get(typeId, studentId);
@@ -4076,15 +4084,15 @@ app.post('/api/approval-requests', (req, res) => {
 
   const result = db.prepare(`
     INSERT INTO approval_requests
-      (approval_type_id, student_id_number, requester_note, requires_principal, created_by)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(typeId, studentId, note, requiresPrincipal, req.user.id);
+      (approval_type_id, student_id_number, requester_note, requires_principal, created_by, requested_type)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(typeId, studentId, note, requiresPrincipal, req.user.id, isOther ? requestedType : '');
 
   // Log activity
   db.prepare(`
     INSERT INTO activity_log (user_id, action, item_type, item_id, details)
     VALUES (?, 'create', 'approval_request', ?, ?)
-  `).run(req.user.id, String(result.lastInsertRowid), `בקשה לאישור "${approvalType.name}"`);
+  `).run(req.user.id, String(result.lastInsertRowid), `בקשה ל${isOther ? requestedType : approvalType.name}`);
 
   // Notify secretaries/admins about the new request
   try {
@@ -4104,7 +4112,7 @@ app.post('/api/approval-requests', (req, res) => {
       sendNotification(db, reviewer.id, {
         type: 'page_access_requests',
         title: 'בקשת אישור חדשה',
-        body: `${student?.name || studentId} ביקשה ${approvalType.name}`,
+        body: `${student?.name || studentId} ביקשה ${isOther ? requestedType : approvalType.name}`,
         url: '/approvals/workflow'
       }).catch(() => {});
     }
@@ -4176,6 +4184,46 @@ app.patch('/api/approval-requests/:id/issue', (req, res) => {
   res.json({ success: true });
 });
 
+// PATCH /api/approval-requests/:id/content — עריכת הכותרת והנוסח של האישור לפני ההפקה
+app.patch('/api/approval-requests/:id/content', (req, res) => {
+  const perms = getUserPermissions(req.user.role);
+  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה לערוך אישורים' });
+
+  const id = Number(req.params.id);
+  const request = db.prepare('SELECT status FROM approval_requests WHERE id = ?').get(id);
+  if (!request) return res.status(404).json({ error: 'הבקשה לא נמצאה' });
+  if (!approvalRequests.canEditContent(request.status)) {
+    return res.status(409).json({ error: 'אפשר לערוך רק אישור שעוד לא הופק' });
+  }
+  const content = approvalRequests.cleanContent(req.body);
+  if (content.error) return res.status(400).json({ error: content.error });
+
+  db.prepare(`
+    UPDATE approval_requests SET custom_title = ?, custom_body = ?, updated_at = datetime('now') WHERE id = ?
+  `).run(content.title, content.body, id);
+  res.json({ success: true, custom_title: content.title, custom_body: content.body });
+});
+
+// PATCH /api/approval-requests/:id/type — שיוך בקשת "אישור אחר" לסוג אישור (למשל סוג חדש שנוצר לפי הפירוט)
+app.patch('/api/approval-requests/:id/type', (req, res) => {
+  const perms = getUserPermissions(req.user.role);
+  if (!perms.approvals?.edit) return res.status(403).json({ error: 'אין הרשאה' });
+
+  const id = Number(req.params.id);
+  const request = db.prepare('SELECT status FROM approval_requests WHERE id = ?').get(id);
+  if (!request) return res.status(404).json({ error: 'הבקשה לא נמצאה' });
+  if (!approvalRequests.canEditContent(request.status)) {
+    return res.status(409).json({ error: 'אי אפשר לשנות סוג של אישור שכבר הופק או נדחה' });
+  }
+  const type = db.prepare('SELECT id, type FROM approval_types WHERE id = ?').get(Number(req.body?.approval_type_id));
+  if (!type || approvalRequests.isOtherType(type)) return res.status(400).json({ error: 'יש לבחור סוג אישור קיים' });
+
+  db.prepare(`
+    UPDATE approval_requests SET approval_type_id = ?, updated_at = datetime('now') WHERE id = ?
+  `).run(type.id, id);
+  res.json({ success: true });
+});
+
 // DELETE /api/approval-requests/:id — cancel/delete a request
 app.delete('/api/approval-requests/:id', (req, res) => {
   const perms = getUserPermissions(req.user.role);
@@ -4227,6 +4275,7 @@ if (!db.prepare("SELECT id FROM approval_types WHERE name = 'אישור כללי
     'secretary', 'regular');
 }
 approvalAssets.initializeApprovalAssetsSchema(db, name => fs.existsSync(path.join(signaturesDir, name)));
+approvalRequests.initializeApprovalRequestsSchema(db);
 
 app.get('/api/approval-types', (req, res) => {
   res.json(approvalAssets.listApprovalTypes(db));
@@ -4257,7 +4306,7 @@ app.put('/api/approval-types/:id', (req, res) => {
   const { name, template, type } = req.body;
   if (!name || !template) return res.status(400).json({ error: 'שם ותבנית חובה' });
   const signerIds = signerIdsFromBody(req.body);
-  const result = db.prepare('UPDATE approval_types SET name=?, template=?, signature=?, type=?, signer_ids=? WHERE id=?')
+  const result = db.prepare("UPDATE approval_types SET name=?, template=?, signature=?, type=?, signer_ids=? WHERE id=? AND type != 'other'")
     .run(name, template, approvalAssets.legacySignatureFor(db, signerIds), type === 'single' ? 'single' : 'regular',
       JSON.stringify(signerIds), req.params.id);
   if (!result.changes) return res.status(404).json({ error: 'סוג האישור לא נמצא' });
@@ -4266,6 +4315,9 @@ app.put('/api/approval-types/:id', (req, res) => {
 
 app.delete('/api/approval-types/:id', (req, res) => {
   if (!canManageApprovals(req)) return res.status(403).json({ error: 'הרשאה נדרשת' });
+  if (Number(req.params.id) === approvalRequests.getOtherTypeId(db)) {
+    return res.status(400).json({ error: 'אי אפשר למחוק את סוג "אישור אחר"' });
+  }
   const background = approvalAssets.getTypeBackgroundFile(db, req.params.id);
   db.prepare('DELETE FROM approval_types WHERE id=?').run(req.params.id);
   if (background) removeApprovalImage(background);

@@ -109,7 +109,7 @@ function localDateStr(d: Date): string {
               <div class="approval-ready-banner" [class.issued]="a.status === 'issued'" role="status">
                 <span class="approval-ready-icon">✓</span>
                 <span>
-                  <strong>האישור "{{ a.approval_type_name }}" אושר!</strong>
+                  <strong>האישור "{{ a.approval_type_kind === 'other' ? a.requested_type : a.approval_type_name }}" אושר!</strong>
                   {{ a.status === 'issued' ? 'הוא מוכן, ואפשר לאסוף אותו במזכירות.' : 'המזכירות מכינה אותו, ובקרוב יהיה אפשר לאסוף.' }}
                 </span>
               </div>
@@ -123,7 +123,7 @@ function localDateStr(d: Date): string {
               }
               @for (a of myApprovals(); track a.id) {
                 <div class="my-approval-row">
-                  <span class="my-approval-name">{{ a.approval_type_name }}</span>
+                  <span class="my-approval-name">{{ a.approval_type_kind === 'other' ? 'אחר: ' + a.requested_type : a.approval_type_name }}</span>
                   <span class="my-approval-date">{{ a.created_at.slice(0, 10) }}</span>
                   <span class="my-approval-status" [class]="'st-' + a.status">{{ statusLabel(a.status) }}</span>
                 </div>
@@ -163,17 +163,22 @@ function localDateStr(d: Date): string {
             <h2 class="step-title">בקשת אישור</h2>
             <p class="step-sub">{{ student()?.name }} · הבקשה תעבור למזכירות לטיפול</p>
             <div class="approval-form">
-              <label class="approval-label" for="kiosk-approval-type">איזה אישור את צריכה?</label>
-              <select id="kiosk-approval-type" class="kiosk-input kiosk-input--sm" [(ngModel)]="approvalTypeId">
-                <option [ngValue]="null" disabled>בחרי סוג אישור</option>
+              <span class="approval-label" id="kiosk-approval-type">איזה אישור את צריכה?</span>
+              <div class="approval-type-grid" role="radiogroup" aria-labelledby="kiosk-approval-type">
                 @for (t of approvalTypes(); track t.id) {
-                  <option [ngValue]="t.id">{{ t.name }}</option>
+                  <button type="button" role="radio" class="approval-type-option"
+                          [class.selected]="approvalTypeId === t.id" [attr.aria-checked]="approvalTypeId === t.id"
+                          (click)="approvalTypeId = t.id">{{ t.name }}</button>
                 }
-                <option [ngValue]="OTHER_APPROVAL">אחר</option>
-              </select>
+                <button type="button" role="radio" class="approval-type-option approval-type-option--other"
+                        [class.selected]="approvalTypeId === OTHER_APPROVAL" [attr.aria-checked]="approvalTypeId === OTHER_APPROVAL"
+                        (click)="approvalTypeId = OTHER_APPROVAL">אישור אחר…</button>
+              </div>
               @if (approvalTypeId === OTHER_APPROVAL) {
-                <input class="kiosk-input kiosk-input--sm" [(ngModel)]="approvalOther" maxlength="80"
-                       placeholder="כתבי איזה אישור">
+                <label class="approval-label" for="kiosk-approval-other">פרטי בדיוק איזה אישור את צריכה</label>
+                <textarea id="kiosk-approval-other" class="kiosk-input kiosk-input--sm approval-notes" [(ngModel)]="approvalOther"
+                          maxlength="300" rows="3"
+                          placeholder="לדוגמה: אישור שאני לומדת במגמה ומשתתפת בקורס עזרה ראשונה, לצורך הגשה למעסיק"></textarea>
               }
               <label class="approval-label" for="kiosk-approval-reason">למה צריך את האישור?</label>
               <input id="kiosk-approval-reason" class="kiosk-input kiosk-input--sm" [(ngModel)]="approvalReason"
@@ -697,7 +702,19 @@ function localDateStr(d: Date): string {
     .approval-form { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: right; }
     .approval-label { font-weight: 700; font-size: 0.95rem; margin-top: 6px; }
     .approval-label .optional { font-weight: 400; opacity: 0.7; }
-    .approval-notes { resize: vertical; min-height: 80px; font-family: inherit; }
+    .kiosk-input.approval-notes { resize: vertical; min-height: 80px; font-family: inherit; height: auto; padding: 10px 14px; text-align: right; }
+    .approval-form .kiosk-input { font-family: inherit; }
+    .approval-form .kiosk-input::placeholder { color: rgba(255,255,255,0.45); font-size: 0.95rem; letter-spacing: 0; }
+    .approval-type-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 6px; }
+    .approval-type-option {
+      min-height: 52px; padding: 10px 12px; border-radius: 12px; cursor: pointer;
+      border: 2px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.08);
+      color: #f1f5f9; font: inherit; font-size: 1rem; font-weight: 700; text-align: center;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .approval-type-option:hover { border-color: rgba(167,139,250,0.7); }
+    .approval-type-option.selected { border-color: #a78bfa; background: rgba(124,58,237,0.35); color: #fff; }
+    .approval-type-option--other { border-style: dashed; }
     .kiosk-btn--secondary {
       background: rgba(255,255,255,0.1);
       border: 1px solid rgba(255,255,255,0.3);
@@ -1410,7 +1427,7 @@ export class KioskComponent implements OnInit, OnDestroy {
   approvalNotes = '';
   approvalError = signal('');
 
-  myApprovals = signal<{ id: number; approval_type_name: string; status: string; created_at: string; reviewed_at?: string | null; issued_at?: string | null }[]>([]);
+  myApprovals = signal<{ id: number; approval_type_name: string; approval_type_kind?: string; requested_type?: string; status: string; created_at: string; reviewed_at?: string | null; issued_at?: string | null }[]>([]);
   // הודעה בולטת לתלמידה על אישור שאושר בחודש האחרון (מאושר = בהכנה, הופק = מוכן לאיסוף)
   approvedNotices = computed(() => {
     const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
@@ -1457,21 +1474,16 @@ export class KioskComponent implements OnInit, OnDestroy {
     if (!student || this.submitting()) return;
     const isOther = this.approvalTypeId === this.OTHER_APPROVAL;
     if (this.approvalTypeId === null) { this.approvalError.set('יש לבחור איזה אישור'); return; }
-    if (isOther && !this.approvalOther.trim()) { this.approvalError.set('יש לכתוב איזה אישור'); return; }
+    if (isOther && this.approvalOther.trim().length < 5) { this.approvalError.set('יש לפרט איזה אישור בדיוק את צריכה'); return; }
     if (!this.approvalReason.trim()) { this.approvalError.set('יש לכתוב למה צריך את האישור'); return; }
-    // "אחר" נשמר כ"אישור כללי", והשם שהתלמידה כתבה נכנס להערה
-    const typeId = isOther
-      ? (this.approvalTypes().find(t => t.name === 'אישור כללי') || this.approvalTypes()[0])?.id
-      : this.approvalTypeId;
-    if (!typeId) { this.approvalError.set('לא הוגדרו סוגי אישורים במערכת'); return; }
+    // "אחר" נשלח עם הפירוט, והמזכירות יכולה ליצור ממנו סוג אישור חדש
     const parts = ['בקשה מהקיוסק'];
-    if (isOther) parts.push(`אישור מבוקש: ${this.approvalOther.trim()}`);
     parts.push(`סיבה: ${this.approvalReason.trim()}`);
     if (this.approvalNotes.trim()) parts.push(`הערות: ${this.approvalNotes.trim()}`);
     this.submitting.set(true);
     this.approvalError.set('');
     this.http.post('/api/approval-requests', {
-      approval_type_id: typeId,
+      ...(isOther ? { requested_type: this.approvalOther.trim() } : { approval_type_id: this.approvalTypeId }),
       student_id_number: student.id_number,
       requester_note: parts.join(' · '),
     }).subscribe({

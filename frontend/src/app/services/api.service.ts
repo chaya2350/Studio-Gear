@@ -369,7 +369,7 @@ export class ApiService {
       `${this.base}/approval-requests/stats`, { context: this.requestContext(background) });
   }
   getApprovalRequest(id: number) { return this.http.get<any>(`${this.base}/approval-requests/${id}`); }
-  createApprovalRequest(data: { approval_type_id: number; student_id_number: string; requester_note?: string; requires_principal?: boolean }) {
+  createApprovalRequest(data: { approval_type_id?: number; requested_type?: string; student_id_number: string; requester_note?: string; requires_principal?: boolean }) {
     return this.http.post<{ id: number }>(`${this.base}/approval-requests`, data);
   }
   reviewApprovalRequest(id: number, decision: 'approved' | 'rejected', note = '') {
@@ -377,6 +377,13 @@ export class ApiService {
   }
   issueApprovalRequest(id: number) {
     return this.http.patch<{ success: boolean }>(`${this.base}/approval-requests/${id}/issue`, {});
+  }
+  updateApprovalRequestContent(id: number, title: string, body: string) {
+    return this.http.patch<{ success: boolean; custom_title: string | null; custom_body: string | null }>(
+      `${this.base}/approval-requests/${id}/content`, { title, body });
+  }
+  setApprovalRequestType(id: number, approvalTypeId: number) {
+    return this.http.patch<{ success: boolean }>(`${this.base}/approval-requests/${id}/type`, { approval_type_id: approvalTypeId });
   }
   deleteApprovalRequest(id: number) { return this.http.delete(`${this.base}/approval-requests/${id}`); }
 

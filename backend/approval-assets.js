@@ -117,7 +117,7 @@ function approvalTypeToJson(row, signersById) {
 
 function listApprovalTypes(db) {
   const signersById = new Map(listSigners(db).map(s => [s.id, s]));
-  return db.prepare('SELECT * FROM approval_types ORDER BY id').all()
+  return db.prepare("SELECT * FROM approval_types WHERE type != 'other' ORDER BY id").all()
     .map(row => approvalTypeToJson(row, signersById));
 }
 
