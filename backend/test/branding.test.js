@@ -51,3 +51,18 @@ test('shared code has no seminar-specific names', () => {
   walk(path.join(root, 'frontend', 'src'));
   assert.deepEqual(offenders, []);
 });
+
+// הדמו נשלח לסמינרים אחרים: אסור שיופיעו בו הלוגו או נייר המכתבים של סמינר אמיתי
+test('the demo folder does not reuse another seminar\'s logo or letterhead', () => {
+  const { createHash } = require('crypto');
+  const hash = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const demo = loadBranding({ SEMINAR: 'demo' });
+  for (const name of fs.readdirSync(path.join(root, 'seminars')).filter((n) => n !== 'demo')) {
+    const other = loadBranding({ SEMINAR: name });
+    for (const file of ['logo.png', 'blank-background.png', 'landing/equipment.png', 'landing/exams.png', 'landing/schedule.png']) {
+      const a = path.join(demo.publicDir, file);
+      const b = path.join(other.publicDir, file);
+      if (fs.existsSync(a) && fs.existsSync(b)) assert.notEqual(hash(a), hash(b), `demo/${file} זהה לקובץ של ${name}`);
+    }
+  }
+});
