@@ -11,6 +11,9 @@
     #dv-cap.on { transform: none; }
     #dv-cap .ch { font-size: 17px; font-weight: 800; color: #5eead4; letter-spacing: .04em; margin-bottom: 2px; }
     #dv-cap .tx { font-size: 31px; font-weight: 800; line-height: 1.3; }
+    #dv-cap .tx .num { display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px;
+      margin-inline-end: 14px; border-radius: 50%; vertical-align: middle; font-size: 28px; font-weight: 900; color: #04201d;
+      background: linear-gradient(135deg, #5eead4, #22c7e0); box-shadow: 0 0 18px rgba(94,234,212,.45); }
     #dv-cap .tx.in { animation: dvin .45s cubic-bezier(.2,.8,.2,1) both; }
     @keyframes dvin { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
     #dv-cursor { position: fixed; left: 0; top: 0; z-index: 2147483002; pointer-events: none;
@@ -77,12 +80,17 @@
 
   const $ = id => document.getElementById(id);
   window.__dv = {
-    caption(chapter, text) {
+    caption(chapter, text, step) {
       mount();
       const cap = $('dv-cap');
       cap.querySelector('.ch').textContent = chapter || '';
       const tx = cap.querySelector('.tx');
       tx.textContent = text;
+      if (step != null) {
+        const n = document.createElement('span');
+        n.className = 'num'; n.textContent = step;
+        tx.prepend(n);
+      }
       tx.classList.remove('in'); void tx.offsetWidth; tx.classList.add('in');
       cap.classList.add('on');
     },
