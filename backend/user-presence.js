@@ -59,6 +59,7 @@ const PAGE_LABELS = [
   [/^\/schedule\/?$/, 'מערכת שעות'],
   [/^\/attendance\/scan\/?$/, 'סריקת נוכחות'],
   [/^\/attendance\/print\/?$/, 'הדפסת נוכחות'],
+  [/^\/attendance\/students\/?$/, 'נוכחות תלמידות'],
   [/^\/permission-denied\/?$/, 'אין הרשאה'],
 ];
 

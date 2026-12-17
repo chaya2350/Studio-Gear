@@ -15,6 +15,7 @@
  */
 
 const { randomBytes } = require('node:crypto');
+const { getBranding, getSeminarHooks } = require('./branding');
 
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const CHARGE_LOCK_MS = 2 * 60 * 1000;
@@ -186,6 +187,8 @@ function createPeleCardProvider(config, fetchImpl = globalThis.fetch) {
         CreateToken: 'True',
         Language: 'HE',
         ParamX: sessionId,
+        // דף החזרה שלנו מקבל את הפרמטרים ב-GET (query string)
+        FeedbackDataTransferMethod: 'GET',
       });
       console.log('[PeleCard /init]', JSON.stringify({ statusCode: data?.StatusCode, hasURL: !!data?.URL, error: data?.Error || data?.ErrorMessage }));
       if (!data?.URL) throw new Error(`PeleCard: ${data?.Error?.ErrMsg || data?.ErrorMessage || 'לא התקבל עמוד תשלום'}`);
@@ -417,6 +420,8 @@ function registerPublicPaymentPages(app, service) {
     const session = String(req.query.session || '');
     if (!service.provider || service.provider.name !== 'mock' || !SESSION_ID_PATTERN.test(session)) return res.status(404).send('Not found');
     const link = (card, result) => `/payment-gateway/return?session=${encodeURIComponent(session)}&result=${result}${card ? `&card=${card}` : ''}`;
+    const hooks = getSeminarHooks();
+    if (hooks.paymentGatewayPage) return res.set('Cache-Control', 'no-store').type('html').send(hooks.paymentGatewayPage(link, getBranding().name, pageStyle));
     res.set('Cache-Control', 'no-store').type('html').send(`<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>מצב בדיקה</title><style>${pageStyle}</style></head>
 <body><div class="box"><span class="tag">מצב בדיקה — אין חיוב אמיתי</span>
 <h2>שמירת כרטיס אשראי</h2><p>כאן יופיע עמוד התשלום המאובטח של PeleCard. בחרי תרחיש לבדיקה:</p>
@@ -438,7 +443,8 @@ function registerPublicPaymentPages(app, service) {
     const message = JSON.stringify({ type: 'studio-payment', sessionId: session, status });
     res.set('Cache-Control', 'no-store').type('html').send(`<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><style>${pageStyle}</style></head>
 <body><div class="box"><p>${status === 'returned' ? 'מאמתת את הכרטיס...' : 'הפעולה בוטלה.'}</p></div>
-<script>(window.parent!==window?window.parent:window.opener)?.postMessage(${message.replace(/</g, '\\u003c')}, '*');</script></body></html>`);
+<script>(window.parent!==window?window.parent:window.opener)?.postMessage(${message.replace(/</g, '\\u003c')}, '*');
+if(window.parent===window&&window.opener){setTimeout(function(){window.close();},800);}</script></body></html>`);
   });
 }
 

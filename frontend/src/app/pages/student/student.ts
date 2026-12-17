@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, ViewChild, signal, computed } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, signal, computed, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CommonModule, Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -12,6 +12,8 @@ import { ActivityItem, WorkspaceService } from '../../services/workspace.service
 import { FeesService, StudentFee } from '../../services/fees.service';
 import { formatShekels } from '../../utils/fees';
 import { FavoriteButtonComponent } from '../../components/favorite-button/favorite-button';
+import { BrandingService } from '../../services/branding.service';
+import { StudentApprovedLeaveComponent } from './student-approved-leave';
 
 interface StudentTimelineEntry {
   id: string;
@@ -45,7 +47,7 @@ function toHebrewDateLabel(dateStr: string): string {
 
 @Component({
 selector: 'app-student',
-imports: [CommonModule, FormsModule, RouterLink, StudentProfileCardComponent, FavoriteButtonComponent],
+imports: [CommonModule, FormsModule, RouterLink, StudentProfileCardComponent, FavoriteButtonComponent, StudentApprovedLeaveComponent],
 template: `
 <div *ngIf="student()" #studentProfileContent>
 <div class="page-header">
@@ -235,6 +237,12 @@ template: `
 <input name="personal_phone" [(ngModel)]="studentDraft.personal_phone" placeholder="050-0000000">
 </label>
 </div>
+<div *ngIf="studentDraft.marital_status === 'מאורסת' || studentDraft.marital_status === 'נשואה'" class="wedding-date-row">
+  <label class="field">
+    <span>תאריך אירוסין</span>
+    <input type="date" name="engagement_date" [(ngModel)]="studentDraft.engagement_date">
+  </label>
+</div>
 <div *ngIf="studentDraft.marital_status === 'מאורסת'" class="wedding-date-row">
   <label class="field">
     <span>💍 תאריך חתונה</span>
@@ -370,6 +378,10 @@ template: `
 <div class="info-row" *ngIf="student()!.personal_phone">
 <span class="info-label">טלפון אישי</span>
 <span class="info-value">{{ student()!.personal_phone }}</span>
+</div>
+<div class="info-row" *ngIf="student()!.engagement_date">
+<span class="info-label">תאריך אירוסין</span>
+<span class="info-value">{{ formatWeddingDate(student()!.engagement_date!) }}</span>
 </div>
 <div class="info-row" *ngIf="student()!.wedding_date">
 <span class="info-label">💍 תאריך חתונה</span>
@@ -593,13 +605,28 @@ type="checkbox"
     <button class="btn btn-secondary btn-sm" (click)="cancelEditGrade()" [disabled]="savingGrade()">ביטול</button>
   </ng-container>
   <ng-template #editBtn>
-    <button class="btn btn-secondary btn-sm" (click)="startEditGrade(e)" [disabled]="editingGradeExamId() !== null">✎</button>
+    <button *ngIf="canEditGrades()" class="btn btn-secondary btn-sm" (click)="startEditGrade(e)" [disabled]="editingGradeExamId() !== null"
+      [attr.aria-label]="'עדכון ציון ב' + e.exam_name" title="עדכון ציון">✎</button>
   </ng-template>
 </td>
 </tr>
 </tbody>
 </table>
 <p *ngIf="gradeEditError()" class="edit-error" role="alert" style="margin-top:6px;">{{ gradeEditError() }}</p>
+</div>
+<div class="add-grade" *ngIf="canEditGrades()">
+  <button *ngIf="!addGradeOpen()" class="btn btn-secondary btn-sm" (click)="openAddGrade()">＋ הוספת ציון למבחן שלא מופיע כאן</button>
+  <div *ngIf="addGradeOpen()" class="add-grade-form">
+    <select [ngModel]="addGradeExamId()" (ngModelChange)="addGradeExamId.set($event ? +$event : null)" aria-label="בחירת מבחן">
+      <option [ngValue]="null">בחרי מבחן…</option>
+      <option *ngFor="let x of addGradeExamOptions()" [ngValue]="x.id">{{ x.name }}{{ x.exam_date ? ' · ' + x.exam_date : '' }}</option>
+    </select>
+    <input type="number" min="0" max="100" step="1" class="grade-input" placeholder="ציון"
+      [ngModel]="addGradeValue()" (ngModelChange)="addGradeValue.set($event == null ? '' : '' + $event)"
+      (keydown.enter)="saveAddGrade()" aria-label="ציון">
+    <button class="btn btn-primary btn-sm" (click)="saveAddGrade()" [disabled]="savingGrade() || !addGradeExamId()">שמירה</button>
+    <button class="btn btn-secondary btn-sm" (click)="addGradeOpen.set(false)" [disabled]="savingGrade()">ביטול</button>
+  </div>
 </div>
 <div class="exam-average" *ngIf="studentExamAvg()">
 ממוצע כללי: <strong>{{ studentExamAvg() }}</strong>
@@ -617,6 +644,10 @@ type="checkbox"
       <span>{{ att.total_sessions }} שיעורים | {{ att.total_absent }} היעדרויות | {{ att.total_late }} איחורים</span>
     </div>
   </div>
+  <p *ngIf="att.total_excused > 0" class="req-note">
+    💍 {{ att.total_excused }} שיעורים ב־{{ att.excused_days.length }} ימי חופשה מאושרים
+    ({{ excusedDaysLabel(att.excused_days) }}) — אינם נספרים באחוז הנוכחות.
+  </p>
 
   <!-- By subject -->
   <div class="att-subjects" *ngIf="att.by_subject.length">
@@ -628,7 +659,9 @@ type="checkbox"
       <div class="subj-stats">
         <span *ngIf="subj.absent > 0" class="stat-chip absent">חסרה {{ subj.absent }}</span>
         <span *ngIf="subj.late > 0" class="stat-chip late">איחרה {{ subj.late }}</span>
+        <span *ngIf="subj.excused > 0" class="stat-chip excused">חופשה מאושרת {{ subj.excused }}</span>
         <span class="stat-chip total">{{ subj.total }} שיעורים</span>
+        <span *ngIf="subjectStatus(att, subj.subject) as st" class="stat-chip" [ngClass]="'att-st-' + st.status" [title]="'סף ' + st.min_pct + '%'">{{ st.pct === null ? '—' : st.pct + '%' }}</span>
       </div>
     </div>
   </div>
@@ -636,6 +669,41 @@ type="checkbox"
 <ng-template #noAttendance>
   <p class="req-note">עדיין לא נרשמה נוכחות לתלמידה זו.</p>
 </ng-template>
+
+<!-- סטטוס מול סף הנוכחות -->
+<div class="att-status-row" *ngIf="att.attendance_status as st" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:14px;">
+  <div *ngFor="let cat of ['קודש', 'מסלול']" class="att-st-item" [ngClass]="'att-st-' + st.categories[cat].status" style="flex:1;min-width:200px;border:1px solid #e5e7eb;border-radius:10px;padding:12px;">
+    <strong>{{ cat }}</strong>
+    <div>
+      <span *ngIf="st.categories[cat].pct !== null; else noCategoryData">{{ st.categories[cat].pct }}% (סף {{ st.categories[cat].min_pct }}%)</span>
+      <ng-template #noCategoryData><span>אין נתונים</span></ng-template>
+    </div>
+    <small>{{ attendanceStatusLabel(st.categories[cat].status) }}</small>
+  </div>
+
+  <div style="flex-basis:100%;">
+    <strong>מכתבים שהופקו</strong>
+    <ul *ngIf="st.letters?.length; else noLetters" style="margin:6px 0 0;padding-inline-start:20px;">
+      <li *ngFor="let l of st.letters">
+        {{ l.letter_type === 'warning' ? 'מכתב התרעה' : 'מכתב נזיפה' }} · {{ l.category === 'שיעור' ? 'שיעור ' + l.subject : l.category }}
+        <span *ngIf="l.pct_at_issue !== null">({{ l.pct_at_issue }}%)</span>
+        · {{ l.issued_at | slice:0:10 }}
+        <span *ngIf="l.issued_by_name">· הופק על ידי {{ l.issued_by_name }}</span>
+      </li>
+    </ul>
+    <ng-template #noLetters><p class="req-note">לא הופקו מכתבים לתלמידה זו.</p></ng-template>
+  </div>
+</div>
+<app-student-approved-leave [idNumber]="student()!.id_number" [leaves]="att.approved_leave || []" (changed)="loadAttendance(student()!.id_number)"></app-student-approved-leave>
+</div>
+
+<div class="card" *ngIf="familyEvents().length" style="margin-top:20px;">
+  <div class="section-title">💍 אירועים משפחתיים</div>
+  <p class="req-note">תאריכי אירועים לסוגי החופשה שהוגדרו בהגדרות המערכת. לפי התאריך נקבעות היעדרויות מאושרות.</p>
+  <div *ngFor="let ev of familyEvents()" style="display:flex;gap:10px;align-items:center;margin-top:8px;">
+    <span style="min-width:140px;">{{ ev.label }}</span>
+    <input type="date" [ngModel]="ev.date" [ngModelOptions]="{ standalone: true }" (ngModelChange)="saveFamilyEventDate(ev, $event)">
+  </div>
 </div>
 
 <div class="card student-timeline-card">
@@ -1105,6 +1173,7 @@ margin-bottom: 14px; border: 1.5px solid;
 .att-pct { font-size: 2rem; font-weight: 800; min-width: 60px; text-align: center; }
 .att-text { strong { display: block; font-size: 0.9rem; } span { font-size: 0.8rem; color: var(--text-muted); } }
 .att-subjects { display: flex; flex-direction: column; gap: 8px; }
+.stat-chip.att-st-exceeded{background:#fee2e2;color:#b91c1c}.stat-chip.att-st-near{background:#fef3c7;color:#92400e}
 .att-subject-row {
 display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
 background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -1115,6 +1184,7 @@ background: var(--bg); border: 1px solid var(--border); border-radius: var(--rad
 border-radius: 12px; padding: 3px 10px; font-size: 0.78rem; font-weight: 700;
 &.absent { background: #fef2f2; color: #b91c1c; }
 &.late { background: #fffbeb; color: #d97706; }
+&.excused { background: #ecfdf5; color: #047857; }
 &.total { background: var(--surface-2); color: var(--text-muted); }
 }
 .student-timeline-card { margin-top:20px; padding:20px; }
@@ -1137,6 +1207,9 @@ border-radius: 12px; padding: 3px 10px; font-size: 0.78rem; font-weight: 700;
   font-size: 0.9rem; text-align: center; background: var(--surface); color: var(--text);
   &:focus { outline: 2px solid var(--primary-glow); }
 }
+.add-grade { margin-top: 10px; }
+.add-grade-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  select { height: 32px; min-width: 220px; padding: 0 8px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); font: inherit; background: var(--surface); } }
 .grade-actions { white-space: nowrap; display: flex; gap: 4px; align-items: center; }
 .btn-sm { padding: 3px 10px; font-size: 0.8rem; }
 .color-print-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
@@ -1171,6 +1244,7 @@ border-radius: 12px; padding: 3px 10px; font-size: 0.78rem; font-weight: 700;
 `]
 })
 export class StudentComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
 @ViewChild('studentProfileContent') private studentProfileContent?: ElementRef<HTMLElement>;
 
 student = signal<Student | null>(null);
@@ -1183,7 +1257,7 @@ editing = signal(false);
 saving = signal(false);
 deleting = signal(false);
 editError = signal('');
-studentDraft = { name: '', phone: '', address: '', graduate_address: '', birth_date: '', birth_date_hebrew: '', phone_code: '', phone_extension: '', username: '', print_password: '', track: '', year: '', parallel: '', marital_status: '', married_name: '', personal_phone: '', wedding_date: '', wedding_venue: '' };
+studentDraft = { name: '', phone: '', address: '', graduate_address: '', birth_date: '', birth_date_hebrew: '', phone_code: '', phone_extension: '', username: '', print_password: '', track: '', year: '', parallel: '', marital_status: '', married_name: '', personal_phone: '', wedding_date: '', wedding_venue: '', engagement_date: '' };
 editingExtraFields: { key: string; value: string }[] = [];
 newExtraField = { key: '', value: '' };
 today = new Date().toISOString().split('T')[0];
@@ -1195,6 +1269,15 @@ editingGradeExamId = signal<number | null>(null);
 editingGradeValue = signal<string>('');
 savingGrade = signal(false);
 gradeEditError = signal('');
+addGradeOpen = signal(false);
+addGradeExamId = signal<number | null>(null);
+addGradeValue = signal('');
+private allExams = signal<any[]>([]);
+addGradeExamOptions = computed(() => {
+  const listed = new Set(this.exams().map(e => e.exam_id));
+  return this.allExams().filter(e => !listed.has(e.id))
+    .sort((a, b) => String(b.exam_date || '').localeCompare(String(a.exam_date || '')));
+});
 attendance = signal<any>(null);
 studentActivity = signal<ActivityItem[]>([]);
 activityLoading = signal(true);
@@ -1589,6 +1672,44 @@ startEditGrade(exam: any) {
   this.gradeEditError.set('');
 }
 
+canEditGrades(): boolean {
+  return this.auth.hasPermission('grades');
+}
+
+openAddGrade() {
+  this.addGradeExamId.set(null);
+  this.addGradeValue.set('');
+  this.gradeEditError.set('');
+  this.addGradeOpen.set(true);
+  if (!this.allExams().length) this.api.getExams(true).subscribe({ next: list => this.allExams.set(list || []) });
+}
+
+saveAddGrade() {
+  const student = this.student();
+  const examId = this.addGradeExamId();
+  if (!student || examId == null) return;
+  const raw = this.addGradeValue().trim();
+  const grade = Number(raw);
+  if (raw === '' || !Number.isFinite(grade) || grade < 0 || grade > 100) {
+    this.gradeEditError.set('ציון חייב להיות מספר בין 0 ל-100');
+    return;
+  }
+  this.savingGrade.set(true);
+  this.gradeEditError.set('');
+  this.api.setStudentExamGrade(student.id_number, examId, grade).subscribe({
+    next: () => {
+      this.savingGrade.set(false);
+      this.addGradeOpen.set(false);
+      this.loadExams(student.id_number);
+      this.loadNotices(student.id_number);
+    },
+    error: (err) => {
+      this.gradeEditError.set(err?.error?.error || 'שגיאה בשמירת הציון');
+      this.savingGrade.set(false);
+    }
+  });
+}
+
 cancelEditGrade() {
   this.editingGradeExamId.set(null);
   this.editingGradeValue.set('');
@@ -1614,6 +1735,7 @@ saveEditGrade() {
       ));
       this.editingGradeExamId.set(null);
       this.savingGrade.set(false);
+      this.loadNotices(student.id_number);
     },
     error: (err) => {
       this.gradeEditError.set(err?.error?.error || 'שגיאה בשמירת הציון');
@@ -1682,7 +1804,26 @@ saveColorPrint() {
   });
 }
 
+familyEvents = signal<{ id: string; label: string; enabled: boolean; date: string | null }[]>([]);
+
+loadFamilyEvents(id_number: string) {
+this.api.getStudentFamilyEventDates(id_number).subscribe({
+next: res => this.familyEvents.set(res.events.filter(ev => ev.enabled || ev.date)),
+error: () => this.familyEvents.set([])
+});
+}
+
+saveFamilyEventDate(ev: { id: string }, value: string | null) {
+const id_number = this.student()?.id_number;
+if (!id_number) return;
+this.api.saveStudentFamilyEventDate(id_number, ev.id, value || null).subscribe({
+next: () => this.loadFamilyEvents(id_number),
+error: () => this.loadFamilyEvents(id_number)
+});
+}
+
 loadAttendance(id_number: string) {
+this.loadFamilyEvents(id_number);
 this.api.getStudentAttendance(id_number).subscribe({
 next: att => this.attendance.set(att),
 error: () => {
@@ -1694,6 +1835,21 @@ error: () => {
 
 private gradeCategory(exam: any): 'קודש' | 'מסלול' {
 return exam.track ? 'מסלול' : 'קודש';
+}
+
+subjectStatus(att: any, subject: string) {
+return (att?.attendance_status?.subjects || []).find((s: any) => s.subject === subject) || null;
+}
+
+attendanceStatusLabel(status: string): string {
+const labels: Record<string, string> = { exceeded: 'מתחת לסף הנוכחות', near: 'קרוב לסף הנוכחות', ok: 'תקין', none: 'אין נתונים' };
+return labels[status] ?? '';
+}
+
+excusedDaysLabel(days: { date: string; reason: string }[]): string {
+const byReason = new Map<string, string[]>();
+for (const day of days) byReason.set(day.reason, [...(byReason.get(day.reason) || []), day.date.split('-').reverse().join('/')]);
+return [...byReason].map(([reason, dates]) => `${reason}: ${dates.join(', ')}`).join('; ');
 }
 
 private attendanceCategory(subject: string): 'קודש' | 'מסלול' | 'תפילה' | null {
@@ -1769,7 +1925,7 @@ const attendanceRows: (string | number)[][] = [
   ]),
 ];
 const workbook = new ExcelJS.Workbook();
-workbook.creator = 'סמינר גור';
+workbook.creator = this.brand.shortName();
 workbook.subject = 'גיליון ציונים ונוכחות';
 const loadBarcode = async (url: string) => {
   const response = await fetch(url, { credentials: 'include' });
@@ -1883,7 +2039,7 @@ th{background:#174e3c;color:white;font-weight:700}tbody tr:nth-child(even){backg
 @media print{.sheet{max-width:none;margin:0;padding:0;border:0;border-radius:0}body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 @media(max-width:600px){.sheet{margin:10px;padding:18px}.student-info{grid-template-columns:repeat(2,1fr)}}
 </style></head><body><main class="sheet">
-<header class="brand"><img src="/logo.png" alt="לוגו הסמינר"><div><div class="brand-name">סמינר גור</div><h1>גיליון ציונים ונוכחות</h1><p class="subtitle">דוח אישי לתלמידה · נכון לתאריך ${escapeHtml(asOfDate)}</p></div></header>
+<header class="brand"><img src="/logo.png" alt="לוגו הסמינר"><div><div class="brand-name">${escapeHtml(this.brand.shortName())}</div><h1>גיליון ציונים ונוכחות</h1><p class="subtitle">דוח אישי לתלמידה · נכון לתאריך ${escapeHtml(asOfDate)}</p></div></header>
 <section class="student-info">
 <div class="info"><span>שם התלמידה</span><strong>${escapeHtml(student.name)}</strong></div>
 <div class="info"><span>תעודת זהות</span><strong>${escapeHtml(student.id_number)}</strong></div>
@@ -1895,7 +2051,7 @@ th{background:#174e3c;color:white;font-weight:700}tbody tr:nth-child(even){backg
 <h2>ציוני קודש</h2><table><thead><tr><th>מקצוע</th><th>מבחן</th><th>ברקוד</th><th>תאריך</th><th>ציון</th></tr></thead><tbody>${gradeRows('קודש') || '<tr><td colspan="5">אין ציונים</td></tr>'}</tbody></table>
 <h2>ציוני מסלול</h2><table><thead><tr><th>מקצוע</th><th>מבחן</th><th>ברקוד</th><th>תאריך</th><th>ציון</th></tr></thead><tbody>${gradeRows('מסלול') || '<tr><td colspan="5">אין ציונים</td></tr>'}</tbody></table>
 <h2>נוכחות קודש, מסלול ותפילה</h2><table><thead><tr><th>תחום</th><th>שיעורים</th><th>היעדרויות</th><th>איחורים</th><th>אחוז נוכחות</th></tr></thead><tbody>${attendanceRows}</tbody></table>
-<footer class="footer">סמינר גור</footer>
+<footer class="footer">${escapeHtml(this.brand.shortName())}</footer>
 </main><script>window.onload=async()=>{try{await Promise.all([...document.querySelectorAll('.barcode-image')].map(img=>img.decode()));window.print()}catch{alert('לא ניתן לטעון את הברקודים. בדקי את החיבור ונסי שוב.')}}</script></body></html>`);
 printWindow.document.close();
 }
@@ -2005,7 +2161,8 @@ marital_status: current.marital_status || '',
 married_name:   current.married_name   || '',
 personal_phone: current.personal_phone || '',
 wedding_date:   current.wedding_date   || '',
-wedding_venue:  current.wedding_venue  || ''
+wedding_venue:  current.wedding_venue  || '',
+engagement_date: current.engagement_date || ''
 };
 this.editingExtraFields = this.extraFields().map((field) => ({ ...field }));
 this.newExtraField = { key: '', value: '' };

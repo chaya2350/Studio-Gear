@@ -4,10 +4,16 @@ const PERMISSION_CATALOG = [
   { key: 'students', label: 'תלמידות', group: 'לימודים ותלמידות', description: 'כרטיסי תלמידות, פרטים אישיים, תמונות, רשימות ונתוני רישום.' },
   { key: 'tracks', label: 'מסלולים ודרישות', group: 'לימודים ותלמידות', description: 'מסלולי לימוד, דרישות, התקדמות ושיוך תלמידות למסלולים.' },
   { key: 'approvals', label: 'אישורים', group: 'לימודים ותלמידות', description: 'סוגי אישורים, בקשות והפקת אישורים.' },
+  // מי רשאית לאשר או לדחות בקשות אישור (כולל בקשות מהקיוסק) ולסמן אישור כהופק.
+  // הרשאה אחת בלבד: הסימון בעמודה הראשונה פירושו "רשאית לאשר".
+  { key: 'approval_review', label: 'אישור בקשות אישורים', group: 'לימודים ותלמידות', description: 'מי רשאית לאשר או לדחות בקשות אישור (גם בקשות שתלמידות שלחו מהקיוסק) ולהפיק את האישור.', supportsChange: false, viewLabel: 'רשאית לאשר', defaultRoles: ['admin', 'secretary'] },
   { key: 'attendance', label: 'נוכחות', group: 'לימודים ותלמידות', description: 'רישומי נוכחות, היעדרויות ואיחורים.' },
   // מידע כספי — כברירת מחדל רק למנהלת ולמזכירות; אפשר לשנות במסך ההרשאות
   { key: 'fees', label: 'תשלומים', group: 'לימודים ותלמידות', description: 'תשלומי תלמידות (פרקטיקום וכו\'), מי חייבת ורישום תשלומים.', defaultRoles: ['admin', 'secretary'] },
   { key: 'exams', label: 'מבחנים וציונים', group: 'לימודים ותלמידות', description: 'מבחנים, קודים, ציונים וסטטיסטיקות.' },
+  // מי רשאית להזין ולתקן ציונים: בסריקת ברקוד, בהזנה ידנית לפי מבחן ובכרטיס התלמידה.
+  // הרשאה אחת בלבד: הסימון בעמודה הראשונה פירושו "רשאית לעדכן".
+  { key: 'grades', label: 'עדכון ציונים', group: 'לימודים ותלמידות', description: 'הזנה ותיקון של ציונים: סריקת ברקוד, הזנה ידנית לפי מבחן ועדכון ציון בכרטיס התלמידה.', supportsChange: false, viewLabel: 'רשאית לעדכן', defaultRoles: ['admin', 'secretary'] },
   { key: 'teachers', label: 'מורות', group: 'צוות ומערכת', description: 'פרטי המורות, הרשימות וייבוא נתונים.' },
   { key: 'schedule', label: 'מערכת שעות', group: 'צוות ומערכת', description: 'שיעורים, חדרים, שיבוצים ומבנה מערכת השעות.' },
   { key: 'equipment', label: 'ציוד', group: 'ציוד והשאלות', description: 'פריטי ציוד, קטגוריות, תמונות ופרטי מלאי.' },
@@ -37,7 +43,7 @@ const apiRoutes = [
   [/^\/track-schedules(?:\/|$)/, 'schedule'],
   [/^\/approval-types(?:\/|$)/, 'approvals'],
   [/^\/approval-requests(?:\/|$)/, 'approvals'],
-  [/^\/signatures(?:\/|$)/, 'approvals'],
+  [/^\/approval-signers(?:\/|$)/, 'approvals'],
   [/^\/teachers(?:\/|$)/, 'teachers'],
   [/^\/schedule(?:\/|$)/, 'schedule'],
   [/^\/attendance(?:\/|$)/, 'attendance'],
@@ -52,6 +58,7 @@ const apiRoutes = [
   [/^\/loans(?:\/|$)/, 'loans'],
   [/^\/laptops(?:\/|$)/, 'loans'],
   [/^\/fees(?:\/|$)/, 'fees'],
+  [/^\/kiosk(?:\/|$)/, 'equipment'],
   [/^\/messages(?:\/|$)/, 'messages'],
   [/^\/tasks(?:\/|$)/, 'messages'],
   [/^\/pages(?:\/|$)/, 'pages'],
@@ -75,6 +82,14 @@ function getApiPermission(pathname, method) {
   if (method === 'POST' && importFeatures[pathname]) {
     return { feature: importFeatures[pathname], actions: ['create', 'edit'] };
   }
+  // הזנה ועדכון של ציונים — לפי הרשאת "עדכון ציונים" בלבד
+  if (method === 'PUT' && (
+    /^\/exam-codes\/[^/]+\/grade\/?$/.test(pathname) ||
+    /^\/exams\/[^/]+\/grades\/?$/.test(pathname) ||
+    /^\/students\/[^/]+\/exams\/[^/]+\/grade\/?$/.test(pathname)
+  )) {
+    return { feature: 'grades', action: 'view' };
+  }
   if (['/students/promote-year', '/students/undo-promotion'].includes(pathname) && method === 'POST') {
     return { feature: 'students', actions: ['create', 'edit'] };
   }
@@ -90,7 +105,18 @@ function getApiPermission(pathname, method) {
   if (pathname === '/admin/reset-database' && method === 'POST') {
     return { feature: 'students', action: 'delete' };
   }
+  // אישור/דחייה והפקה של בקשת אישור — לפי הרשאת "אישור בקשות אישורים"
+  if (/^\/approval-requests\/[^/]+\/(review|issue)\/?$/.test(pathname) && method === 'PATCH') {
+    return { feature: 'approval_review', action: 'view' };
+  }
   if (/^\/attendance\/sessions\/[^/]+\/(absent|late|lock)\/?$/.test(pathname) && method === 'POST') {
+    return { feature: 'attendance', action: 'edit' };
+  }
+  // חופשה מאושרת — כמו עדכון נוכחות
+  if (/^\/attendance\/approved-leave\/[^/]+(?:\/[^/]+)?\/?$/.test(pathname) && ['POST', 'DELETE'].includes(method)) {
+    return { feature: 'attendance', action: 'edit' };
+  }
+  if (/^\/attendance\/letters\/?$/.test(pathname) && method === 'POST') {
     return { feature: 'attendance', action: 'edit' };
   }
   const route = apiRoutes.find(([pattern]) => pattern.test(pathname));

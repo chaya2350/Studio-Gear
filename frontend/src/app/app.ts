@@ -1,4 +1,5 @@
-import { Component, HostListener, OnInit, effect, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, effect, signal, inject } from '@angular/core';
+import { isAttendanceSessionBarcode } from './utils/attendance-barcode';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -13,6 +14,9 @@ import { PresenceService } from './services/presence.service';
 import { NotificationDrawerComponent } from './components/notifications/notification-drawer';
 import { Subject, forkJoin, interval } from 'rxjs';
 import { filter, takeUntil } from 'rxjs/operators';
+import { BrandingService } from './services/branding.service';
+import { seminarExtension } from './seminar';
+import { DomSanitizer } from '@angular/platform-browser';
 
 @Component({
   selector: 'app-root',
@@ -20,7 +24,7 @@ import { filter, takeUntil } from 'rxjs/operators';
   template: `
     <!-- ───────────── TOPBAR ───────────── -->
     <header
-      *ngIf="currentPath !== '/login' && currentPath !== '/kiosk'"
+      *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'"
       class="topbar"
       (click)="searchResults = null"
     >
@@ -35,8 +39,9 @@ import { filter, takeUntil } from 'rxjs/operators';
 
       <!-- Brand -->
       <a routerLink="/" class="topbar-brand" (dblclick)="showLogoEncouragement($event)">
-        <img src="/logo.png" class="topbar-logo" alt="לוגו סמינר גור" />
-        <span class="topbar-title">סמינר גור</span>
+        <img src="/logo.png" class="topbar-logo" [alt]="'לוגו ' + brand.shortName()" />
+        <span class="topbar-title">{{ brand.shortName() }}</span>
+        <span *ngIf="topbarBadge() as badge" class="topbar-badge">{{ badge }}</span>
       </a>
 
       <!-- Global search -->
@@ -142,6 +147,7 @@ import { filter, takeUntil } from 'rxjs/operators';
             <span class="accent-preview" [style.background]="selectedAccent().gradient"></span>
           </button>
           <div *ngIf="accentPickerOpen" class="accent-picker" role="group" aria-label="צבעי אתר">
+            <p class="accent-picker-title">צבע האתר</p>
             <button *ngFor="let accent of accentPresets" type="button" (click)="setAccent(accent)"
                     [attr.aria-label]="'בחירת צבע ' + accent.label" [title]="accent.label">
               <span [style.background]="accent.gradient"></span>
@@ -168,12 +174,13 @@ import { filter, takeUntil } from 'rxjs/operators';
             <span class="user-name">{{ user.name }}</span>
             <span class="user-role">{{ roleLabel(user.role) }}</span>
           </div>
-          <button class="logout-btn" (click)="logout()" title="יציאה">
+          <button class="logout-btn" type="button" (click)="logout()" title="יציאה מהמערכת" aria-label="יציאה מהמערכת">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
               <polyline points="16 17 21 12 16 7"/>
               <line x1="21" y1="12" x2="9" y2="12"/>
             </svg>
+            <span class="logout-label">יציאה</span>
           </button>
         </div>
         <span *ngIf="logoutError" class="logout-error" role="alert">{{ logoutError }}</span>
@@ -181,11 +188,11 @@ import { filter, takeUntil } from 'rxjs/operators';
     </header>
 
     <!-- ───────────── LAYOUT SHELL ───────────── -->
-    <div class="app-shell" [class.has-nav]="currentPath !== '/login' && currentPath !== '/kiosk'" [class.kiosk-layout]="currentPath === '/kiosk'" [class.sidebar-collapsed]="sidebarCollapsed">
+    <div class="app-shell" [class.has-nav]="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" [class.kiosk-layout]="currentPath === '/kiosk'" [class.sidebar-collapsed]="sidebarCollapsed">
 
       <!-- ── SIDEBAR ── -->
       <aside
-        *ngIf="currentPath !== '/login' && currentPath !== '/kiosk'"
+        *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'"
         class="sidebar"
         [class.collapsed]="sidebarCollapsed"
       >
@@ -272,6 +279,13 @@ import { filter, takeUntil } from 'rxjs/operators';
             </svg>
             <span>מערכת שעות</span>
           </a>
+          <a *ngIf="auth.hasPermission('schedule')" routerLink="/schedule/now" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'לוח רוחבי' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <polyline points="12 7 12 12 15.5 14"/>
+            </svg>
+            <span>לוח רוחבי</span>
+          </a>
           <a *ngIf="auth.hasPermission('schedule')" routerLink="/schedule/rooms" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'מפת חדרים' : ''" (click)="clearSearch()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="3" width="18" height="18" rx="2"/>
@@ -286,6 +300,35 @@ import { filter, takeUntil } from 'rxjs/operators';
               <rect x="6" y="14" width="12" height="8"/>
             </svg>
             <span>הדפסת מערכות</span>
+          </a>
+
+          <!-- ── לוחות שנה ── -->
+          <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))">לוח שנה</div>
+          <div class="sidebar-divider" *ngIf="sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))"></div>
+          <a *ngIf="auth.hasPermission('calendar')" routerLink="/calendar/personal" [class.active]="currentPath.startsWith('/calendar/')" class="sidebar-item" [title]="sidebarCollapsed ? 'לוח שנה' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="18" rx="2"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+            <span>לוח שנה</span>
+          </a>
+          <a *ngIf="auth.hasPermission('attendance')" routerLink="/attendance/scan" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'סריקת נוכחות' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 11 12 14 22 4"/>
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+            <span>סריקת נוכחות</span>
+          </a>
+          <a *ngIf="auth.hasPermission('attendance')" routerLink="/attendance/students" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'נוכחות תלמידות' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="9" cy="8" r="4"/>
+              <path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              <path d="M22 21v-1a6 6 0 0 0-4-5.66"/>
+            </svg>
+            <span>נוכחות תלמידות</span>
           </a>
 
           <!-- ── ציוד ── -->
@@ -313,26 +356,6 @@ import { filter, takeUntil } from 'rxjs/operators';
               <line x1="9" y1="17" x2="12" y2="17"/>
             </svg>
             <span>השאלות</span>
-          </a>
-
-          <!-- ── לוחות שנה ── -->
-          <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))">לוח שנה</div>
-          <div class="sidebar-divider" *ngIf="sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))"></div>
-          <a *ngIf="auth.hasPermission('calendar')" routerLink="/calendar/personal" [class.active]="currentPath.startsWith('/calendar/')" class="sidebar-item" [title]="sidebarCollapsed ? 'לוח שנה' : ''" (click)="clearSearch()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2"/>
-              <line x1="16" y1="2" x2="16" y2="6"/>
-              <line x1="8" y1="2" x2="8" y2="6"/>
-              <line x1="3" y1="10" x2="21" y2="10"/>
-            </svg>
-            <span>לוח שנה</span>
-          </a>
-          <a *ngIf="auth.hasPermission('attendance')" routerLink="/attendance/scan" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'סריקת נוכחות' : ''" (click)="clearSearch()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="9 11 12 14 22 4"/>
-              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-            </svg>
-            <span>סריקת נוכחות</span>
           </a>
 
           <!-- ── מנהל ── -->
@@ -389,6 +412,12 @@ import { filter, takeUntil } from 'rxjs/operators';
             </svg>
             <span>דוחות</span>
           </a>
+          <ng-container *ngFor="let link of extensionNavLinks()">
+            <a [routerLink]="link.path" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? link.label : ''" (click)="clearSearch()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" [innerHTML]="link.safeIcon"></svg>
+              <span>{{ link.label }}</span>
+            </a>
+          </ng-container>
           <a *ngIf="auth.hasPermission('admin_panel')" routerLink="/admin" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'ניהול מערכת' : ''" (click)="clearSearch()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
@@ -423,7 +452,7 @@ import { filter, takeUntil } from 'rxjs/operators';
       <!-- ── MAIN ── -->
       <div class="main-area">
         <!-- Subnav for approvals -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/kiosk' && isApprovalsSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk' && isApprovalsSection()">
           <a routerLink="/approvals/workflow" [class.active]="currentPath === '/approvals/workflow' || currentPath === '/approvals/request'">בקשות אישורים</a>
           <ng-container *ngFor="let t of approvalTypes">
             <a *ngIf="t.type !== 'single'" [routerLink]="['/approvals']" [queryParams]="{ type: t.id }" [class.active]="isApprovalTypeActive(t.id)" (click)="clearSearch()">{{ t.name }}</a>
@@ -432,24 +461,24 @@ import { filter, takeUntil } from 'rxjs/operators';
         </nav>
 
         <!-- Subnav for exams -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/kiosk' && isExamsSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk' && isExamsSection()">
           <a routerLink="/exams" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">ניהול מבחנים וברקודים</a>
           <a routerLink="/exams/scan" routerLinkActive="active">רישום ציון</a>
         </nav>
 
         <!-- Subnav for equipment -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && isEquipmentSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && isEquipmentSection()">
           <a routerLink="/equipment" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">ציוד</a>
           <a routerLink="/scan" routerLinkActive="active">סריקה</a>
           <a routerLink="/loans" routerLinkActive="active">השאלות</a>
           <a routerLink="/checkout" routerLinkActive="active">הזמנה</a>
         </nav>
 
-        <main class="container" [class.login-container]="currentPath === '/login'" [class.kiosk-container]="currentPath === '/kiosk'">
+        <main class="container" [class.login-container]="currentPath === '/login' || extensionFullscreen()" [class.kiosk-container]="currentPath === '/kiosk'">
           <router-outlet />
         </main>
 
-        <footer *ngIf="currentPath !== '/login' && currentPath !== '/kiosk'" class="app-footer">
+        <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" class="app-footer">
           <img src="/MCP.png" alt="MCP" class="footer-logo" />
           <span>כל הזכויות שמורות</span>
         </footer>
@@ -457,7 +486,7 @@ import { filter, takeUntil } from 'rxjs/operators';
     </div>
 
     <!-- Cart FAB -->
-    <a *ngIf="currentPath !== '/login' && cart.count() > 0" routerLink="/checkout" class="cart-fab">
+    <a *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && cart.count() > 0" routerLink="/checkout" class="cart-fab">
       הזמנה
       <span class="cart-badge">{{ cart.count() }}</span>
     </a>
@@ -530,6 +559,7 @@ import { filter, takeUntil } from 'rxjs/operators';
         box-shadow: 0 1px 4px rgba(0,0,0,0.1);
       }
       .topbar-title { letter-spacing: -0.3px; }
+      .topbar-badge { margin-inline-start: 10px; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; background: #fef3c7; color: #92400e; white-space: nowrap; }
     }
 
     /* ── Global Search ─────────────────────────── */
@@ -595,6 +625,7 @@ import { filter, takeUntil } from 'rxjs/operators';
     .accent-picker button { width:34px; height:34px; border:1px solid var(--border); border-radius:50%; padding:5px; background:var(--surface); cursor:pointer; }
     .accent-picker button:hover,.accent-picker button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
     .accent-picker button span { display:block; width:100%; height:100%; border-radius:50%; }
+    .accent-picker-title { grid-column:1 / -1; font-size:0.72rem; font-weight:800; color:var(--text-muted); padding:0 2px 2px; }
 
     .search-results {
       position: absolute;
@@ -725,19 +756,22 @@ import { filter, takeUntil } from 'rxjs/operators';
     .user-name { font-size: 0.8rem; font-weight: 700; color: var(--text); }
     .user-role { font-size: 0.68rem; color: var(--text-muted); }
     .logout-btn {
-      width: 28px;
-      height: 28px;
-      border: none;
+      height: 30px;
+      padding: 0 10px;
+      border: 1px solid transparent;
       background: none;
       color: var(--text-muted);
       cursor: pointer;
       display: flex;
       align-items: center;
-      justify-content: center;
-      border-radius: 50%;
+      gap: 5px;
+      border-radius: 999px;
+      font-family: inherit;
       transition: all 0.18s;
-      svg { width: 15px; height: 15px; }
-      &:hover { background: var(--danger-soft); color: var(--danger); }
+      svg { width: 15px; height: 15px; flex-shrink: 0; }
+      .logout-label { font-size: 0.78rem; font-weight: 700; }
+      &:hover { background: var(--danger-soft); border-color: var(--danger-soft); color: var(--danger); }
+      &:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
     }
     .logout-error { color: var(--danger); font-size: 0.75rem; }
 
@@ -985,6 +1019,8 @@ import { filter, takeUntil } from 'rxjs/operators';
 
     /* ── Container / page ──────────────────────── */
     .container { width: 100%; padding: 28px 28px; box-sizing: border-box; }
+    /* תוכן העמוד ברוחב קריא וממורכז במסכים רחבים */
+    .container:not(.kiosk-container):not(.login-container) { max-width: 1440px; margin-inline: auto; }
     .login-container { max-width: none; padding: 0; margin: 0; }
     .kiosk-container { max-width: none; padding: 0; margin: 0; }
 
@@ -1048,11 +1084,26 @@ import { filter, takeUntil } from 'rxjs/operators';
   ],
 })
 export class App implements OnInit {
+  protected readonly brand = inject(BrandingService);
   currentPath = '';
   currentQuery = '';
   approvalTypes: any[] = [];
   pendingApprovalsCount = signal(0);
   logoutError = '';
+  // קוד ייחודי לסמינר (seminar/index.ts): מסכים בלי תפריט, קישורים בתפריט ותגית בפס העליון
+  extensionFullscreen(): boolean {
+    return (seminarExtension.fullscreenPaths ?? []).includes(this.currentPath);
+  }
+  topbarBadge(): string | null {
+    return seminarExtension.topbarBadge?.(this.auth.user()) ?? null;
+  }
+  private readonly sanitizer = inject(DomSanitizer);
+  readonly extensionNavLinks = computed(() => {
+    const user = this.auth.user();
+    return (seminarExtension.navLinks ?? [])
+      .filter(link => !link.visible || link.visible(user))
+      .map(link => ({ ...link, safeIcon: this.sanitizer.bypassSecurityTrustHtml(link.icon) }));
+  });
   notifOpen = false;
   sidebarCollapsed = false;
   accessRequests = signal<any[]>([]);
@@ -1104,7 +1155,7 @@ export class App implements OnInit {
       return;
     }
 
-    if (!this.auth.user() || this.currentPath === '/login' || this.currentPath === '/kiosk' ||
+    if (!this.auth.user() || this.currentPath === '/login' || this.currentPath === '/welcome' || this.extensionFullscreen() || this.currentPath === '/kiosk' ||
         event.ctrlKey || event.altKey || event.metaKey) {
       this.resetBarcodeBuffer();
       return;
@@ -1156,7 +1207,7 @@ export class App implements OnInit {
       this.router.navigate(['/loans'], { queryParams: { order: Number(orderMatch[1]) } });
       return;
     }
-    if (/^ATT-T\d+-[^-]+-\d{4}-\d{2}-\d{2}$/i.test(barcode)) {
+    if (isAttendanceSessionBarcode(barcode)) {
       this.beep.success();
       this.router.navigate(['/attendance/scan'], { queryParams: { barcode } });
       return;
@@ -1192,7 +1243,7 @@ export class App implements OnInit {
   }
 
   private isAttendanceSessionBarcode(q: string) {
-    return /^ATT-T\d+-[^-]+-\d{4}-\d{2}-\d{2}$/.test(q.trim());
+    return isAttendanceSessionBarcode(q);
   }
 
   onGlobalSearch() {
@@ -1404,6 +1455,10 @@ export class App implements OnInit {
     interval(30000).pipe(takeUntil(this.destroy$)).subscribe(() => {
       if (this.auth.user()) this.refreshUnreadMessages(true);
     });
+    // מספר בקשות האישורים הממתינות בתפריט — מתעדכן לבד כל 30 שניות
+    interval(30000).pipe(takeUntil(this.destroy$)).subscribe(() => {
+      if (this.auth.user()) this.refreshPendingApprovals(true);
+    });
     effect(() => {
       const user = this.auth.user();
       if (user) {
@@ -1413,13 +1468,7 @@ export class App implements OnInit {
         this.api.getApprovalTypes().subscribe((t) => {
           if (this.auth.user()) this.approvalTypes = t;
         });
-        // Load pending approvals count for badge
-        if (this.auth.hasPermission('approvals', 'edit')) {
-          this.api.getApprovalRequestStats().subscribe({
-            next: stats => this.pendingApprovalsCount.set(stats.pending),
-            error: () => {}
-          });
-        }
+        this.refreshPendingApprovals();
         this.refreshAccessRequests();
         interval(30000).pipe(takeUntil(this.destroy$)).subscribe(() => {
           if (this.auth.user()) this.refreshAccessRequests(true);
@@ -1441,6 +1490,17 @@ export class App implements OnInit {
   private refreshUnreadMessages(background = false) {
     this.messages.refreshUnreadCount(background).subscribe({
       error: error => console.error('Could not refresh unread message count', error)
+    });
+  }
+
+  private refreshPendingApprovals(background = false) {
+    if (!this.auth.hasPermission('approval_review')) {
+      this.pendingApprovalsCount.set(0);
+      return;
+    }
+    this.api.getApprovalRequestStats(background).subscribe({
+      next: stats => this.pendingApprovalsCount.set(stats.pending),
+      error: () => {}
     });
   }
 
@@ -1497,7 +1557,7 @@ export class App implements OnInit {
   logout() {
     this.logoutError = '';
     this.auth.logout().subscribe({
-      next: () => this.router.navigate(['/login']),
+      next: () => this.router.navigate(['/welcome']),
       error: (error) => (this.logoutError = error.error?.error || 'לא ניתן להתנתק כרגע'),
     });
   }

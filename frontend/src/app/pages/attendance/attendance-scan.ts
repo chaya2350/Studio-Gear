@@ -1,4 +1,5 @@
 import { Component, OnDestroy, signal, ViewChild, ElementRef, AfterViewInit } from '@angular/core';
+import { isAttendanceSessionBarcode } from '../../utils/attendance-barcode';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -53,7 +54,7 @@ type ScanPhase = 'session' | 'absent' | 'late' | 'done';
 
     <div class="scan-card card" *ngIf="mode()==='manual'">
       <div class="manual-section">
-         <input [(ngModel)]="manualCode" placeholder="הקלד/סרוק קוד שיעור (ATT-...)"
+         <input [(ngModel)]="manualCode" placeholder="הקלידי או סרקי את ברקוד השיעור"
                (keyup.enter)="processSessionBarcode(manualCode)" class="code-input" #manualInput autofocus autocomplete="off">
         <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:12px"
                 (click)="processSessionBarcode(manualCode)">חפש שיעור</button>
@@ -79,6 +80,31 @@ type ScanPhase = 'session' | 'absent' | 'late' | 'done';
         <div class="stat absent"><span>{{ absentList().length }}</span><small>נעדרות</small></div>
         <div class="stat late"><span>{{ lateList().length }}</span><small>איחור</small></div>
       </div>
+    </div>
+
+    <!-- Class list: mark absent/late by click (manual backfill from paper sheets) -->
+    <div class="class-list card" *ngIf="(phase() === 'absent' || phase() === 'late') && classStudents().length">
+      <button type="button" class="list-header class-list-toggle" (click)="classListOpen.set(!classListOpen())"
+              [attr.aria-expanded]="classListOpen()">
+        <span>📋 רשימת הכיתה — סימון בלחיצה</span>
+        <span class="expand-arrow">{{ classListOpen() ? '▲' : '▼' }}</span>
+      </button>
+      <ng-container *ngIf="classListOpen()">
+        <p class="class-list-hint">מי שלא מסומנת נרשמת כנוכחת. לחיצה נוספת על סימון מבטלת אותו.</p>
+        <div *ngIf="scanError()" class="alert alert-error class-list-error">{{ scanError() }}</div>
+        <div *ngFor="let s of classStudents(); let i = index" class="class-row"
+             [class.absent-row]="statusOf(s.id_number) === 'absent'"
+             [class.late-row]="statusOf(s.id_number) === 'late'">
+          <span class="row-num">{{ i + 1 }}</span>
+          <span class="student-name">{{ s.name }}</span>
+          <div class="status-btns">
+            <button type="button" class="status-btn absent" [class.on]="statusOf(s.id_number) === 'absent'"
+                    [disabled]="pendingIds().has(s.id_number)" (click)="toggleStatus(s, 'absent')">נעדרת</button>
+            <button type="button" class="status-btn late" [class.on]="statusOf(s.id_number) === 'late'"
+                    [disabled]="pendingIds().has(s.id_number)" (click)="toggleStatus(s, 'late')">מאחרת</button>
+          </div>
+        </div>
+      </ng-container>
     </div>
 
     <!-- PHASE: absent -->
@@ -262,6 +288,25 @@ type ScanPhase = 'session' | 'absent' | 'late' | 'done';
   &.late .done-val { color: #d97706; }
   &.present .done-val { color: #059669; } }
 
+.class-list { padding: 0; overflow: hidden; }
+.class-list-toggle { width: 100%; display: flex; justify-content: space-between; align-items: center;
+  border: 0; font: inherit; cursor: pointer; text-align: start; }
+.expand-arrow { font-size: 0.75rem; color: var(--text-muted); }
+.class-list-hint { margin: 0; padding: 8px 16px; font-size: 0.8rem; color: var(--text-muted);
+  border-bottom: 1px solid var(--border); }
+.class-row { display: flex; align-items: center; gap: 10px; padding: 7px 16px;
+  border-bottom: 1px solid var(--border);
+  &:last-child { border: none; }
+  .student-name { flex: 1; } }
+.class-list-error { margin: 8px 16px; }
+.row-num { width: 22px; font-size: 0.75rem; color: var(--text-muted); }
+.status-btns { display: flex; gap: 6px; }
+.status-btn { border: 1.5px solid var(--border); background: var(--surface); border-radius: 6px;
+  padding: 4px 10px; font: inherit; font-size: 0.78rem; cursor: pointer; color: var(--text-muted);
+  &:disabled { opacity: 0.5; cursor: wait; }
+  &.absent.on { background: var(--danger); border-color: var(--danger); color: white; }
+  &.late.on { background: #d97706; border-color: #d97706; color: white; } }
+
 .btn-large { font-size: 1rem; padding: 14px; }
 .alert { border-radius: var(--radius-sm); padding: 10px 14px; font-size: 0.88rem; }
 .alert-error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
@@ -277,6 +322,9 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
   currentSession = signal<any>(null);
   absentList = signal<{ id_number: string; name: string }[]>([]);
   lateList = signal<{ id_number: string; name: string }[]>([]);
+  classStudents = signal<{ id_number: string; name: string }[]>([]);
+  classListOpen = signal(true);
+  pendingIds = signal<Set<string>>(new Set());
 
   sessionError = signal('');
   scanError = signal('');
@@ -297,7 +345,7 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
     this.route.queryParamMap.subscribe((params) => {
       const barcode = params.get('barcode');
       if (!barcode) return;
-      if (barcode.startsWith('ATT-') && this.phase() === 'session') {
+      if (isAttendanceSessionBarcode(barcode) && this.phase() === 'session') {
         this.processSessionBarcode(barcode);
         return;
       }
@@ -398,6 +446,7 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
           if (r.status === 'absent') this.absentList.update(l => [...l, { id_number: r.id_number, name: r.name || r.id_number }]);
           if (r.status === 'late') this.lateList.update(l => [...l, { id_number: r.id_number, name: r.name || r.id_number }]);
         }
+        this.loadClassStudents(session.session?.id);
         this.phase.set('absent');
         this.manualCode = '';
         if (this.mode() === 'manual') setTimeout(() => this.focusManualInput(), 0);
@@ -433,6 +482,58 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
         setTimeout(() => this.lastScanned.set(''), 3000);
       },
       error: e => this.scanError.set(e.error?.error || 'תלמידה לא נמצאה')
+    });
+  }
+
+  private loadClassStudents(sessionId?: number) {
+    this.classStudents.set([]);
+    if (!sessionId) return;
+    this.api.getAttendanceSession(sessionId).subscribe({
+      next: (r) => this.classStudents.set((r.students || []).map((s: any) => ({ id_number: s.id_number, name: s.name }))),
+      error: () => this.classStudents.set([])
+    });
+  }
+
+  statusOf(id_number: string): 'present' | 'absent' | 'late' {
+    if (this.absentList().some(s => s.id_number === id_number)) return 'absent';
+    if (this.lateList().some(s => s.id_number === id_number)) return 'late';
+    return 'present';
+  }
+
+  // Click on a status button: set it, or clear it back to present if already set
+  toggleStatus(student: { id_number: string; name: string }, type: 'absent' | 'late') {
+    const sessionId = this.currentSession()?.session?.id;
+    if (!sessionId || this.pendingIds().has(student.id_number)) return;
+    const next = this.statusOf(student.id_number) === type ? 'present' : type;
+
+    this.scanError.set('');
+    this.setPending(student.id_number, true);
+    const request = next === 'present'
+      ? this.api.submitSessionRecords(sessionId, [{ id_number: student.id_number, status: 'present' }])
+      : next === 'absent'
+        ? this.api.markAbsent(sessionId, student.id_number)
+        : this.api.markLate(sessionId, student.id_number);
+
+    request.subscribe({
+      next: () => {
+        this.absentList.update(l => l.filter(s => s.id_number !== student.id_number));
+        this.lateList.update(l => l.filter(s => s.id_number !== student.id_number));
+        if (next === 'absent') this.absentList.update(l => [...l, student]);
+        if (next === 'late') this.lateList.update(l => [...l, student]);
+        this.setPending(student.id_number, false);
+      },
+      error: e => {
+        this.setPending(student.id_number, false);
+        this.scanError.set(e.error?.error || 'שגיאה בעדכון הנוכחות');
+      }
+    });
+  }
+
+  private setPending(id_number: string, on: boolean) {
+    this.pendingIds.update(set => {
+      const copy = new Set(set);
+      if (on) copy.add(id_number); else copy.delete(id_number);
+      return copy;
     });
   }
 
@@ -475,6 +576,7 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
     this.currentSession.set(null);
     this.absentList.set([]);
     this.lateList.set([]);
+    this.classStudents.set([]);
     this.lastScanned.set('');
     this.scanError.set('');
     this.sessionError.set('');

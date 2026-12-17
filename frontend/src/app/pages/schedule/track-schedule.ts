@@ -112,9 +112,10 @@ interface TrackScheduleSlot {
             </option>
           </select>
         </label>
-        <div class="selection-summary" *ngIf="schedule() as current">
-          <strong>{{ current.track.name }} · שנה {{ current.study_year }}׳</strong>
-          <span>{{ current.student_count }} תלמידות במסלול ובשנה</span>
+        <div class="week-nav" aria-label="ניווט בין שבועות">
+          <button class="icon-btn" type="button" (click)="changeWeek(-1)" aria-label="לשבוע הקודם" title="שבוע קודם">›</button>
+          <span class="week-range">{{ formatWeekDate(weekStart()) }} – {{ formatWeekDate(weekEnd()) }}</span>
+          <button class="icon-btn" type="button" (click)="changeWeek(1)" aria-label="לשבוע הבא" title="שבוע הבא">‹</button>
         </div>
       </section>
 
@@ -124,16 +125,12 @@ interface TrackScheduleSlot {
       <section *ngIf="!loadingSchedule() && schedule()" class="card timetable-card">
         <div class="timetable-heading">
           <div>
+            <span class="kicker">מערכת מסלול · שיעורים חוזרים כל שבוע</span>
             <h2>{{ schedule()!.track.name }} · שנה {{ schedule()!.study_year }}׳</h2>
-            <p>שיעורים חוזרים במהלך שנת הלימודים</p>
           </div>
-          <div class="timetable-actions">
-            <div class="week-navigation no-print" aria-label="ניווט בין שבועות">
-              <button class="btn btn-secondary" type="button" (click)="changeWeek(-1)" aria-label="לשבוע הקודם">‹</button>
-              <strong>{{ formatWeekDate(weekStart()) }} – {{ formatWeekDate(weekEnd()) }}</strong>
-              <button class="btn btn-secondary" type="button" (click)="changeWeek(1)" aria-label="לשבוע הבא">לשבוע הבא ›</button>
-            </div>
-            <button class="btn btn-primary no-print" type="button" (click)="openAdd()">הוספת שיעור</button>
+          <div class="heading-meta">
+            <span class="meta-line">{{ schedule()!.student_count }} תלמידות במסלול ובשנה</span>
+            <button class="btn btn-primary no-print" type="button" (click)="openAdd()">+ הוספת שיעור</button>
           </div>
         </div>
 
@@ -142,7 +139,7 @@ interface TrackScheduleSlot {
             <div class="timeline-header">
               <div class="timeline-time-heading">שעה</div>
               <div *ngFor="let day of days; let dayIndex = index" class="timeline-day-heading">
-                יום {{ day }}
+                <span class="col-name">{{ day }}</span>
                 <small class="day-date">{{ formatWeekDate(dateForDay(dayIndex)) }}</small>
               </div>
             </div>
@@ -168,19 +165,22 @@ interface TrackScheduleSlot {
                 </div>
                 <article *ngFor="let slot of slotsForDay(dayIndex)"
                          class="lesson-card"
+                         [style.--teacher-color]="teacherAccent(slot.teacher_id)"
                          [style.top.px]="timelineItemPosition(slot.start_time)"
                          [style.height.px]="timelineItemHeight(slot.start_time, slot.end_time)">
-                  <strong>{{ slot.subject || slot.teacher_subject || slot.period_name }}</strong>
-                  <span>{{ slot.teacher_name }}</span>
+                  <strong class="lesson-subject">{{ slot.subject || slot.teacher_subject || slot.period_name }}</strong>
+                  <span class="lesson-teacher">{{ slot.teacher_name }}</span>
                   <div class="lesson-meta">
                     <small class="lesson-time">{{ slot.start_time }}–{{ slot.end_time }}</small>
-                    <small *ngIf="slot.room_number" class="lesson-room">
-                      חדר {{ slot.room_number }}<span *ngIf="slot.room_name"> · {{ slot.room_name }}</span>
-                    </small>
+                    <small *ngIf="slot.room_number" class="lesson-room">חדר {{ slot.room_number }}</small>
                   </div>
                   <div class="lesson-actions no-print">
-                    <button type="button" (click)="edit(slot)">עריכה</button>
-                    <button type="button" (click)="remove(slot)">מחיקה</button>
+                    <button type="button" class="slot-icon" (click)="edit(slot)" title="עריכת שיעור" aria-label="עריכת שיעור">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
+                    </button>
+                    <button type="button" class="slot-icon danger" (click)="remove(slot)" title="מחיקת שיעור" aria-label="מחיקת שיעור">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg>
+                    </button>
                   </div>
                 </article>
               </div>
@@ -257,45 +257,70 @@ interface TrackScheduleSlot {
     .import-modal { width: min(560px, 92vw); max-height: 85vh; overflow: auto; }
     .import-choice { display: grid; gap: .4rem; margin-bottom: 1rem; }
     .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    .selector-card { display: flex; align-items: end; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
-    .selector-card label, .editor-grid label { display: grid; gap: 6px; min-width: 180px; }
+    /* ── סרגל בחירה ── */
+    .selector-card { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+    .selector-card label, .editor-grid label { display: grid; gap: 6px; min-width: 200px; }
     label > span { font-size: .82rem; font-weight: 700; color: var(--text-muted); }
-    select, input { min-height: 40px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; }
-    .selection-summary { display: grid; gap: 3px; margin-right: auto; color: var(--text-muted); font-size: .85rem; }
-    .selection-summary strong { color: var(--text); font-size: .98rem; }
-    .timetable-card { padding: 18px; }
-    .timetable-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
-    .timetable-actions { display: grid; justify-items: end; gap: 10px; }
-    .week-navigation { display: flex; align-items: center; gap: 10px; }
-    .week-navigation strong { white-space: nowrap; font-size: .88rem; }
-    .day-date { display: block; margin-top: 3px; color: var(--text-muted); font-weight: 400; }
-    .timetable-heading h2 { margin: 0; font-size: 1.15rem; }
-    .timetable-heading p { margin: 6px 0 0; color: var(--text-muted); font-size: .82rem; }
+    select, input { min-height: 40px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); color: var(--text); font: inherit; font-weight: 600; }
+    select:focus, input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); }
+    .week-nav { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+    .icon-btn { width: 36px; height: 40px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface); font: inherit; font-size: 1.25rem; line-height: 1; cursor: pointer; color: var(--text); }
+    .icon-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .week-range { display: inline-flex; align-items: center; justify-content: center; min-width: 210px; height: 40px; padding: 0 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); font-weight: 700; font-size: .9rem; white-space: nowrap; }
+
+    /* ── כרטיס המערכת ── */
+    .timetable-card { padding: 22px 24px; border-radius: 14px; }
+    .timetable-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding-bottom: 12px; margin-bottom: 16px; border-bottom: 2px solid var(--primary); }
+    .kicker { display: block; font-size: .72rem; font-weight: 700; color: var(--primary); margin-bottom: 2px; }
+    .timetable-heading h2 { margin: 0; font-size: 1.45rem; line-height: 1.2; }
+    .heading-meta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .meta-line { color: var(--text-muted); font-size: .85rem; }
+    .timetable-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* ── ציר הזמן ── */
     .timeline-scroll { overflow-x: auto; }
-    .timeline { min-width: 900px; }
-    .timeline-header, .timeline-body { display: grid; grid-template-columns: 72px repeat(5, minmax(140px, 1fr)); direction: rtl; }
-    .timeline-header { position: sticky; top: 0; z-index: 5; background: var(--surface-2); }
-    .timeline-time-heading, .timeline-day-heading { padding: 10px 6px; border-left: 1px solid var(--border); border-bottom: 1px solid var(--border); text-align: center; font-size: .85rem; font-weight: 700; }
-    .timeline-day-heading { border-right: 1px solid var(--border); }
+    .timeline { min-width: 620px; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; }
+    .timeline-header, .timeline-body { display: grid; grid-template-columns: 64px repeat(5, minmax(100px, 1fr)); direction: rtl; }
+    .timeline-header { position: sticky; top: 0; z-index: 5; background: #f1f5f9; }
+    .timeline-time-heading, .timeline-day-heading { padding: 10px 6px; border-inline-start: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; text-align: center; color: #0f172a; }
+    .timeline-header > :first-child { border-inline-start: 0; }
+    .timeline-time-heading { font-size: .8rem; font-weight: 700; color: #64748b; }
+    .col-name { display: block; font-size: .92rem; font-weight: 800; }
+    .day-date { display: block; margin-top: 1px; color: #64748b; font-size: .72rem; font-weight: 500; }
     .timeline-body { height: var(--timeline-height); }
-    .timeline-ruler, .timeline-day { position: relative; height: var(--timeline-height); border-left: 1px solid var(--border); }
-    .timeline-ruler { border-right: 1px solid var(--border); background: var(--surface-2); }
-    .timeline-hour-label { position: absolute; right: 3px; z-index: 2; padding: 0 2px; transform: translateY(-50%); background: var(--surface-2); color: var(--text-muted); direction: ltr; font-size: .7rem; }
-    .timeline-day { border-bottom: 1px solid var(--border); }
-    .timeline-gridline { position: absolute; right: 0; left: 0; z-index: 0; border-top: 1px solid var(--border); pointer-events: none; }
-    .timeline-blocked { position: absolute; right: 2px; left: 2px; z-index: 1; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; border-radius: 5px; background: var(--surface-2); color: var(--text-muted); font-size: .72rem; opacity: .8; pointer-events: none; }
-    .blocked-instruction { background: var(--primary-light); }
-    .lesson-card { position: absolute; right: 4px; left: 4px; z-index: 2; box-sizing: border-box; display: grid; align-content: start; gap: 1px; overflow: hidden; padding: 4px 6px; border: 1px solid var(--primary); border-radius: 8px; background: var(--surface); color: var(--text); text-align: right; }
-    .lesson-card strong, .lesson-card > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .lesson-card strong { color: var(--primary); font-size: .8rem; line-height: 1.2; }
-    .lesson-card span, .lesson-card small { font-size: .68rem; line-height: 1.15; }
-    .lesson-meta { display: flex; justify-content: space-between; gap: 4px; min-width: 0; }
-    .lesson-time { flex: 0 0 auto; direction: ltr; text-align: right; }
-    .lesson-room { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .lesson-actions { position: absolute; bottom: 2px; left: 4px; display: flex; gap: 8px; padding: 1px 3px; border-radius: 4px; background: var(--surface); opacity: 0; }
+    .timeline-ruler, .timeline-day { position: relative; height: var(--timeline-height); border-inline-start: 1px solid #e2e8f0; }
+    .timeline-ruler { border-inline-start: 0; background: #f8fafc; }
+    .timeline-hour-label { position: absolute; right: 0; left: 0; z-index: 2; text-align: center; transform: translateY(-50%); color: #64748b; direction: ltr; font-size: .74rem; font-weight: 600; }
+    .timeline-day { background: #fff; }
+    .timeline-gridline { position: absolute; right: 0; left: 0; z-index: 0; border-top: 1px solid #eef2f6; pointer-events: none; }
+    .timeline-blocked {
+      position: absolute; right: 0; left: 0; z-index: 1; box-sizing: border-box; display: grid; place-items: center; overflow: hidden;
+      background: repeating-linear-gradient(-45deg, #fff, #fff 6px, #f1f5f9 6px, #f1f5f9 12px);
+      color: #94a3b8; font-size: .72rem; font-weight: 700; pointer-events: none;
+    }
+    .blocked-instruction { background: repeating-linear-gradient(-45deg, #fff, #fff 6px, #f8fafc 6px, #f8fafc 12px); }
+
+    /* ── כרטיסון שיעור ── */
+    .lesson-card {
+      position: absolute; right: 4px; left: 4px; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px;
+      overflow: hidden; padding: 6px 8px; border: 0; border-radius: 7px; text-align: right; color: #0f172a;
+      background: color-mix(in srgb, var(--teacher-color, #0d9488) 11%, #fff);
+      border-inline-start: 4px solid var(--teacher-color, #0d9488);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+    }
+    .lesson-subject { font-size: .86rem; font-weight: 800; line-height: 1.25; color: color-mix(in srgb, var(--teacher-color, #0d9488) 45%, #0f172a); }
+    .lesson-teacher { font-size: .76rem; font-weight: 600; color: #334155; }
+    .lesson-subject, .lesson-teacher { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .lesson-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 3px 4px; min-width: 0; margin-top: auto; }
+    .lesson-time { flex: 0 0 auto; direction: ltr; font-size: .7rem; color: #64748b; }
+    .lesson-room { white-space: nowrap; font-size: .68rem; font-weight: 700; line-height: 1.4; padding: 0 7px; border-radius: 999px; background: #fff; border: 1px solid rgba(15, 23, 42, .12); }
+    .lesson-actions { position: absolute; top: 4px; left: 4px; display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
     .lesson-card:hover .lesson-actions, .lesson-card:focus-within .lesson-actions { opacity: 1; }
-    .lesson-actions button { border: 0; color: var(--primary); background: transparent; cursor: pointer; font: inherit; }
-    .lesson-actions button { padding: 2px 0; text-decoration: underline; font-size: .74rem; }
+    @media (hover: none) { .lesson-actions { opacity: 1; } }
+    .slot-icon { width: 22px; height: 22px; padding: 3px; display: grid; place-items: center; border-radius: 6px; cursor: pointer; background: #fff; color: #334155; border: 1px solid rgba(15, 23, 42, .1); box-shadow: 0 1px 2px rgba(15, 23, 42, .08); }
+    .slot-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .slot-icon:hover { color: var(--primary); }
+    .slot-icon.danger:hover { color: var(--danger); }
     .editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
     .editor-actions { display: flex; gap: 8px; margin-top: 16px; }
     .modal-overlay { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .48); }
@@ -325,6 +350,8 @@ interface TrackScheduleSlot {
 })
 export class TrackScheduleComponent implements OnInit {
   readonly days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי'];
+  /** צבע בולט וקבוע לכל מורה — אותו צבע כמו במערכת הקודש */
+  teacherAccent(id: number) { return `hsl(${(Number(id) * 137) % 360} 55% 48%)`; }
   private readonly pixelsPerMinute = 1.8;
   private readonly defaultAvailability: ScheduleAvailabilityMap = { kodesh: {}, instruction: {} };
   tracks = signal<{ id: number; name: string; years: { year: string; student_count: number }[] }[]>([]);

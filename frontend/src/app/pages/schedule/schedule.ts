@@ -2,7 +2,7 @@ import { Component, OnInit, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { ApiService } from '../../services/api.service';
+import { ApiService, RoomCopyConflict } from '../../services/api.service';
 import { Observable } from 'rxjs';
 import { formatHebrewDate, todayLocalDate } from '../../hebrew-date';
 import { getPeriodAvailability } from '../../utils/schedule-availability';
@@ -68,6 +68,7 @@ function formatHebrewDayHeading(dateStr: string): string {
     <h1>מערכת שעות</h1>
   </div>
   <div class="header-actions">
+    <a routerLink="/schedule/now" class="btn btn-secondary">לוח רוחבי · מה קורה עכשיו</a>
     <a routerLink="/schedule/tracks" class="btn btn-secondary">מערכות שעות למסלולים</a>
     <button *ngIf="activeTab() === 'grid'" type="button" class="btn btn-secondary" (click)="activeTab.set('manage')">ניהול שיעורים</button>
     <button *ngIf="activeTab() === 'manage'" type="button" class="btn btn-secondary" (click)="activeTab.set('grid')">חזרה למערכת</button>
@@ -94,51 +95,52 @@ function formatHebrewDayHeading(dateStr: string): string {
   </div>
 
   <div *ngIf="!loading() && (slots().length || classOptions().length)" class="schedule-workspace">
-    <aside class="schedule-control-rail" aria-label="בקרות תצוגת מערכת השעות">
-      <div class="week-control">
-        <button type="button" class="week-arrow" (click)="prevWeek()" title="שבוע קודם" aria-label="שבוע קודם">‹</button>
-        <div class="week-control-label">
-          <strong>{{ formatHebDate(weekStart()) }} – {{ formatHebDate(weekEnd()) }}</strong>
-          <small>{{ weekStart() }}</small>
+    <div class="sched-toolbar card" aria-label="בקרות תצוגת מערכת השעות">
+      <div class="sched-toolbar-top">
+        <div class="segmented" role="group" aria-label="סוג תצוגת מערכת השעות">
+          <button type="button" [class.active]="scheduleView() === 'days'"
+                  [attr.aria-pressed]="scheduleView() === 'days'" (click)="scheduleView.set('days')">לפי יום</button>
+          <button type="button" [class.active]="scheduleView() === 'classes'"
+                  [attr.aria-pressed]="scheduleView() === 'classes'" (click)="scheduleView.set('classes')">לפי כיתה</button>
         </div>
-        <button type="button" class="week-arrow" (click)="nextWeek()" title="שבוע הבא" aria-label="שבוע הבא">›</button>
-      </div>
-      <button type="button" class="current-week-btn" (click)="goToCurrentWeek()">השבוע הנוכחי</button>
-      <div class="date-jump">
-        <input type="date" [ngModel]="weekStart()" (ngModelChange)="jumpToDate($event)" title="קפוץ לתאריך">
-      </div>
-      <div class="view-toggle" role="group" aria-label="סוג תצוגת מערכת השעות">
-        <button type="button" [class.active]="scheduleView() === 'days'"
-                [attr.aria-pressed]="scheduleView() === 'days'" (click)="scheduleView.set('days')">
-          ימים
-        </button>
-        <button type="button" [class.active]="scheduleView() === 'classes'"
-                [attr.aria-pressed]="scheduleView() === 'classes'" (click)="scheduleView.set('classes')">
-          כיתות
-        </button>
-      </div>
-      <ng-container *ngIf="scheduleView() === 'days'; else classPickerControl">
-        <div class="day-selector" role="group" aria-label="בחירת יום">
-          <button *ngFor="let d of DAYS; let i = index" type="button"
-                  [class.active]="selectedDay() === i" [attr.aria-pressed]="selectedDay() === i"
-                  (click)="selectedDay.set(i)">
-            <span>יום {{ d }}</span>
-            <small>{{ formatHebDate(addDays(weekStart(), i)) }}</small>
-          </button>
-        </div>
-      </ng-container>
-      <ng-template #classPickerControl>
-        <label class="class-picker">
-          <span>כיתה</span>
-          <select [ngModel]="selectedClassKey() || gridRows()[0]?.className || ''"
-                  (ngModelChange)="selectedClassKey.set($event)">
-            <option *ngFor="let row of gridRows()" [value]="row.className">{{ row.className }}</option>
-          </select>
-        </label>
-      </ng-template>
-    </aside>
 
-    <main class="schedule-display">
+        <div class="week-nav">
+          <button type="button" class="icon-btn" (click)="prevWeek()" title="שבוע קודם" aria-label="שבוע קודם">›</button>
+          <label class="week-label" title="קפיצה לתאריך">
+            <span class="week-range">
+              <strong>{{ formatHebDate(weekStart()) }} – {{ formatHebDate(weekEnd()) }}</strong>
+              <small>{{ weekStart() }}</small>
+            </span>
+            <input type="date" [ngModel]="weekStart()" (ngModelChange)="jumpToDate($event)" aria-label="קפיצה לתאריך">
+          </label>
+          <button type="button" class="icon-btn" (click)="nextWeek()" title="שבוע הבא" aria-label="שבוע הבא">‹</button>
+          <button type="button" class="link-btn" (click)="goToCurrentWeek()">השבוע</button>
+        </div>
+      </div>
+
+      <div class="sched-toolbar-bottom">
+        <ng-container *ngIf="scheduleView() === 'days'; else classPickerControl">
+          <div class="day-pills" role="group" aria-label="בחירת יום">
+            <button *ngFor="let d of DAYS; let i = index" type="button"
+                    [class.active]="selectedDay() === i" [attr.aria-pressed]="selectedDay() === i"
+                    (click)="selectedDay.set(i)">
+              <span>{{ d }}</span>
+              <small>{{ formatHebDate(addDays(weekStart(), i)) }}</small>
+            </button>
+          </div>
+        </ng-container>
+        <ng-template #classPickerControl>
+          <div class="class-pills" role="group" aria-label="בחירת כיתה">
+            <button *ngFor="let row of gridRows()" type="button"
+                    [class.active]="(selectedClassKey() || gridRows()[0]?.className) === row.className"
+                    [attr.aria-pressed]="(selectedClassKey() || gridRows()[0]?.className) === row.className"
+                    (click)="selectedClassKey.set(row.className)">{{ row.className }}</button>
+          </div>
+        </ng-template>
+      </div>
+    </div>
+
+    <main class="schedule-display sheet-card">
       <ng-container *ngIf="scheduleView() === 'days'; else classSchedule">
 
       <h2 class="day-table-title">{{ formatHebrewDayHeading(addDays(weekStart(), selectedDay())) }}</h2>
@@ -174,7 +176,7 @@ function formatHebrewDayHeading(dateStr: string): string {
                 </ng-container>
                 <ng-template #dayLesson>
                   <div *ngFor="let slot of slotsForPeriod(entry.row.byDay[selectedDay()], entry.period)"
-                       class="day-lesson" [class.schedule-changed]="slot.change_reason" [title]="slot.change_reason || 'גררי את השיעור לשעה אחרת'"
+                       class="day-lesson" [style.--teacher-color]="teacherAccent(slot.teacher_id)" [class.schedule-changed]="slot.change_reason" [title]="slot.change_reason || 'גררי את השיעור לשעה אחרת'"
                        draggable="true" (dragstart)="startSlotDrag($event, slot)" (dragend)="endSlotDrag()">
                     <a class="teacher-profile-link day-teacher-link" [routerLink]="['/teachers', slot.teacher_id]"
                        [style.--teacher-color]="teacherColor(slot.teacher_id)">{{ slot.teacher_name }}</a>
@@ -252,7 +254,7 @@ function formatHebrewDayHeading(dateStr: string): string {
                         <div class="day-school-event">{{ event.title }}<small>{{ event.category }}</small></div>
                       </ng-container>
                       <ng-template #classDayLesson>
-                            <div *ngFor="let slot of slotsForPeriod(selectedClass.byDay[periodCell.day], periodCell.period)" class="day-lesson"
+                            <div *ngFor="let slot of slotsForPeriod(selectedClass.byDay[periodCell.day], periodCell.period)" class="day-lesson" [style.--teacher-color]="teacherAccent(slot.teacher_id)"
                               [class.schedule-changed]="slot.change_reason" [title]="slot.change_reason || 'גררי את השיעור לשעה אחרת'"
                               draggable="true" (dragstart)="startSlotDrag($event, slot)" (dragend)="endSlotDrag()">
                           <a class="teacher-profile-link day-teacher-link" [routerLink]="['/teachers', slot.teacher_id]"
@@ -417,8 +419,30 @@ function formatHebrewDayHeading(dateStr: string): string {
       <span *ngIf="fillEmptyLoading()" class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
       <ng-container *ngIf="!fillEmptyLoading()">מלא שבועות ריקים</ng-container>
     </button>
+    <div class="fill-past">
+      <label class="field">
+        <span>תחילת הלימודים</span>
+        <input type="date" [(ngModel)]="fillPastFromDate">
+      </label>
+      <button class="btn btn-secondary" [disabled]="fillPastLoading() || !fillPastFromDate" (click)="fillPastWeeks()"
+              title="ממלא כל שבוע ריק מתחילת הלימודים ועד השבוע הנוכחי לפי שבוע המקור, כדי שאפשר יהיה להזין נוכחות לאחור">
+        <span *ngIf="fillPastLoading()" class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <ng-container *ngIf="!fillPastLoading()">מלא שבועות שעברו</ng-container>
+      </button>
+    </div>
     <p *ngIf="copyYearMessage()" class="success-msg">{{ copyYearMessage() }}</p>
     <p *ngIf="copyYearError()" class="error-msg">{{ copyYearError() }}</p>
+    <div *ngIf="fillRoomConflicts().length" class="room-conflicts done">
+      <strong>{{ fillRoomConflicts().length === 1 ? 'שיעור אחד הועתק בלי חדר, כי החדר היה תפוס — יש לשבץ לו חדר אחר:' : fillRoomConflicts().length + ' שיעורים הועתקו בלי חדר, כי החדר היה תפוס — יש לשבץ להם חדר אחר:' }}</strong>
+      <ul>
+        <li *ngFor="let c of fillRoomConflicts()">
+          <span class="rc-when">יום {{ dayName(c.day_of_week) }} {{ formatHebDate(c.date || '') }} · <span class="rc-time">{{ c.start_time }}–{{ c.end_time }}</span></span>
+          <span class="rc-what">{{ c.subject || 'שיעור' }} · כיתה {{ c.class_year }}{{ c.class_parallel }}<ng-container *ngIf="c.teacher_name"> · {{ c.teacher_name }}</ng-container></span>
+          <span class="rc-room">חדר {{ c.room_number }} — {{ c.reason }}<ng-container *ngIf="c.taken_by"> ({{ c.taken_by }})</ng-container></span>
+        </li>
+      </ul>
+      <button class="btn btn-secondary" (click)="fillRoomConflicts.set([])">סגירה</button>
+    </div>
   </div>
 
   <div *ngIf="showCopyWeek" class="copy-week-card card">
@@ -445,6 +469,22 @@ function formatHebrewDayHeading(dateStr: string): string {
     </div>
     <p *ngIf="copyError()" class="error-msg">{{ copyError() }}</p>
     <p *ngIf="copySuccess()" class="success-msg">{{ copySuccess() }}</p>
+    <div *ngIf="copyRoomConflicts().length" class="room-conflicts" [class.done]="copyRoomsSkipped()">
+      <strong *ngIf="!copyRoomsSkipped()">החדרים האלה תפוסים בשבוע היעד:</strong>
+      <strong *ngIf="copyRoomsSkipped()">השיעורים האלה הועתקו בלי חדר, כי החדר היה תפוס — יש לשבץ להם חדר אחר:</strong>
+      <ul>
+        <li *ngFor="let c of copyRoomConflicts()">
+          <span class="rc-when">יום {{ dayName(c.day_of_week) }} · <span class="rc-time">{{ c.start_time }}–{{ c.end_time }}</span></span>
+          <span class="rc-what">{{ c.subject || 'שיעור' }} · כיתה {{ c.class_year }}{{ c.class_parallel }}<ng-container *ngIf="c.teacher_name"> · {{ c.teacher_name }}</ng-container></span>
+          <span class="rc-room">חדר {{ c.room_number }} — {{ c.reason }}<ng-container *ngIf="c.taken_by"> ({{ c.taken_by }})</ng-container></span>
+        </li>
+      </ul>
+      <div *ngIf="!copyRoomsSkipped()" class="copy-actions">
+        <button class="btn btn-primary" [disabled]="copyLoading()" (click)="doCopyWeek(true)">העתק בלי החדרים התפוסים</button>
+        <button class="btn btn-secondary" (click)="copyRoomConflicts.set([])">ביטול</button>
+      </div>
+      <button *ngIf="copyRoomsSkipped()" class="btn btn-secondary" (click)="showCopyWeek=false; copyRoomConflicts.set([])">סגירה</button>
+    </div>
   </div>
 
   <!-- Current week slots list -->
@@ -642,18 +682,10 @@ function formatHebrewDayHeading(dateStr: string): string {
 .schedule-print-date { display: none; }
 @media print { .schedule-print-date { display: block; text-align: left; font-size: 11pt; margin-bottom: 10px; } }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; }
-.schedule-page-header { margin-bottom: 8px; align-items: center; }
+.schedule-page-header { margin-bottom: 14px; align-items: center; gap: 16px; flex-wrap: wrap; }
+.schedule-page-header .header-actions { gap: 8px; justify-content: flex-start; }
+.schedule-page-header .header-actions .btn { padding: 7px 14px; font-size: 0.82rem; }
 .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-
-.tab-bar {
-  display: flex; gap: 4px; margin-bottom: 16px; background: var(--surface-2);
-  border: 1px solid var(--border); border-radius: var(--radius); padding: 4px;
-  button { flex: 1; padding: 8px 12px; border: none; border-radius: var(--radius-sm);
-    background: transparent; font: inherit; font-size: 0.88rem; cursor: pointer;
-    color: var(--text-muted); transition: all var(--transition);
-    &.active { background: var(--surface); color: var(--primary); font-weight: 700;
-      box-shadow: var(--shadow-xs); } }
-}
 
 /* Day grid (replaces table in days view) */
 .day-grid-wrap { overflow-x: auto; }
@@ -746,58 +778,7 @@ function formatHebrewDayHeading(dateStr: string): string {
 .changed-lesson-tag { flex: 0 0 auto; padding: 2px 6px; border-radius: 4px; background: #f5e8c8; color: #76520c; font-size: 0.64rem; font-weight: 700; }
 .schedule-row-changed { background: #fff7e6; box-shadow: inset -3px 0 #d97706; }
 .slot-icon-print { color: #a45b08; }
-.class-schedule-table { min-width: 900px; }
-.class-schedule-table .class-heading { width: 90px; text-align: center; }
-.class-schedule-cell { min-width: 145px; vertical-align: top !important; padding: 8px !important; }
-.class-period {
-  display: grid; align-content: start; gap: 8px; margin-bottom: 8px; padding: 9px;
-  border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2);
-  transition: box-shadow 0.16s ease, transform 0.16s ease;
-}
-.class-period:last-child { margin-bottom: 0; }
-.period-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
-.period-heading strong { font-size: 0.76rem; color: var(--text); white-space: nowrap; }
-.period-status-label { color: var(--text-muted); font-size: 0.68rem; font-weight: 700; }
-.class-period .period-status-label {
-  padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,0.72);
-}
-.period-track .period-status-label { color: #707780; }
-.period-instruction .period-status-label { color: #815b18; }
-.period-kodesh .period-status-label { color: #277347; }
-.class-period.period-track { min-height: 64px; align-content: center; padding: 12px; border-color: #d8dee8; background: linear-gradient(140deg, #f7f8fc, #edf1f7); color: #667085; }
-.class-period.period-track .period-status-label { background: #e4e9f1; }
-.class-period.period-instruction { min-height: 64px; align-content: center; padding: 12px; border-color: #f1d89e; background: linear-gradient(140deg, #fffaf0, #fff1d2); color: #815b18; }
-.class-period.period-instruction .period-status-label { background: #ffebbd; }
-.class-period.period-kodesh { border-color: #b8dfc7; background: linear-gradient(140deg, #f2fbf5, #e8f6ed); }
-.class-period.period-kodesh .period-status-label { background: #dff1e5; }
-.add-period-btn {
-  justify-self: start; width: auto; height: auto; margin: 0; padding: 4px 8px;
-  border: 1px dashed #6ba982; border-radius: 6px; background: rgba(255,255,255,0.65);
-  color: #277347; font: inherit; font-size: 0.7rem; font-weight: 700; cursor: pointer;
-  &:hover { background: white; }
-}
-.class-slot { display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
-.class-slot {
-  gap: 6px; min-width: 0;
-  margin-bottom: 2px; padding: 5px 7px; border: 1px solid #dce8e1;
-  border-inline-start: 3px solid var(--primary); border-radius: 8px; background: #fff;
-  font-size: 0.72rem;
-}
-.class-slot-teacher { display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 0; }
-.class-slot-teacher-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; }
-.class-slot-teacher .teacher-profile-link { overflow: hidden; color: #263b32; font-weight: 700; text-overflow: ellipsis; }
-.class-slot-subject {
-  overflow: hidden; flex: 0 1 auto; max-width: 25%; color: #5b6d63;
-  font-size: 0.66rem; text-overflow: ellipsis;
-}
-.class-slot-actions { display: flex; flex: 0 0 auto; flex-wrap: nowrap; gap: 4px; }
-.slot-del, .slot-edit-btn { padding: 2px 5px; border-radius: 6px; font: inherit; font-size: 0.62rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
-.slot-del { border: 1px solid #f1d6d6; background: #fff7f7; color: #a34646; }
-.add-slot-btn {
-  width: 26px; height: 26px; border: 1px dashed var(--primary); border-radius: 50%;
-  background: transparent; color: var(--primary); font-size: 1rem; cursor: pointer;
-  &:hover { background: var(--primary-light); }
-}
+
 .schedule-time { white-space: nowrap; font-weight: 700; color: var(--primary); }
 .availability-hint { color: var(--text-muted); font-size: 0.8rem; }
 .quick-class-picker {
@@ -808,13 +789,10 @@ function formatHebrewDayHeading(dateStr: string): string {
 .quick-class-picker label { display: inline-flex; align-items: center; gap: 5px; font-size: 0.85rem; }
 .quick-class-option { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(140px, 1.2fr); align-items: center; gap: 10px; margin: 6px 0; }
 .quick-class-option select { min-width: 0; width: 100%; }
-.schedule-teacher { display: inline-flex; align-items: center; gap: 8px; }
-.schedule-teacher .teacher-color { width: 10px; height: 10px; }
+
 .teacher-profile-link { color: inherit; text-decoration: none; }
 .teacher-profile-link:hover { color: var(--primary); text-decoration: underline; }
-.schedule-delete { padding: 5px 10px; font-size: 0.78rem; }
-.schedule-edit { padding: 5px 10px; font-size: 0.78rem; }
-.slot-edit-btn { border: 1px solid #cfe4d6; background: #f1f8f3; color: #277347; }
+
 .edit-slot-modal { width: 420px; }
 .edit-slot-modal .locked-class { margin: -8px 0 0; color: var(--text-muted); font-size: 0.85rem; }
 .edit-time-fields { display: grid; grid-template-columns: 1fr; gap: 10px; }
@@ -822,22 +800,8 @@ function formatHebrewDayHeading(dateStr: string): string {
 .edit-time-fields select { min-width: 0; border: 1.5px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; }
 .schedule-empty { padding: 28px !important; text-align: center !important; color: var(--text-muted); }
 /* Teachers */
-.teachers-list { display: flex; flex-direction: column; gap: 8px; }
-.teacher-search { display: block; margin-bottom: 12px; }
-.teacher-search input {
-  width: 100%; max-width: 420px; padding: 10px 12px; border: 1px solid var(--border);
-  border-radius: 10px; background: var(--surface); color: var(--text); font: inherit;
-}
-.teacher-row { padding: 12px 16px; }
-.teacher-info { display: flex; align-items: center; gap: 12px; }
+
 .teacher-color { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
-.teacher-name-link { color: var(--text); text-decoration: none; &:hover { color: var(--primary); text-decoration: underline; } }
-.teacher-subject { color: var(--text-muted); font-size: 0.82rem; margin-right: 8px; }
-.teacher-specialization { background: var(--primary-light); color: var(--primary); border-radius: 10px; padding: 1px 8px; font-size: 0.75rem; font-weight: 600; margin-right: 8px; }
-.teacher-count { margin-inline-start: auto; font-size: 0.8rem; color: var(--text-muted); }
-.teacher-actions { display: flex; gap: 6px; }
-.teacher-edit { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
-  input { border: 1.5px solid var(--border); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 0.88rem; } }
 
 /* Lesson type toggle */
 .lesson-type-bar { display: flex; gap: 4px; margin-bottom: 12px; background: var(--surface-2);
@@ -856,12 +820,12 @@ function formatHebrewDayHeading(dateStr: string): string {
     font: inherit; font-size: 0.9rem; background: var(--surface-2);
     &:focus { outline: none; border-color: var(--primary); } } }
 .form-actions { display: flex; gap: 8px; margin-top: 12px; }
-.form-row { display: flex; gap: 12px; flex-wrap: wrap;
-  label { flex: 1; min-width: 160px; display: grid; gap: 5px; font-size: 0.85rem; font-weight: 600;
-    input { border: 1.5px solid var(--border); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 0.9rem; } } }
+
 .section-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .error-msg { color: var(--danger); font-size: 0.85rem; margin-top: 8px; }
 .success-msg { color: #059669; font-size: 0.85rem; margin-top: 8px; }
+.fill-past { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 12px;
+  padding-top: 12px; border-top: 1px dashed var(--border); }
 
 /* Week actions */
 .week-actions { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
@@ -888,20 +852,159 @@ function formatHebrewDayHeading(dateStr: string): string {
       font: inherit; font-size: 0.9rem; width: 100%; box-sizing: border-box; } }
 }
 
-.date-jump input {
-  border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px;
-  font: inherit; font-size: 0.82rem; background: var(--surface); color: var(--text);
-  width: 100%;
-  &:focus { outline: none; border-color: var(--primary); }
-}
-
 .loading-state { text-align: center; padding: 40px; color: var(--text-muted); }
 .empty-state { text-align: center; padding: 48px 20px;
   .empty-icon { font-size: 2.5rem; margin-bottom: 12px; }
   p { color: var(--text-muted); margin-bottom: 16px; }
 }
-.add-form { padding: 16px; margin-bottom: 12px; h4 { margin: 0 0 12px; } }
-  `]
+
+/* ═══ עיצוב תצוגת המערכת — באותו סגנון של הדפסת המערכות ═══ */
+.schedule-workspace { display: flex; flex-direction: column; gap: 16px; height: auto; min-height: 0; }
+
+/* סרגל כלים */
+.sched-toolbar { display: flex; flex-direction: column; gap: 14px; margin: 0; }
+.sched-toolbar-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.segmented { display: inline-flex; padding: 4px; gap: 2px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.segmented button {
+  font: inherit; font-size: 0.88rem; font-weight: 700; padding: 8px 18px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--text-muted); cursor: pointer; transition: background .15s, color .15s;
+}
+.segmented button:hover { color: var(--text); }
+.segmented button.active { background: var(--surface); color: var(--primary); box-shadow: 0 1px 3px rgba(15, 23, 42, .12); }
+
+.week-nav { display: flex; align-items: center; gap: 6px; }
+.icon-btn {
+  width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface);
+  font: inherit; font-size: 1.25rem; line-height: 1; cursor: pointer; color: var(--text);
+}
+.icon-btn:hover { border-color: var(--primary); color: var(--primary); }
+.week-label { position: relative; display: flex; }
+.week-range {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 200px; padding: 5px 14px;
+  border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); cursor: pointer;
+}
+.week-range strong { font-size: 0.9rem; white-space: nowrap; }
+.week-range small { font-size: 0.7rem; color: var(--text-muted); direction: ltr; }
+.week-label input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+.week-label input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.link-btn { font: inherit; font-size: 0.85rem; font-weight: 700; color: var(--primary); background: none; border: 0; cursor: pointer; padding: 6px 8px; }
+.link-btn:hover { text-decoration: underline; }
+
+.day-pills, .class-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+.day-pills button, .class-pills button {
+  font: inherit; cursor: pointer; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); border-radius: 10px; transition: border-color .15s, background .15s, color .15s;
+}
+.day-pills button { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 92px; padding: 6px 12px; }
+.day-pills button span { font-size: 0.9rem; font-weight: 800; }
+.day-pills button small { font-size: 0.7rem; color: var(--text-muted); }
+.class-pills button { min-width: 52px; padding: 7px 14px; font-size: 0.9rem; font-weight: 800; }
+.day-pills button:hover, .class-pills button:hover { border-color: var(--primary); }
+.day-pills button.active, .class-pills button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.day-pills button.active small { color: rgba(255, 255, 255, .85); }
+
+/* כרטיס הטבלה */
+.schedule-display.sheet-card {
+  overflow: visible; min-height: 0; padding: 20px 22px; gap: 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+.schedule-display .day-table-title {
+  margin: 0; padding-bottom: 10px; font-size: 1.35rem; border-bottom: 2px solid var(--primary);
+}
+.school-holiday-banner { padding: 14px; text-align: center; font-size: 0.95rem; }
+
+/* תצוגת יום — רשת עם קווים עדינים */
+.day-grid-wrap { overflow-x: auto; }
+.day-grid {
+  gap: 1px; background: #e2e8f0; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;
+  grid-template-columns: 92px repeat(var(--cols), minmax(120px, 1fr));
+}
+.day-grid-time-header, .day-grid-class-header {
+  border: 0; border-radius: 0; background: #f1f5f9; padding: 10px 6px;
+  font-size: 0.92rem; font-weight: 800; color: #0f172a;
+}
+.day-grid-time-header { color: #64748b; font-size: 0.8rem; }
+.day-grid-time { border: 0; border-radius: 0; background: #f8fafc; padding: 6px; }
+.day-grid-time strong { font-size: 0.82rem; color: #0f172a; }
+.day-grid-time small { font-size: 0.72rem; color: #64748b; }
+.day-grid-cell { border: 0; border-radius: 0; min-height: 62px; padding: 6px; background: #fff; gap: 5px; }
+.day-grid-cell.cell-kodesh { background: #fff; border: 0; }
+.day-grid-cell.cell-instruction, .day-grid-cell.cell-track {
+  opacity: 1; border: 0; background: repeating-linear-gradient(-45deg, #fff, #fff 6px, #f8fafc 6px, #f8fafc 12px);
+}
+
+/* תצוגת כיתה — טבלה */
+.schedule-table-wrap { overflow: auto; box-shadow: none; background: transparent; }
+.day-schedule-table.class-day-table { min-width: 600px; border: 1px solid #e2e8f0; border-radius: 10px; }
+.day-schedule-table th, .day-schedule-table td { border-right: 0; border-inline-start: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; padding: 6px; }
+.day-schedule-table tr > :first-child { border-inline-start: 0; }
+.day-schedule-table thead th {
+  position: static; background: #f1f5f9; border-bottom: 1px solid #e2e8f0; padding: 10px 6px;
+  font-size: 0.92rem; font-weight: 800; color: #0f172a;
+}
+.day-schedule-table thead th small { color: #64748b; font-weight: 500; }
+.day-schedule-table .day-time-cell { background: #f8fafc; border-right: 0; }
+.day-schedule-table .day-time-cell strong { font-size: 0.82rem; color: #0f172a; }
+.day-schedule-table td.day-class-cell { vertical-align: top; text-align: right; height: 62px; }
+
+.day-schedule-table td.day-class-cell.period-holiday {
+  vertical-align: middle; text-align: center;
+  background: repeating-linear-gradient(-45deg, #fff, #fff 6px, #f8fafc 6px, #f8fafc 12px);
+}
+
+/* תוויות "הוראה" / "מסלול" */
+.day-period-label {
+  font-size: 0.72rem; font-weight: 700; color: #94a3b8; background: transparent; padding: 0; margin: auto;
+}
+
+/* כרטיסון שיעור — צבע לפי מורה */
+.day-grid-cell .day-lesson, .day-class-cell .day-lesson {
+  position: relative; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; min-width: 0;
+  border: 0; border-radius: 7px; text-align: right;
+  background: color-mix(in srgb, var(--teacher-color, #0d9488) 11%, #fff);
+  border-inline-start: 4px solid var(--teacher-color, #0d9488);
+}
+.day-grid-cell .day-teacher-link, .day-class-cell .day-teacher-link {
+  font-size: 0.86rem; font-weight: 800; white-space: normal; overflow: visible; line-height: 1.25;
+  color: color-mix(in srgb, var(--teacher-color, #0d9488) 45%, #0f172a);
+}
+.day-grid-cell .day-lesson-subject, .day-class-cell .day-lesson-subject {
+  font-size: 0.74rem; color: #475569; white-space: normal;
+}
+.day-grid-cell .day-lesson-room, .day-class-cell .day-lesson-room {
+  align-self: flex-start; font-size: 0.68rem; font-weight: 700; color: #0f172a; line-height: 1.4;
+  padding: 0 7px; border-radius: 999px; background: #fff; border: 1px solid rgba(15, 23, 42, .12);
+}
+.day-lesson.schedule-changed { border-inline-start-color: #d97706; background: #fff7ed; }
+.changed-lesson-tag { align-self: flex-start; font-size: 0.66rem; }
+
+/* כפתורי עריכה — מופיעים במעבר עכבר */
+.day-grid-cell .day-lesson-actions, .day-class-cell .day-lesson-actions {
+  position: absolute; top: 4px; inset-inline-end: 4px; display: flex; gap: 2px; margin: 0;
+  opacity: 0; transition: opacity .15s;
+}
+.day-lesson:hover .day-lesson-actions, .day-lesson:focus-within .day-lesson-actions { opacity: 1; }
+@media (hover: none) { .day-grid-cell .day-lesson-actions, .day-class-cell .day-lesson-actions { opacity: 1; } }
+.day-grid-cell .slot-icon-btn, .day-class-cell .slot-icon-btn {
+  width: 22px; height: 22px; padding: 3px; border-radius: 6px; background: #fff;
+  border: 1px solid rgba(15, 23, 42, .1); box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
+}
+.day-grid-cell .slot-icon-btn svg, .day-class-cell .slot-icon-btn svg { width: 14px; height: 14px; }
+
+/* הוספת שיעור */
+.day-grid-cell .day-add-lesson, .day-class-cell .day-add-lesson {
+  align-self: center; margin: auto; width: 26px; height: 26px; font-size: 1rem; border-radius: 8px;
+  border: 1px dashed #94a3b8; background: transparent; color: #94a3b8; opacity: .55; transition: opacity .15s;
+}
+.day-grid-cell:hover .day-add-lesson, .day-class-cell:hover .day-add-lesson { opacity: 1; border-color: var(--primary); color: var(--primary); }
+  
+.room-conflicts { margin-top: 10px; padding: 10px 12px; border: 1px solid #f3c7c7; background: #fff6f6; border-radius: 10px; font-size: 0.82rem; }
+.room-conflicts.done { border-color: #f1dca7; background: #fffaeb; }
+.room-conflicts ul { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.room-conflicts li { display: grid; gap: 1px; padding: 6px 8px; background: #fff; border-radius: 8px; border: 1px solid #eee; }
+.rc-when { font-weight: 700; } .rc-time { direction: ltr; unicode-bidi: isolate; }
+.rc-room { color: #b42318; } .room-conflicts.done .rc-room { color: #8a5a00; }
+`]
 })
 export class ScheduleComponent implements OnInit {
   readonly formatHebrewDate = formatHebrewDate;
@@ -946,12 +1049,19 @@ export class ScheduleComponent implements OnInit {
   copyLoading = signal(false);
   copyError = signal('');
   copySuccess = signal('');
+  /** שיעורים שחדרם תפוס בשבוע היעד (לפני ההעתקה — לבחירה; אחריה — הועתקו בלי חדר) */
+  copyRoomConflicts = signal<RoomCopyConflict[]>([]);
+  copyRoomsSkipped = signal(false);
+  /** שיעורים שהועתקו בלי חדר במילוי שבועות / שכפול לשנה */
+  fillRoomConflicts = signal<RoomCopyConflict[]>([]);
   copyWeekChange = { change_category: '', change_reason: '' };
   copyYearSourceWeek = getWeekStart(new Date());
   copyYearLoading = signal(false);
   copyYearMessage = signal('');
   copyYearError = signal('');
   fillEmptyLoading = signal(false);
+  fillPastLoading = signal(false);
+  fillPastFromDate = '';
 
   // Quick add from grid
   quickAddSlot: any = null;
@@ -1193,16 +1303,41 @@ export class ScheduleComponent implements OnInit {
     this.copyYearLoading.set(true);
     this.copyYearMessage.set('');
     this.copyYearError.set('');
+    this.fillRoomConflicts.set([]);
     this.api.copySchoolYearSchedule(this.copyYearSourceWeek).subscribe({
       next: result => {
         this.copyYearLoading.set(false);
         this.copyYearMessage.set(`נוספו ${result.inserted} שיעורים עד ${result.through_date}; ${result.linked} שיעורים קיימים קושרו למערכת.` +
           (result.skipped ? ` ${result.skipped} שיעורים דולגו בגלל התנגשות או חוסר זמינות.` : ''));
+        this.fillRoomConflicts.set(result.rooms_skipped || []);
         this.loadSchedule();
       },
       error: error => {
         this.copyYearLoading.set(false);
         this.copyYearError.set(error.error?.error || 'השלמת המערכת השנתית נכשלה');
+      }
+    });
+  }
+
+  fillPastWeeks() {
+    if (this.fillPastLoading() || !this.fillPastFromDate || !this.copyYearSourceWeek) return;
+    if (!confirm(`למלא כל שבוע ריק מ-${this.fillPastFromDate} ועד השבוע הנוכחי לפי שבוע המקור ${this.copyYearSourceWeek}?\nשבועות שכבר יש בהם שיעורים לא ישתנו, וימי חג ידולגו.`)) return;
+    this.fillPastLoading.set(true);
+    this.copyYearMessage.set('');
+    this.copyYearError.set('');
+    this.fillRoomConflicts.set([]);
+    this.api.fillPastScheduleWeeks(this.fillPastFromDate, this.copyYearSourceWeek).subscribe({
+      next: result => {
+        this.fillPastLoading.set(false);
+        this.copyYearMessage.set(result.weeks_filled === 0
+          ? 'לא נמצאו שבועות ריקים בטווח הזה.'
+          : `${result.weeks_filled === 1 ? 'מולא שבוע אחד שעבר' : `מולאו ${result.weeks_filled} שבועות שעברו`} (${result.lessons_copied} שיעורים).`);
+        this.fillRoomConflicts.set(result.rooms_skipped || []);
+        this.loadSchedule();
+      },
+      error: err => {
+        this.fillPastLoading.set(false);
+        this.copyYearError.set(err.error?.error || 'מילוי השבועות שעברו נכשל');
       }
     });
   }
@@ -1213,14 +1348,16 @@ export class ScheduleComponent implements OnInit {
     this.fillEmptyLoading.set(true);
     this.copyYearMessage.set('');
     this.copyYearError.set('');
+    this.fillRoomConflicts.set([]);
     this.api.fillEmptyScheduleWeeks().subscribe({
       next: result => {
         this.fillEmptyLoading.set(false);
         if (result.weeks_filled === 0) {
           this.copyYearMessage.set('לא נמצאו שבועות ריקים — המערכת מלאה.');
         } else {
-          this.copyYearMessage.set(`מולאו ${result.weeks_filled} שבועות ריקים (${result.lessons_copied} שיעורים).`);
+          this.copyYearMessage.set(`${result.weeks_filled === 1 ? 'מולא שבוע ריק אחד' : `מולאו ${result.weeks_filled} שבועות ריקים`} (${result.lessons_copied} שיעורים).`);
         }
+        this.fillRoomConflicts.set(result.rooms_skipped || []);
         this.loadSchedule();
       },
       error: err => {
@@ -1235,6 +1372,8 @@ export class ScheduleComponent implements OnInit {
   addDays(d: string, n: number) { return addDays(d, n); }
 
   teacherColor(id: number) { return this.colors[(id - 1) % this.colors.length]; }
+  /** צבע בולט וקבוע לכל מורה, לכרטיסוני השיעורים בטבלה */
+  teacherAccent(id: number) { return `hsl(${(Number(id) * 137) % 360} 55% 48%)`; }
   slotCountForTeacher(id: number) { return this.slots().filter(s => s.teacher_id === id).length; }
 
   // Grid rows: collect unique classes
@@ -1673,23 +1812,38 @@ export class ScheduleComponent implements OnInit {
     });
   }
 
-  doCopyWeek() {
+  doCopyWeek(skipRoomConflicts = false) {
     if (!this.copyFromWeek) { this.copyError.set('בחרי שבוע מקור'); return; }
     const changeError = this.validateChangeDraft({ ...this.copyWeekChange, change_scope: 'once' });
     if (changeError) { this.copyError.set(changeError); return; }
     // Normalize to week start
     const from = getWeekStart(new Date(this.copyFromWeek));
     this.copyLoading.set(true); this.copyError.set(''); this.copySuccess.set('');
-    this.api.copyWeekSchedule(from, this._weekStart(), this.copyWeekChange).subscribe({
+    this.copyRoomConflicts.set([]); this.copyRoomsSkipped.set(false);
+    this.api.copyWeekSchedule(from, this._weekStart(), this.copyWeekChange, skipRoomConflicts).subscribe({
       next: r => {
         this.copyLoading.set(false);
         const skipped = r.skipped ? `; ${r.skipped} שיעורים לא הועתקו כי אינם בשעות הקודש של הכיתה` : '';
-        this.copySuccess.set(`הועתקו ${r.copied} שיעורים${skipped}`);
-        this.showCopyWeek = false;
+        const withoutRoom = r.rooms_skipped?.length ? `; ${r.rooms_skipped.length} מהם בלי חדר` : '';
+        this.copySuccess.set(`הועתקו ${r.copied} שיעורים${withoutRoom}${skipped}`);
+        if (r.rooms_skipped?.length) {
+          // משאירים את החלון פתוח כדי שיראו לאילו שיעורים צריך לשבץ חדר
+          this.copyRoomConflicts.set(r.rooms_skipped);
+          this.copyRoomsSkipped.set(true);
+        } else {
+          this.showCopyWeek = false;
+        }
         this.loadSchedule();
       },
-      error: e => { this.copyLoading.set(false); this.copyError.set(e.error?.error || 'שגיאה'); }
+      error: e => {
+        this.copyLoading.set(false);
+        this.copyError.set(e.error?.error || 'שגיאה');
+        this.copyRoomConflicts.set(e.error?.room_conflicts || []);
+      }
     });
   }
+
+  dayName(day: number) { return DAYS[day] ?? ''; }
+
 
 }

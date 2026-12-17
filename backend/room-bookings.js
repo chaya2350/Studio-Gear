@@ -114,6 +114,32 @@ function copyLessonRoom(db, fromId, toId) {
   assignLesson(db, slot, booking.room_number);
 }
 
+/**
+ * כמו copyLessonRoom, אבל לא עוצר כשהחדר תפוס או לא זמין:
+ * מחזיר null אם החדר הועתק (או שאין חדר להעתיק), ואחרת תיאור של ההתנגשות.
+ * השיעור עצמו נשאר — רק בלי חדר.
+ */
+function tryCopyLessonRoom(db, fromId, toId) {
+  const booking = db.prepare('SELECT room_number FROM room_lesson_bookings WHERE slot_id = ?').get(fromId);
+  if (!booking) return null;
+  if (db.prepare('SELECT 1 FROM room_lesson_bookings WHERE slot_id = ?').get(toId)) return null;
+  const roomNumber = booking.room_number;
+  const room = db.prepare('SELECT usable FROM rooms WHERE number = ?').get(roomNumber);
+  if (!room || !room.usable) return { room_number: roomNumber, reason: 'החדר אינו זמין לשימוש' };
+  const slot = db.prepare('SELECT * FROM schedule_slots WHERE id = ?').get(toId);
+  if (!validTime(slot.start_time, slot.end_time)) return { room_number: roomNumber, reason: 'שעות השיעור אינן תקינות' };
+  const date = new Date(`${slot.week_start}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + Number(slot.day_of_week));
+  const dateString = date.toISOString().slice(0, 10);
+  const conflict = findConflict(db, roomNumber, dateString, slot.start_time, slot.end_time, slot.id);
+  if (conflict) {
+    return { room_number: roomNumber, date: dateString, reason: 'החדר תפוס', taken_by: conflict.title || null };
+  }
+  db.prepare('INSERT INTO room_lesson_bookings (slot_id, room_number) VALUES (?, ?) ON CONFLICT(slot_id) DO UPDATE SET room_number = excluded.room_number')
+    .run(slot.id, roomNumber);
+  return null;
+}
+
 function saveManualBooking(db, room, date, start, end, title, id = 0) {
   if (!validDate(date) || !validTime(start, end) || typeof title !== 'string' || !title.trim() || title.length > 200)
     throw new Error('יש להזין תאריך, תיאור ושעות תקינות');
@@ -261,4 +287,4 @@ function registerRoomBookingRoutes(app, db, { ensureHolidays, holidayForDate }) 
   });
 }
 
-module.exports = { initializeRoomBookings, registerRoomBookingRoutes, assignLesson, copyLessonRoom, findConflict, validDate, validTime };
+module.exports = { initializeRoomBookings, registerRoomBookingRoutes, assignLesson, copyLessonRoom, tryCopyLessonRoom, findConflict, validDate, validTime };

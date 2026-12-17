@@ -1,0 +1,8 @@
+{
+  "name": "סמינר גור ירושלים",
+  "shortName": "סמינר גור",
+  "fullName": "סמינר בית יעקב גור ירושלים",
+  "institutionCode": "142075",
+  "principalSignoff": "המנהלת-גב' דינה כהן",
+  "samples": ["exam", "grades", "loan", "teacher", "attendance"]
+}
