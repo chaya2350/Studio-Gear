@@ -9,21 +9,9 @@ import { UserPresenceComponent } from './user-presence';
 import { ApprovalSignersManagerComponent } from './approval-signers-manager';
 import { SpecializationPickerComponent } from '../../components/specialization-picker/specialization-picker';
 import { SpecializationMapperComponent } from '../../components/specialization-mapper/specialization-mapper';
+import { FamilyLeaveSettingsComponent } from './family-leave-settings';
 type AdminSection = 'tracks' | 'students' | 'approvals' | 'users' | 'teachers' | 'schedule_admin' | 'permissions';
 
-type FamilyLeaveEvent = 'wedding' | 'engagement';
-interface FamilyLeaveRule {
-enabled: boolean;
-days_before: number;
-days_after: number;
-until_wedding: boolean;
-max_days: number | null;
-}
-interface CustomFamilyLeaveRule extends FamilyLeaveRule {
-id: string;
-label: string;
-}
-type FamilyLeaveSettings = Record<FamilyLeaveEvent, FamilyLeaveRule> & { custom: CustomFamilyLeaveRule[] };
 
 interface UserAccount {
 id: number;
@@ -38,7 +26,7 @@ coordinator_track?: string | null;
 
 @Component({
 selector: 'app-admin',
-imports: [CommonModule, FormsModule, TracksComponent, UserPresenceComponent, ApprovalSignersManagerComponent, SpecializationPickerComponent, SpecializationMapperComponent],
+imports: [CommonModule, FormsModule, TracksComponent, UserPresenceComponent, ApprovalSignersManagerComponent, SpecializationPickerComponent, SpecializationMapperComponent, FamilyLeaveSettingsComponent],
 template: `
 <div class="page-header">
 <div>
@@ -534,71 +522,7 @@ class="section-tab"
 </div>
 </div>
 
-<div *ngIf="activeSection() === 'students' && canEditFamilyLeave()" class="card" style="max-width:760px; margin-top:20px;">
-  <div class="section-title">💍 חופשה לחתונה ולאירוסין</div>
-  <p class="import-hint">
-    היעדרות של תלמידה בתקופה שמוגדרת כאן תיחשב מאושרת ולא תיספר באחוזי ההיעדרות.
-    הימים נספרים בימים קלנדריים ביחס לתאריך החתונה או האירוסין שבכרטיס התלמידה.
-    במגבלת ימים נספרים ימי היעדרות שונים לפי סדר הופעתם; שדה ריק — כל ימי התקופה מאושרים.
-  </p>
-  <ng-container *ngFor="let ev of familyLeaveEvents">
-    <fieldset class="family-leave-rule">
-      <legend>
-        <label><input type="checkbox" [(ngModel)]="familyLeave[ev.key].enabled"> {{ ev.label }}</label>
-      </legend>
-      <div class="period-row period-form" *ngIf="familyLeave[ev.key].enabled">
-        <label class="field-label">ימים לפני
-          <input type="number" min="0" max="120" class="admin-input" [(ngModel)]="familyLeave[ev.key].days_before">
-        </label>
-        <label class="field-label" *ngIf="!familyLeave[ev.key].until_wedding">ימים אחרי
-          <input type="number" min="0" max="120" class="admin-input" [(ngModel)]="familyLeave[ev.key].days_after">
-        </label>
-        <label class="field-label" *ngIf="ev.key === 'engagement'">
-          <span><input type="checkbox" [(ngModel)]="familyLeave.engagement.until_wedding"> עד החתונה</span>
-        </label>
-        <label class="field-label">מקסימום ימי היעדרות מאושרים
-          <input type="number" min="1" max="120" class="admin-input" placeholder="ללא הגבלה" [(ngModel)]="familyLeave[ev.key].max_days">
-        </label>
-      </div>
-      <p class="import-hint" *ngIf="familyLeave[ev.key].enabled">{{ familyLeaveSummary(ev.key) }}</p>
-    </fieldset>
-  </ng-container>
-  <ng-container *ngFor="let rule of familyLeave.custom; let i = index">
-    <fieldset class="family-leave-rule">
-      <legend>
-        <label><input type="checkbox" [(ngModel)]="rule.enabled"> {{ rule.label }}</label>
-        <button type="button" class="btn btn-secondary btn-sm" style="margin-inline-start:8px;" (click)="removeCustomFamilyEvent(i)">הסרה</button>
-      </legend>
-      <div class="period-row period-form" *ngIf="rule.enabled">
-        <label class="field-label">ימים לפני
-          <input type="number" min="0" max="120" class="admin-input" [(ngModel)]="rule.days_before">
-        </label>
-        <label class="field-label" *ngIf="!rule.until_wedding">ימים אחרי
-          <input type="number" min="0" max="120" class="admin-input" [(ngModel)]="rule.days_after">
-        </label>
-        <label class="field-label">
-          <span><input type="checkbox" [(ngModel)]="rule.until_wedding"> עד החתונה</span>
-        </label>
-        <label class="field-label">מקסימום ימי היעדרות מאושרים
-          <input type="number" min="1" max="120" class="admin-input" placeholder="ללא הגבלה" [(ngModel)]="rule.max_days">
-        </label>
-      </div>
-      <p class="import-hint" *ngIf="rule.enabled">{{ customFamilyLeaveSummary(rule) }}</p>
-    </fieldset>
-  </ng-container>
-  <div class="period-row period-form" style="margin-bottom:14px;">
-    <label class="field-label">סוג חופשה נוסף
-      <input type="text" maxlength="40" class="admin-input" placeholder="למשל: לידה" [(ngModel)]="newFamilyEventLabel">
-    </label>
-    <button type="button" class="btn btn-secondary" [disabled]="!newFamilyEventLabel.trim()" (click)="addCustomFamilyEvent()">הוספת סוג חופשה</button>
-  </div>
-  <button class="btn btn-primary" type="button" [disabled]="savingFamilyLeave()" (click)="saveFamilyLeave()">
-    <span *ngIf="savingFamilyLeave()" class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-    <ng-container *ngIf="!savingFamilyLeave()">שמירת הגדרות</ng-container>
-  </button>
-  <div *ngIf="familyLeaveMessage()" class="import-status success" role="status">{{ familyLeaveMessage() }}</div>
-  <div *ngIf="familyLeaveError()" class="import-status error" role="alert">{{ familyLeaveError() }}</div>
-</div>
+<app-family-leave-settings *ngIf="activeSection() === 'students' && canEditFamilyLeave()"></app-family-leave-settings>
 
 <div *ngIf="activeSection() === 'students' && canDeleteAllStudents()" class="card admin-card admin-danger-card">
   <div>
@@ -1191,8 +1115,6 @@ color: var(--text-muted); cursor: pointer; transition: color var(--transition), 
 
 /* Teachers tab */
 .teachers-admin { max-width: 640px; }
-.family-leave-rule { border: 1.5px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 0 0 14px; }
-.family-leave-rule legend { font-weight: 700; padding: 0 6px; }
 .import-hint { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.7; }
 /* Registration form */
 .reg-section-title {
@@ -1542,74 +1464,11 @@ this.loadTeachers();
 this.loadPeriods();
 this.loadSchoolYearEnd();
 if (auth.user()?.role === 'admin') this.loadRoomDefaults();
-if (this.canEditFamilyLeave()) this.loadFamilyLeave();
 }
 
 canEditFamilyLeave() {
   const role = this.auth.user()?.role;
   return role === 'admin' || role === 'secretary';
-}
-
-loadFamilyLeave() {
-  this.http.get<FamilyLeaveSettings>('/api/attendance/family-leave-settings').subscribe({
-    next: settings => this.familyLeave = settings,
-    error: () => this.familyLeaveError.set('טעינת הגדרות החופשה נכשלה')
-  });
-}
-
-familyLeaveSummary(key: FamilyLeaveEvent): string {
-  const rule = this.familyLeave[key];
-  const event = key === 'wedding' ? 'החתונה' : 'האירוסין';
-  const before = Number(rule.days_before) || 0;
-  const start = before ? `${before} ימים לפני ${event}` : `יום ${event}`;
-  const end = rule.until_wedding ? 'יום החתונה' : `${Number(rule.days_after) || 0} ימים אחרי ${event}`;
-  const limit = rule.max_days ? `עד ${rule.max_days} ימי היעדרות מאושרים` : 'כל ימי ההיעדרות מאושרים';
-  return `${before ? 'מ־' : 'מ'}${start} ועד ${end} — ${limit}.`;
-}
-
-addCustomFamilyEvent() {
-  const label = this.newFamilyEventLabel.trim();
-  if (!label) return;
-  this.familyLeave.custom = [...this.familyLeave.custom, {
-    id: 'custom_' + Date.now().toString(36),
-    label,
-    enabled: true,
-    days_before: 0,
-    days_after: 0,
-    until_wedding: false,
-    max_days: null,
-  }];
-  this.newFamilyEventLabel = '';
-}
-
-removeCustomFamilyEvent(index: number) {
-  this.familyLeave.custom = this.familyLeave.custom.filter((_, i) => i !== index);
-}
-
-customFamilyLeaveSummary(rule: CustomFamilyLeaveRule): string {
-  const before = Number(rule.days_before) || 0;
-  const start = before ? `${before} ימים לפני ${rule.label}` : `יום ${rule.label}`;
-  const end = rule.until_wedding ? 'יום החתונה' : `${Number(rule.days_after) || 0} ימים אחרי ${rule.label}`;
-  const limit = rule.max_days ? `עד ${rule.max_days} ימי היעדרות מאושרים` : 'כל ימי ההיעדרות מאושרים';
-  return `מ־${start} ועד ${end} — ${limit}.`;
-}
-
-saveFamilyLeave() {
-  if (this.savingFamilyLeave()) return;
-  this.savingFamilyLeave.set(true);
-  this.familyLeaveMessage.set('');
-  this.familyLeaveError.set('');
-  this.http.put<FamilyLeaveSettings>('/api/attendance/family-leave-settings', this.familyLeave).subscribe({
-    next: settings => {
-      this.familyLeave = settings;
-      this.savingFamilyLeave.set(false);
-      this.familyLeaveMessage.set('ההגדרות נשמרו');
-    },
-    error: error => {
-      this.savingFamilyLeave.set(false);
-      this.familyLeaveError.set(error.error?.error || 'שמירת ההגדרות נכשלה');
-    }
-  });
 }
 
 loadSchoolYearEnd() {
@@ -2257,19 +2116,6 @@ importingSchedule = signal(false);
 scheduleImportResult = signal<any>(null);
 scheduleImportWeek = '';
 
-familyLeaveEvents: { key: FamilyLeaveEvent; label: string }[] = [
-  { key: 'wedding', label: 'חופשה לחתונה' },
-  { key: 'engagement', label: 'חופשה לאירוסין' },
-];
-familyLeave: FamilyLeaveSettings = {
-  wedding: { enabled: false, days_before: 7, days_after: 7, until_wedding: false, max_days: null },
-  engagement: { enabled: false, days_before: 0, days_after: 6, until_wedding: false, max_days: 2 },
-  custom: [],
-};
-newFamilyEventLabel = '';
-savingFamilyLeave = signal(false);
-familyLeaveMessage = signal('');
-familyLeaveError = signal('');
 
 schoolYearEndDate = '2027-08-31';
 savingSchoolYearEnd = signal(false);
