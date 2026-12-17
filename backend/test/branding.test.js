@@ -66,6 +66,9 @@ test('shared code has no seminar-specific names', () => {
   };
   walk(path.join(root, 'backend'));
   walk(path.join(root, 'frontend', 'src'));
+  for (const file of ['README.md', 'Dockerfile']) {
+    if (forbidden.test(fs.readFileSync(path.join(root, file), 'utf8'))) offenders.push(file);
+  }
   assert.deepEqual(offenders, []);
 });
 
