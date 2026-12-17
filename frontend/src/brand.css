@@ -1,0 +1,34 @@
+/* סמינר ב Click - צבעי המותג. לטעון פעם אחת, ולהשתמש במשתנים בכל המערכת. */
+:root {
+  /* ראשי */
+  --brand-primary: #0B7F78;        /* כפתורים, קישורים, פריט פעיל בתפריט */
+  --brand-primary-strong: #09665F; /* ריחוף על כפתור, וטקסט על הרקע הרך */
+  --brand-primary-soft: #E4F4F2;   /* רקע לפריט פעיל ולאייקונים */
+  --brand-on-primary: #FFFFFF;
+
+  /* צבעי הלוגו. לקישוט ולמעברי צבע, לא לטקסט קטן על לבן */
+  --brand-teal: #0D9488;
+  --brand-blue: #0891B2;
+  --brand-cyan: #22C7E0;
+
+  /* טקסט ורקעים */
+  --brand-ink: #0F2B36;
+  --brand-muted: #66728A;
+  --brand-border: #E5EAF1;
+  --brand-bg: #F6F8FB;
+  --brand-surface: #FFFFFF;
+  --brand-night: #06212B;          /* רקע כהה */
+
+  /* סימונים */
+  --brand-alert: #E11D48;
+  --brand-highlight: #FFD166;      /* רק על רקע כהה */
+
+  --brand-hero: linear-gradient(to left, #0B7C9C, #0A7F8C 50%, #0A7A70);
+
+  --radius-button: 999px;
+  --radius-card: 22px;
+  --radius-hero: 28px;
+
+  --font-ui: "Heebo", system-ui, sans-serif;       /* כל הטקסט במערכת */
+  --font-brand: "Fredoka", "Heebo", sans-serif;    /* כותרות מיתוג בלבד */
+}
