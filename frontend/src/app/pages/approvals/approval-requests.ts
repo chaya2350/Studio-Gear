@@ -10,6 +10,12 @@ import { printApprovalDocument } from './print-document';
 import { approvalBackgroundUrl, signaturesHtml, SIGNATURES_PRINT_CSS } from './approval-print-assets';
 import { ApprovalDocPreviewComponent } from './approval-doc-preview';
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
+  );
+}
+
 type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 
 @Component({
@@ -108,9 +114,20 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
         <span class="student-meta">{{ req.student_id_number }} · {{ req.student_track }}{{ toStudyYear(req.student_year) ? ' ' + toStudyYear(req.student_year) : '' }}</span>
       </div>
       <div class="request-type-badge">
-        <span>{{ req.approval_type_name }}</span>
+        <span>{{ docTitle(req) }}<span *ngIf="req.custom_body || req.custom_title" class="edited-badge">נערך</span></span>
         <span class="request-date">{{ formatDate(req.created_at) }}</span>
       </div>
+    </div>
+
+    <div class="requested-type" *ngIf="req.requested_type">
+      <div>
+        <span class="note-label">האישור שהתבקש (אחר):</span>
+        <span class="note-text">{{ req.requested_type }}</span>
+      </div>
+      <button *ngIf="canManageTypes() && req.approval_type_kind === 'other' && canEdit(req)" class="btn btn-primary btn-sm" (click)="openNewType(req)">
+        ➕ יצירת סוג אישור חדש לפי הבקשה
+      </button>
+      <span *ngIf="req.approval_type_kind !== 'other'" class="type-linked">שויך לסוג "{{ req.approval_type_name }}"</span>
     </div>
 
     <div class="request-body" *ngIf="req.requester_note">
@@ -142,6 +159,11 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
         </button>
       </ng-container>
 
+      <!-- Edit the document before it is issued -->
+      <button *ngIf="canReview() && canEdit(req)" class="btn btn-secondary btn-sm" (click)="openEdit(req)">
+        ✏️ עריכת האישור
+      </button>
+
       <!-- View detail -->
       <button class="btn btn-secondary btn-sm" (click)="toggleDetail(req.id)">
         {{ expandedId() === req.id ? '▲ סגור' : '▼ פרטים' }}
@@ -155,7 +177,7 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 
     <!-- Expanded detail -->
     <div *ngIf="expandedId() === req.id" class="request-detail">
-      <app-approval-doc-preview [type]="typeFor(req)" [title]="req.approval_type_name" [bodyHtml]="renderTemplate(req)"></app-approval-doc-preview>
+      <app-approval-doc-preview [type]="typeFor(req)" [title]="docTitle(req)" [bodyHtml]="renderTemplate(req)"></app-approval-doc-preview>
       <div class="detail-timeline">
         <div class="timeline-item">
           <span class="tl-dot created"></span>
@@ -188,10 +210,13 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
       <h3>{{ reviewDecision() === 'approved' ? '✓ אישור בקשה' : '✗ דחיית בקשה' }}</h3>
     </div>
     <div class="modal-body">
-      <p><strong>{{ reviewModal()!.student_name }}</strong> — {{ reviewModal()!.approval_type_name }}</p>
+      <p><strong>{{ reviewModal()!.student_name }}</strong> — {{ docTitle(reviewModal()) }}</p>
+      <p *ngIf="reviewModal()!.requested_type" class="modal-hint">האישור שהתבקש: {{ reviewModal()!.requested_type }}</p>
       <div class="modal-preview">
-        <app-approval-doc-preview [type]="typeFor(reviewModal())" [title]="reviewModal()!.approval_type_name" [bodyHtml]="renderTemplate(reviewModal())"></app-approval-doc-preview>
+        <app-approval-doc-preview [type]="typeFor(reviewModal())" [title]="docTitle(reviewModal())" [bodyHtml]="renderTemplate(reviewModal())"></app-approval-doc-preview>
       </div>
+      <button *ngIf="reviewDecision() === 'approved'" type="button" class="btn btn-secondary btn-sm"
+        (click)="openEdit(reviewModal()); closeReview()">✏️ לערוך את הנוסח לפני האישור</button>
       <label class="field">
         <span>הערה (אופציונלי)</span>
         <textarea [(ngModel)]="reviewNote" rows="3" placeholder="הוסיפי הערה לבודקת/תלמידה..."></textarea>
@@ -203,6 +228,85 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
         [disabled]="reviewing()" (click)="submitReview()">
         @if (reviewing()) { מעבד... }
         @else { {{ reviewDecision() === 'approved' ? 'אשר בקשה' : 'דחה בקשה' }} }
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Edit document modal -->
+<div *ngIf="editModal()" class="modal-backdrop" (click)="closeEdit()">
+  <div class="modal modal-wide card" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h3>✏️ עריכת האישור · {{ editModal()!.student_name }}</h3>
+    </div>
+    <div class="modal-body edit-grid">
+      <div class="edit-fields">
+        <p class="modal-hint">השינויים נשמרים רק לאישור של התלמידה הזו. סוג האישור עצמו לא משתנה.</p>
+        <p *ngIf="editModal()!.requested_type" class="modal-hint">האישור שהתבקש: {{ editModal()!.requested_type }}</p>
+        <label class="field">
+          <span>כותרת האישור</span>
+          <input type="text" [(ngModel)]="editTitle" maxlength="80">
+        </label>
+        <label class="field">
+          <span>נוסח האישור</span>
+          <textarea [(ngModel)]="editBody" rows="14" class="edit-body"></textarea>
+        </label>
+        <button type="button" class="btn btn-secondary btn-sm reset-btn" (click)="resetEditToTemplate()">↺ חזרה לנוסח המקורי של סוג האישור</button>
+        <p *ngIf="editError()" class="error-msg">{{ editError() }}</p>
+      </div>
+      <div class="edit-preview">
+        <app-approval-doc-preview [type]="typeFor(editModal())" [title]="editTitle" [bodyHtml]="textToHtml(editBody)"></app-approval-doc-preview>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" (click)="closeEdit()">ביטול</button>
+      <button class="btn btn-primary" [disabled]="savingEdit()" (click)="saveEdit()">
+        {{ savingEdit() ? 'שומרת...' : 'שמירת האישור' }}
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- New approval type from an "other" request -->
+<div *ngIf="newTypeFor()" class="modal-backdrop" (click)="closeNewType()">
+  <div class="modal modal-wide card" (click)="$event.stopPropagation()">
+    <div class="modal-header">
+      <h3>➕ סוג אישור חדש</h3>
+    </div>
+    <div class="modal-body edit-grid">
+      <div class="edit-fields">
+        <p class="modal-hint">
+          {{ newTypeFor()!.student_name }} ביקשה: <strong>{{ newTypeFor()!.requested_type }}</strong><br>
+          הסוג החדש יישמר ברשימת סוגי האישורים ויופיע מעכשיו גם בקיוסק. הבקשה הזו תשויך אליו.
+        </p>
+        <label class="field">
+          <span>שם סוג האישור</span>
+          <input type="text" [(ngModel)]="newTypeName" maxlength="80" placeholder="לדוגמה: אישור השתתפות בקורס">
+        </label>
+        <label class="field">
+          <span>נוסח האישור</span>
+          <textarea [(ngModel)]="newTypeTemplate" rows="12" class="edit-body"></textarea>
+        </label>
+        <div class="placeholders">
+          <span>אפשר להוסיף לנוסח:</span>
+          <button *ngFor="let ph of placeholders" type="button" class="ph-chip" (click)="newTypeTemplate = newTypeTemplate + ph">{{ ph }}</button>
+        </div>
+        <div class="field" *ngIf="signers().length">
+          <span>חתימות על האישור</span>
+          <label *ngFor="let sg of signers()" class="signer-option">
+            <input type="checkbox" [checked]="newTypeSigners.has(sg.id)" (change)="toggleSigner(sg.id)"> {{ sg.title }}
+          </label>
+        </div>
+        <p *ngIf="newTypeError()" class="error-msg">{{ newTypeError() }}</p>
+      </div>
+      <div class="edit-preview">
+        <app-approval-doc-preview [type]="null" [title]="newTypeName" [bodyHtml]="renderTemplate(newTypeFor(), newTypeTemplate)"></app-approval-doc-preview>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" (click)="closeNewType()">ביטול</button>
+      <button class="btn btn-primary" [disabled]="savingNewType()" (click)="saveNewType()">
+        {{ savingNewType() ? 'שומרת...' : 'יצירת הסוג ושיוך הבקשה' }}
       </button>
     </div>
   </div>
@@ -303,6 +407,26 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
 .modal-header h3 { margin: 0; }
 .modal-body { padding: 20px; display: grid; gap: 14px; }
 .modal-body p { margin: 0; }
+.modal-wide { max-width: 860px; width: 94%; }
+.edit-grid { grid-template-columns: 1fr 300px; align-items: start; }
+@media (max-width: 760px) { .edit-grid { grid-template-columns: 1fr; } }
+.edit-fields { display: grid; gap: 12px; }
+.edit-body { font-family: inherit; line-height: 1.6; resize: vertical; }
+.edit-preview { display: flex; justify-content: center; position: sticky; top: 0; }
+.reset-btn { justify-self: start; }
+.modal-hint { font-size: 0.82rem; color: var(--text-muted); margin: 0; line-height: 1.5; }
+.error-msg { color: #ef4444; font-size: 0.85rem; margin: 0; }
+.edited-badge { margin-inline-start: 6px; padding: 1px 8px; border-radius: 10px; font-size: 0.7rem; font-weight: 700; background: #ede9fe; color: #5b21b6; }
+.requested-type {
+  margin: 0 16px; padding: 10px 12px; border-radius: 8px; background: #fff7ed; border: 1px solid #fed7aa;
+  display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 0.85rem;
+}
+.requested-type .note-text { font-weight: 600; }
+.type-linked { font-size: 0.78rem; color: #065f46; font-weight: 700; }
+.placeholders { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.78rem; color: var(--text-muted); }
+.ph-chip { border: 1px solid var(--border); background: var(--surface-2); border-radius: 12px; padding: 2px 9px; font: inherit; font-size: 0.78rem; cursor: pointer; }
+.ph-chip:hover { border-color: var(--primary); }
+.signer-option { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; }
 .modal-footer { padding: 12px 20px; border-top: 1px solid var(--border); display: flex; gap: 10px; justify-content: flex-end; }
   `]
 })
@@ -329,15 +453,30 @@ export class ApprovalRequestsComponent implements OnInit, OnDestroy {
   reviewNote = '';
   reviewing = signal(false);
 
+  editModal = signal<any | null>(null);
+  editTitle = '';
+  editBody = '';
+  editError = signal('');
+  savingEdit = signal(false);
+
+  readonly placeholders = ['{{שם}}', '{{תז}}', '{{מסלול}}', '{{שנה}}', '{{תאריך לידה}}', '{{כתובת}}'];
+  signers = signal<{ id: number; title: string }[]>([]);
+  newTypeFor = signal<any | null>(null);
+  newTypeName = '';
+  newTypeTemplate = '';
+  newTypeSigners = new Set<number>();
+  newTypeError = signal('');
+  savingNewType = signal(false);
+
   constructor(private api: ApiService, public auth: AuthService) {}
 
   ngOnInit() {
-    this.api.getApprovalTypes().subscribe(t => this.approvalTypes.set(t));
+    this.loadTypes();
     this.loadStats();
     this.load();
     // בקשות חדשות מופיעות לבד, בלי לרענן את הדף
     this.refreshTimer = setInterval(() => {
-      if (this.reviewModal()) return;
+      if (this.reviewModal() || this.editModal() || this.newTypeFor()) return;
       this.loadStats(true);
       this.load(true);
     }, 30000);
@@ -391,22 +530,142 @@ export class ApprovalRequestsComponent implements OnInit, OnDestroy {
     this.expandedId.set(this.expandedId() === id ? null : id);
   }
 
-  renderTemplate(req: any): string {
-    const esc = (v: any) => String(v ?? '').replace(/[&<>"']/g, c =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
-    );
-    const studyYear = toStudyYear(req.student_year);
-    const track = `${req.student_track || ''}${studyYear ? ' ' + studyYear : ''}`;
-    return esc(req.approval_template || '')
-      .replace(/\{\{שם\}\}/g, `<strong>${esc(req.student_name)}</strong>`)
-      .replace(/\{\{תז\}\}/g, `<strong>${esc(req.student_id_number)}</strong>`)
-      .replace(/\{\{שנה\}\}/g, esc(new Date().getFullYear()))
-      .replace(/\{\{מסלול\}\}/g, esc(track))
-      .replace(/\{\{תאריך לידה\}\}/g, esc(req.birth_date || '___'))
-      .replace(/\{\{כתובת\}\}/g, esc(req.address || '___'))
+  // הנוסח של האישור: הנוסח שנערך לבקשה הזו, ואם לא נערך — התבנית של סוג האישור
+  renderTemplate(req: any, source?: string): string {
+    if (!req) return '';
+    const text = source ?? req.custom_body ?? req.approval_template ?? '';
+    return this.fillTemplate(req, escapeHtml(text), v => `<strong>${escapeHtml(v)}</strong>`, escapeHtml)
       .split('\n')
       .map(l => l.trim() ? `<p>${l}</p>` : '<p class="ap-spacer"></p>')
       .join('');
+  }
+
+  private fillTemplate(req: any, text: string, strong: (v: string) => string, plain: (v: string) => string): string {
+    const studyYear = toStudyYear(req.student_year);
+    const track = `${req.student_track || ''}${studyYear ? ' ' + studyYear : ''}`;
+    return text
+      .replace(/\{\{שם\}\}/g, strong(String(req.student_name ?? '')))
+      .replace(/\{\{תז\}\}/g, strong(String(req.student_id_number ?? '')))
+      .replace(/\{\{שנה\}\}/g, plain(String(new Date().getFullYear())))
+      .replace(/\{\{מסלול\}\}/g, plain(track))
+      .replace(/\{\{תאריך לידה\}\}/g, plain(req.birth_date || '___'))
+      .replace(/\{\{כתובת\}\}/g, plain(req.address || '___'));
+  }
+
+  docTitle(req: any): string {
+    return req?.custom_title || req?.approval_type_name || '';
+  }
+
+  textToHtml(text: string): string {
+    return this.renderTemplate(this.editModal(), text);
+  }
+
+  canEdit(req: any) { return req.status === 'pending' || req.status === 'approved'; }
+  canManageTypes() { return ['admin', 'secretary'].includes(this.auth.user()?.role || ''); }
+
+  loadTypes() {
+    this.api.getApprovalTypes().subscribe(t => this.approvalTypes.set(t));
+  }
+
+  // ── עריכת האישור לפני ההפקה ──
+  openEdit(req: any) {
+    if (!req) return;
+    this.editModal.set(req);
+    this.editTitle = this.docTitle(req);
+    this.editBody = req.custom_body ?? this.templateAsText(req);
+    this.editError.set('');
+  }
+
+  private templateAsText(req: any): string {
+    const same = (v: string) => v;
+    return this.fillTemplate(req, req.approval_template || '', same, same);
+  }
+
+  resetEditToTemplate() {
+    const req = this.editModal();
+    if (!req) return;
+    this.editTitle = req.approval_type_name || '';
+    this.editBody = this.templateAsText(req);
+  }
+
+  closeEdit() { this.editModal.set(null); }
+
+  saveEdit() {
+    const req = this.editModal();
+    if (!req) return;
+    const title = this.editTitle.trim();
+    const body = this.editBody.trim();
+    if (!body) { this.editError.set('הנוסח לא יכול להיות ריק'); return; }
+    // נוסח שלא השתנה מהתבנית לא נשמר כעריכה, כדי ששינוי עתידי בסוג האישור יחול עליו
+    const sameTitle = title === (req.approval_type_name || '');
+    const sameBody = body === this.templateAsText(req).trim();
+    this.savingEdit.set(true);
+    this.api.updateApprovalRequestContent(req.id, sameTitle ? '' : title, sameBody ? '' : body).subscribe({
+      next: res => {
+        this.savingEdit.set(false);
+        this.editModal.set(null);
+        this.requests.update(list => list.map(r => r.id === req.id ? { ...r, custom_title: res.custom_title, custom_body: res.custom_body } : r));
+      },
+      error: err => {
+        this.savingEdit.set(false);
+        this.editError.set(err.error?.error || 'שמירת האישור נכשלה');
+      }
+    });
+  }
+
+  // ── סוג אישור חדש מבקשת "אחר" ──
+  openNewType(req: any) {
+    this.newTypeFor.set(req);
+    this.newTypeName = String(req.requested_type || '').slice(0, 80);
+    this.newTypeTemplate = 'לכל המעוניין,\n\nהננו לאשר כי התלמידה {{שם}}, ת.ז. {{תז}},\nלומדת במוסדנו במסלול {{מסלול}} בשנת הלימודים {{שנה}}.\n\n\n\nבברכה,\nההנהלה';
+    this.newTypeError.set('');
+    this.newTypeSigners = new Set();
+    this.api.getApprovalSigners().subscribe({
+      next: list => {
+        this.signers.set(list);
+        if (list.length && !this.newTypeSigners.size) this.newTypeSigners = new Set([list[0].id]);
+      },
+      error: () => this.signers.set([])
+    });
+  }
+
+  toggleSigner(id: number) {
+    const next = new Set(this.newTypeSigners);
+    next.has(id) ? next.delete(id) : next.add(id);
+    this.newTypeSigners = next;
+  }
+
+  closeNewType() { this.newTypeFor.set(null); }
+
+  saveNewType() {
+    const req = this.newTypeFor();
+    if (!req) return;
+    const name = this.newTypeName.trim();
+    const template = this.newTypeTemplate.trim();
+    if (!name) { this.newTypeError.set('יש לכתוב שם לסוג האישור'); return; }
+    if (!template) { this.newTypeError.set('יש לכתוב נוסח לאישור'); return; }
+    this.savingNewType.set(true);
+    this.newTypeError.set('');
+    this.api.createApprovalType({ name, template, type: 'regular', signer_ids: [...this.newTypeSigners] }).subscribe({
+      next: created => {
+        this.api.setApprovalRequestType(req.id, created.id).subscribe({
+          next: () => {
+            this.savingNewType.set(false);
+            this.newTypeFor.set(null);
+            this.loadTypes();
+            this.load(true);
+          },
+          error: err => {
+            this.savingNewType.set(false);
+            this.newTypeError.set(err.error?.error || 'הסוג נוצר, אבל שיוך הבקשה אליו נכשל');
+          }
+        });
+      },
+      error: err => {
+        this.savingNewType.set(false);
+        this.newTypeError.set(err.error?.error || 'יצירת סוג האישור נכשלה');
+      }
+    });
   }
 
   typeFor(req: any) {
@@ -473,7 +732,7 @@ export class ApprovalRequestsComponent implements OnInit, OnDestroy {
     if (!win) { alert('חלון ההדפסה נחסם. אפשרי חלונות קופצים לאתר ונסי שוב.'); return; }
 
     win.document.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8">
-<title>${req.approval_type_name} - ${req.student_name}</title>
+<title>${escapeHtml(this.docTitle(req))} - ${escapeHtml(req.student_name || '')}</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;900&display=swap');
 *{box-sizing:border-box;margin:0;padding:0}body{font-family:'Heebo',Arial,sans-serif;background:white;direction:rtl}
@@ -502,7 +761,7 @@ ${SIGNATURES_PRINT_CSS}
 <div class="ap-date-he">${hebrewDate}</div>
 </div>
 </div>
-<div class="ap-title">${req.approval_type_name}</div>
+<div class="ap-title">${escapeHtml(this.docTitle(req))}</div>
 <div class="ap-body">${bodyHtml}</div>
 <div class="ap-footer">${signaturesHtml(type, assetUrl)}</div>
 </div>

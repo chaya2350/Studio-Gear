@@ -35,7 +35,17 @@ import { ApprovalDocPreviewComponent } from './approval-doc-preview';
           <span class="type-name">{{ t.name }}</span>
           <span class="type-kind">{{ t.type === 'single' ? 'אישור אישי' : 'אישור קבוצתי' }}</span>
         </button>
+        <button type="button" class="type-option" [class.selected]="isOther()" (click)="selectType(otherType)">
+          <span class="type-name">אישור אחר…</span>
+          <span class="type-kind">אישור שלא מופיע ברשימה</span>
+        </button>
       </div>
+      <label class="field" *ngIf="isOther()">
+        <span>פירוט: איזה אישור בדיוק צריך, למי הוא מיועד ומה צריך להיות כתוב בו</span>
+        <textarea [(ngModel)]="requestedType" rows="3" maxlength="300"
+          placeholder="לדוגמה: אישור שהתלמידה משתתפת בקורס עזרה ראשונה, לצורך הגשה למעסיק"></textarea>
+        <small>{{ requestedType.length }}/300 · המזכירות תכין את האישור לפי הפירוט</small>
+      </label>
       <div *ngIf="!approvalTypes().length" class="empty-hint">אין סוגי אישורים מוגדרים במערכת.</div>
     </div>
 
@@ -181,6 +191,7 @@ import { ApprovalDocPreviewComponent } from './approval-doc-preview';
 .clear-btn { background: none; border: none; font-size: 1.1rem; cursor: pointer; color: var(--text-muted); padding: 4px; }
 
 .field { display: grid; gap: 6px; margin-bottom: 14px; }
+.type-grid + .field { margin-top: 14px; }
 .field span { font-size: 0.82rem; font-weight: 700; color: var(--text-muted); }
 .field textarea {
   border: 1.5px solid var(--border); border-radius: 8px; padding: 10px 12px;
@@ -231,7 +242,11 @@ export class ApprovalRequestFormComponent implements OnInit {
     this.api.getApprovalTypes().subscribe(t => this.approvalTypes.set(t));
   }
 
+  readonly otherType = { id: -1, name: 'אישור אחר', type: 'other', template: '' };
+  requestedType = '';
+
   selectType(t: any) { this.selectedType.set(t); }
+  isOther() { return this.selectedType()?.id === this.otherType.id; }
 
   onStudentSearch() {
     clearTimeout(this.searchTimer);
@@ -258,6 +273,9 @@ export class ApprovalRequestFormComponent implements OnInit {
     const s = this.selectedStudent();
     const t = this.selectedType();
     if (!t) return '';
+    if (t.id === this.otherType.id) {
+      return '<p>המזכירות תכין את נוסח האישור לפי הפירוט שכתבת.</p>';
+    }
     const esc = (v: any) => String(v ?? '').replace(/[&<>"']/g, c =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
     );
@@ -279,10 +297,12 @@ export class ApprovalRequestFormComponent implements OnInit {
     const type = this.selectedType();
     const student = this.selectedStudent();
     if (!type || !student) return;
+    const other = this.isOther();
+    if (other && this.requestedType.trim().length < 5) { this.errorMsg.set('יש לפרט איזה אישור בדיוק צריך'); return; }
     this.submitting.set(true);
     this.errorMsg.set(null);
     this.api.createApprovalRequest({
-      approval_type_id: type.id,
+      ...(other ? { requested_type: this.requestedType.trim() } : { approval_type_id: type.id }),
       student_id_number: student.id_number,
       requester_note: this.note
     }).subscribe({
