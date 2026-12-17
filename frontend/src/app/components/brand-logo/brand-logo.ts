@@ -74,18 +74,18 @@ let nextId = 0;
 
     /* ── הנפשה ── */
     .play .mark { transform-box: fill-box; transform-origin: center; animation: brand-pop .7s cubic-bezier(.2,.9,.3,1.3) both; }
-    .play .cursor { transform-box: fill-box; transform-origin: 0 0; animation: brand-fly .6s .45s cubic-bezier(.2,.8,.2,1) both, brand-tap .26s 1.1s ease-in-out; }
-    .play .ripple { transform-box: fill-box; transform-origin: center; animation: brand-ripple .75s 1.15s ease-out; }
+    .play .cursor { transform-box: fill-box; transform-origin: 0 0; animation: brand-fly .6s .45s cubic-bezier(.2,.8,.2,1) both, brand-tap 4s 1.1s ease-in-out infinite; }
+    .play .ripple { transform-box: fill-box; transform-origin: center; animation: brand-ripple 4s 1.15s ease-out infinite; }
     .play .wm-top { animation: brand-slide .55s .25s ease-out both; }
     .play .wm-bottom { animation: brand-slide .55s .4s ease-out both; }
-    .play .wm-click { animation: brand-glow 1.2s 1.2s ease-out; }
+    .play .wm-click { animation: brand-glow 4s 1.2s ease-out infinite; }
 
     @keyframes brand-pop { from { transform: scale(.4) rotate(-25deg); opacity: 0; } to { transform: none; opacity: 1; } }
     @keyframes brand-fly { from { transform: translate(60%, 60%) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
-    @keyframes brand-tap { 50% { transform: scale(.82); } }
-    @keyframes brand-ripple { 0% { opacity: .9; transform: scale(.5); } 100% { opacity: 0; transform: scale(4); } }
+    @keyframes brand-tap { 0%, 100% { transform: none; } 5% { transform: scale(.82); } 10% { transform: none; } }
+    @keyframes brand-ripple { 0% { opacity: .9; transform: scale(.5); } 10%, 100% { opacity: 0; transform: scale(4); } }
     @keyframes brand-slide { from { transform: translateX(-14px); opacity: 0; } to { transform: none; opacity: 1; } }
-    @keyframes brand-glow { 40% { filter: brightness(1.5); } }
+    @keyframes brand-glow { 0%, 100% { filter: none; } 10% { filter: brightness(1.4); } 20% { filter: none; } }
 
     .brand-logo.play { animation: brand-float 5s ease-in-out 1.6s infinite; }
     @keyframes brand-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
