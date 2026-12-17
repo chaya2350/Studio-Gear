@@ -36,6 +36,8 @@ export interface PermissionFeature {
   group?: string;
   description: string;
   supportsChange?: boolean;
+  /** כותרת חלופית לתיבת הסימון היחידה (למשל "רשאית לאשר") */
+  viewLabel?: string;
 }
 
 export interface RolePermissionSet extends SystemRole {
