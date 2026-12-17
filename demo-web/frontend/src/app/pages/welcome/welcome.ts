@@ -1,5 +1,6 @@
 import { CommonModule } from '@angular/common';
-import { Component, HostListener, signal } from '@angular/core';
+import { Component, HostListener, inject, signal } from '@angular/core';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
 
 interface Feature {
@@ -85,7 +86,7 @@ interface ModuleGuide {
         <h2>כלים שחוסכים זמן בכל יום</h2>
         <div class="feature-grid">
           <article *ngFor="let f of features" class="feature-card">
-            <div class="feature-icon">{{ f.icon }}</div>
+            <div class="feature-icon" [innerHTML]="trust(f.icon)"></div>
             <h3>{{ f.title }}</h3>
             <p>{{ f.text }}</p>
           </article>
@@ -125,7 +126,7 @@ interface ModuleGuide {
         <p class="section-sub">הורידי דוגמה כדי לראות את הפורמט. הנתונים בדויים לגמרי, ואינם מתארים אף אדם אמיתי.</p>
         <div class="sample-grid">
           <a *ngFor="let f of samples" class="sample-card" [href]="f.file" [attr.download]="f.name">
-            <span class="sample-icon" aria-hidden="true">{{ f.icon }}</span>
+            <span class="sample-icon" aria-hidden="true" [innerHTML]="trust(f.icon)"></span>
             <span class="sample-body">
               <strong>{{ f.title }}</strong>
               <small>{{ f.text }}</small>
@@ -336,6 +337,12 @@ interface ModuleGuide {
   `],
 })
 export class WelcomeComponent {
+  private sanitizer = inject(DomSanitizer);
+  // האייקונים הם SVG קבועים מהקוד (לא מקלט משתמש), לכן מותר להציג אותם כ-HTML
+  trust(html: string): SafeHtml {
+    return this.sanitizer.bypassSecurityTrustHtml(html);
+  }
+
   readonly activeScreen = signal<Screen | null>(null);
 
   openScreen(screen: Screen): void {
@@ -352,12 +359,12 @@ export class WelcomeComponent {
   }
 
   readonly features: Feature[] = [
-    { icon: '📅', title: 'מערכת שעות', text: 'שיעורים, סדרות שבועיות, שיבוץ חדרים וזיהוי התנגשויות בזמן אמת.' },
-    { icon: '👩‍🎓', title: 'תלמידות', text: 'כרטיס מלא לכל תלמידה, דרישות חובה, נוכחות, תשלומים וחיפוש מתקדם.' },
-    { icon: '🎒', title: 'ציוד והשאלות', text: 'השאלה וחזרה בברקוד, עמדת קיוסק לתלמידות ותחזוקה עם היסטוריית תקלות.' },
-    { icon: '📝', title: 'מבחנים', text: 'קודי מבחן, סריקה, הדפסה וסטטיסטיקה של התוצאות.' },
-    { icon: '🗓️', title: 'לוח שנה', text: 'אירועים לכל הסמינר, לשנתון או לכיתה, וחגי ישראל מתעדכנים אוטומטית.' },
-    { icon: '🔐', title: 'הרשאות לפי תפקיד', text: 'כל משתמשת רואה רק את מה שמותר לה. רכזת מסלול רואה את המסלול שלה בלבד.' },
+    { icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>', title: 'מערכת שעות', text: 'שיעורים, סדרות שבועיות, שיבוץ חדרים וזיהוי התנגשויות בזמן אמת.' },
+    { icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>', title: 'תלמידות', text: 'כרטיס מלא לכל תלמידה, דרישות חובה, נוכחות, תשלומים וחיפוש מתקדם.' },
+    { icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h7"/><rect x="14" y="13" width="7" height="7" rx="1"/></svg>', title: 'ציוד והשאלות', text: 'השאלה וחזרה בברקוד, עמדת קיוסק לתלמידות ותחזוקה עם היסטוריית תקלות.' },
+    { icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><line x1="9" y1="12" x2="15" y2="12"/></svg>', title: 'מבחנים', text: 'קודי מבחן, סריקה, הדפסה וסטטיסטיקה של התוצאות.' },
+    { icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>', title: 'לוח שנה', text: 'אירועים לכל הסמינר, לשנתון או לכיתה, וחגי ישראל מתעדכנים אוטומטית.' },
+    { icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>', title: 'הרשאות לפי תפקיד', text: 'כל משתמשת רואה רק את מה שמותר לה. רכזת מסלול רואה את המסלול שלה בלבד.' },
   ];
 
   readonly screens: Screen[] = [
@@ -368,7 +375,7 @@ export class WelcomeComponent {
 
   // בדמו נשארה רק דוגמה בלי מיתוג של מוסד אמיתי
   readonly samples: { icon: string; title: string; text: string; file: string; name: string }[] = [
-    { icon: '🧾', title: 'אישור השאלה מהקיוסק', text: 'אישור השאלה לתלמידה עם פריטים וברקוד הזמנה.', file: '/samples/loan-sample.pdf', name: 'אישור-השאלה-לדוגמה.pdf' },
+    { icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 3 2V2l-3 2-3-2-3 2-3-2-3 2z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/></svg>', title: 'אישור השאלה מהקיוסק', text: 'אישור השאלה לתלמידה עם פריטים וברקוד הזמנה.', file: '/samples/loan-sample.pdf', name: 'אישור-השאלה-לדוגמה.pdf' },
   ];
 
   readonly guides: ModuleGuide[] = [
