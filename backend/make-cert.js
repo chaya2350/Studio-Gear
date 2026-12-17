@@ -12,7 +12,7 @@ const names = [...new Set(['localhost', '127.0.0.1', ...detected, ...hosts])];
 const isIp = (v) => /^\d+\.\d+\.\d+\.\d+$/.test(v);
 
 (async () => {
-  const pems = await selfsigned.generate([{ name: 'commonName', value: 'Studio Gear' }], {
+  const pems = await selfsigned.generate([{ name: 'commonName', value: 'Seminar Click' }], {
     algorithm: 'sha256',
     keySize: 2048,
     notAfterDate: new Date(Date.now() + 5 * 365 * 24 * 3600 * 1000),

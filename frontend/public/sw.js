@@ -27,7 +27,7 @@ self.addEventListener('push', event => {
       body: data.body || '',
       icon: data.icon || '/assets/icons/icon-192x192.png',
       badge: data.badge || '/assets/icons/badge-96x96.png',
-      tag: data.tag || 'studio-gear-notification',
+      tag: data.tag || 'seminar-click-notification',
       requireInteraction: false,
       data: data.data || {},
       timestamp: data.timestamp || Date.now(),

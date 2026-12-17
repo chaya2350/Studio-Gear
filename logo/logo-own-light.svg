@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 340" width="980" height="340" role="img" aria-label="סמינר בCLICK">
+  <defs>
+    <linearGradient id="mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7C5CFF"/>
+      <stop offset="1" stop-color="#2AA8FF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Mark: rounded D outline with a cursor arrow -->
+  <g transform="translate(30 30)">
+    <path d="M110 70 H150 A90 90 0 0 1 240 160 A90 90 0 0 1 150 250 H110 A40 40 0 0 1 70 210 V110 A40 40 0 0 1 110 70 Z" fill="none" stroke="url(#mark)" stroke-width="34" stroke-linejoin="round"/>
+    <g transform="translate(150 120) scale(1.6)">
+      <path d="M18 8 L18 84 L38 65 L54 99 L68 92 L52 59 L80 59 Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="650" y="180" direction="rtl" text-anchor="middle" font-family="Dubai, 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="112" fill="#0F172A">סמינר</text>
+  <text x="650" y="300" direction="rtl" text-anchor="middle" font-family="Dubai, 'Segoe UI', Arial, sans-serif" font-weight="700" font-size="112" fill="#0F172A">ב<tspan fill="url(#mark)">CLICK</tspan></text>
+</svg>

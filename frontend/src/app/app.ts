@@ -1,5 +1,5 @@
 import { Component, HostListener, OnInit, computed, effect, signal, inject } from '@angular/core';
-import { isAttendanceSessionBarcode } from './utils/attendance-barcode';
+import { isAttendanceSessionBarcode, isCustomBarcode } from './utils/attendance-barcode';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -15,12 +15,13 @@ import { NotificationDrawerComponent } from './components/notifications/notifica
 import { Subject, forkJoin, interval } from 'rxjs';
 import { filter, takeUntil } from 'rxjs/operators';
 import { BrandingService } from './services/branding.service';
+import { BrandLogoComponent } from './components/brand-logo/brand-logo';
 import { seminarExtension } from './seminar';
 import { DomSanitizer } from '@angular/platform-browser';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, CommonModule, FormsModule, NotificationDrawerComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, CommonModule, FormsModule, NotificationDrawerComponent, BrandLogoComponent],
   template: `
     <!-- ───────────── TOPBAR ───────────── -->
     <header
@@ -39,8 +40,10 @@ import { DomSanitizer } from '@angular/platform-browser';
 
       <!-- Brand -->
       <a routerLink="/" class="topbar-brand" (dblclick)="showLogoEncouragement($event)">
-        <img src="/logo.png" class="topbar-logo" [alt]="'לוגו ' + brand.shortName()" />
+        <!-- סדר מימין לשמאל: לוגו סמינר בClick, שם הסמינר, לוגו הסמינר -->
+        <app-brand-logo class="topbar-product" [size]="30" />
         <span class="topbar-title">{{ brand.shortName() }}</span>
+        <img src="/logo.png" class="topbar-logo" [alt]="'לוגו ' + brand.shortName()" />
         <span *ngIf="topbarBadge() as badge" class="topbar-badge">{{ badge }}</span>
       </a>
 
@@ -196,6 +199,11 @@ import { DomSanitizer } from '@angular/platform-browser';
         class="sidebar"
         [class.collapsed]="sidebarCollapsed"
       >
+        <!-- לוגו המערכת בראש התפריט -->
+        <div class="sidebar-product" aria-label="סמינר בClick">
+          <app-brand-logo [size]="32" />
+        </div>
+
         <!-- Kiosk shortcut at top -->
         <a *ngIf="auth.hasPermission('equipment')" routerLink="/kiosk" class="sidebar-kiosk" [title]="sidebarCollapsed ? 'קיוסק' : ''" (click)="clearSearch()">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -479,7 +487,11 @@ import { DomSanitizer } from '@angular/platform-browser';
         </main>
 
         <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" class="app-footer">
-          <img src="/MCP.png" alt="MCP" class="footer-logo" />
+          <div class="footer-brands">
+            <app-brand-logo [size]="32" />
+            <span class="footer-by">מבית</span>
+            <img src="/MCP.png" alt="MCP" class="footer-logo" />
+          </div>
           <span>כל הזכויות שמורות</span>
         </footer>
       </div>
@@ -548,6 +560,9 @@ import { DomSanitizer } from '@angular/platform-browser';
       font-weight: 800;
       font-size: 1rem;
       flex-shrink: 0;
+      white-space: nowrap;
+      .topbar-logo, .topbar-title { flex-shrink: 0; }
+    .topbar-product { flex-shrink: 0; margin-inline-start: 4px; }
       .topbar-logo {
         height: 36px;
         width: auto;
@@ -819,6 +834,7 @@ import { DomSanitizer } from '@angular/platform-browser';
       &::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
     }
 
+    .sidebar-product { display: flex; justify-content: center; padding: 14px 10px 6px; }
     .sidebar-kiosk {
       display: flex;
       align-items: center;
@@ -893,7 +909,7 @@ import { DomSanitizer } from '@angular/platform-browser';
 
       &.active {
         background: var(--primary-light);
-        color: var(--primary);
+        color: var(--primary-dark);
         font-weight: 700;
         svg { color: var(--primary); }
         &::before {
@@ -1036,16 +1052,24 @@ import { DomSanitizer } from '@angular/platform-browser';
       color: var(--text-muted);
       margin-top: auto;
     }
+    .footer-brands {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 14px;
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .footer-by { font-size: 0.7rem; color: var(--text-muted); }
     .footer-logo {
-      height: 44px;
+      height: 36px;
       width: auto;
       object-fit: contain;
-      opacity: 1;
-      padding: 4px 8px;
-      border-radius: 10px;
+      padding: 2px 6px;
+      border-radius: 8px;
       background: var(--logo-backdrop);
       filter: var(--logo-filter);
-      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
     }
 
     /* ── Cart FAB ───────────────────────────────── */
@@ -1124,7 +1148,7 @@ export class App implements OnInit {
 
   accentPickerOpen = false;
   readonly accentPresets = [
-    { id: 'turquoise', label: 'טורקיז', color: '#0d9488', light: 'rgba(13,148,136,.1)', glow: 'rgba(13,148,136,.18)', gradient: 'linear-gradient(135deg,#0d9488,#0891b2)' },
+    { id: 'turquoise', label: 'טורקיז', color: '#0B7F78', light: 'rgba(13,148,136,.1)', glow: 'rgba(13,148,136,.18)', gradient: 'linear-gradient(135deg,#0B7F78,#0891b2)' },
     { id: 'blue', label: 'כחול', color: '#2563eb', light: 'rgba(37,99,235,.1)', glow: 'rgba(37,99,235,.18)', gradient: 'linear-gradient(135deg,#2563eb,#06b6d4)' },
     { id: 'purple', label: 'סגול', color: '#7c3aed', light: 'rgba(124,58,237,.1)', glow: 'rgba(124,58,237,.18)', gradient: 'linear-gradient(135deg,#7c3aed,#c026d3)' },
     { id: 'rose', label: 'ורוד', color: '#e11d48', light: 'rgba(225,29,72,.1)', glow: 'rgba(225,29,72,.18)', gradient: 'linear-gradient(135deg,#e11d48,#f97316)' },
@@ -1207,7 +1231,7 @@ export class App implements OnInit {
       this.router.navigate(['/loans'], { queryParams: { order: Number(orderMatch[1]) } });
       return;
     }
-    if (isAttendanceSessionBarcode(barcode)) {
+    if (isAttendanceSessionBarcode(barcode) || isCustomBarcode(barcode)) {
       this.beep.success();
       this.router.navigate(['/attendance/scan'], { queryParams: { barcode } });
       return;
@@ -1243,7 +1267,7 @@ export class App implements OnInit {
   }
 
   private isAttendanceSessionBarcode(q: string) {
-    return isAttendanceSessionBarcode(q);
+    return isAttendanceSessionBarcode(q) || isCustomBarcode(q);
   }
 
   onGlobalSearch() {

@@ -71,7 +71,7 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
       </div>
 
       <div class="hero-video-wrap" aria-hidden="true">
-        <video src="/mcp.mp4" autoplay loop muted playsinline class="hero-video"></video>
+        <img class="hero-symbol" src="/brand/symbol-light-background.svg" alt="סמל סמינר בClick" />
       </div>
 
       <div class="hero-metrics">
@@ -378,9 +378,22 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
        HERO
     ══════════════════════════════════════════════════════ */
     .hero {
-      background: var(--grad-primary);
+      background: var(--brand-hero, var(--grad-primary));
+      border-radius: var(--radius-hero, 28px);
       position: relative;
       overflow: hidden;
+    }
+    /* סמל לבן גדול, חתוך בקצה הימני, בשקיפות נמוכה (מדריך המותג) */
+    .hero::before {
+      content: '';
+      position: absolute;
+      top: -60px;
+      inset-inline-start: -120px;
+      width: 460px;
+      height: 460px;
+      background: url('/brand/symbol-one-color-white.svg') no-repeat center / contain;
+      opacity: 0.12;
+      pointer-events: none;
     }
 
     /* animated ruled lines for texture */
@@ -490,18 +503,19 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
       height: 188px;
       border-radius: 50%;
       aspect-ratio: 1 / 1;
-      overflow: hidden;
-      border: 3px solid rgba(255,255,255,0.7);
-      box-shadow: 0 8px 28px rgba(0,0,0,0.28);
+      overflow: visible;
       line-height: 0;
-      background: rgba(255,255,255,0.12);
+      background: none;
     }
-    .hero-video {
+    .hero-symbol {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
+      animation: hero-symbol-float 5s ease-in-out 1s infinite;
     }
+    @keyframes hero-symbol-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+    @media (prefers-reduced-motion: reduce) { .hero-symbol { animation: none; } }
 
     .hero-eyebrow {
       font-size: 0.7rem;
@@ -917,8 +931,8 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
       text-decoration: none;
       color: inherit;
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border: 1px solid var(--brand-border, var(--border));
+      border-radius: var(--radius-card, var(--radius));
       box-shadow: var(--shadow-sm);
       overflow: hidden;
       position: relative;

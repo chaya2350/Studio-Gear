@@ -932,7 +932,7 @@ interface GanttEntry {
     .legend-item { display: inline-flex; align-items: center; gap: 5px; }
     .legend-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
     .legend-hint { margin-right: auto; font-size: 0.72rem; color: var(--text-muted); font-style: italic; }
-    .equipment-dot  { background: #0d9488; }
+    .equipment-dot  { background: #0B7F78; }
     .task-dot       { background: #6366f1; }
     .public-task-dot{ background: #f59e0b; }
     .shared-task-dot{ background: #8b5cf6; }
@@ -1321,7 +1321,7 @@ export class MonthlyCalendarComponent implements OnInit, OnDestroy {
   };
 
   private colorMap = new Map<number, string>();
-  private readonly colors = ['#0d9488','#0891b2','#f59e0b','#6366f1','#ec4899','#14b8a6','#8b5cf6','#f97316','#06b6d4','#84cc16'];
+  private readonly colors = ['#0B7F78','#0891b2','#f59e0b','#6366f1','#ec4899','#14b8a6','#8b5cf6','#f97316','#06b6d4','#84cc16'];
   private readonly eventColors = ['#0891b2','#f59e0b','#6366f1','#ec4899','#14b8a6','#8b5cf6','#f97316','#84cc16','#06b6d4','#ef4444'];
   private readonly destroy$ = new Subject<void>();
 
