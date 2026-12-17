@@ -93,7 +93,7 @@ template: `
 <div class="doc-footer">
 <div *ngFor="let signer of approvalSigners(selectedType())" class="doc-sig-block">
 <img *ngIf="signer.image_url" [src]="signer.image_url" class="doc-sig-img" alt="">
-<div *ngIf="!signer.image_url" class="doc-sig-space"></div>
+<div *ngIf="!signer.image_url" class="doc-sig-missing" title="לחותמת הזו לא הועלתה תמונה. מעלים אותה בניהול ← סוגי אישורים">חסרה תמונת חתימה</div>
 <div class="doc-sig-name">{{ signer.title }}</div>
 </div>
 <img src="/logo.png" class="doc-footer-logo" *ngIf="!(useBlankBackground && selectedType()?.background_url)">
@@ -143,7 +143,7 @@ opacity: 0.7;
     .doc-footer { margin-top: 14mm; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: 12px; padding-left: 28mm; }
     .doc-sig-block { display: flex; flex-direction: column; align-items: center; gap: 2px; }
     .doc-sig-img { height: 46px; width: auto; max-width: 110px; object-fit: contain; }
-    .doc-sig-space { height: 46px; }
+    .doc-sig-missing { height: 46px; display: flex; align-items: center; padding: 0 6px; font-size: 0.62rem; color: #b45309; border: 1px dashed #f59e0b; border-radius: 4px; background: #fffbeb; }
 .doc-sig-name { font-size: 0.68rem; color: #555; }
 .doc-footer-logo { height: 28px; width: auto; opacity: 0.6; margin-right: auto; }
 

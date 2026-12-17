@@ -3946,6 +3946,8 @@ app.get('/api/approval-requests', (req, res) => {
 
   const statusFilter = req.query.status ? String(req.query.status) : null;
   const studentFilter = req.query.student_id ? String(req.query.student_id) : null;
+  // חיפוש חופשי לפי שם התלמידה או ת"ז
+  const textFilter = req.query.q ? String(req.query.q).trim().slice(0, 100) : '';
   const typeFilter = req.query.type_id ? Number(req.query.type_id) : null;
   const page = Math.max(1, Number(req.query.page) || 1);
   const perPage = Math.min(100, Number(req.query.per_page) || 30);
@@ -3969,6 +3971,11 @@ app.get('/api/approval-requests', (req, res) => {
 
   if (statusFilter) { conditions.push('ar.status = ?'); params.push(statusFilter); }
   if (studentFilter) { conditions.push('ar.student_id_number = ?'); params.push(studentFilter); }
+  if (textFilter) {
+    conditions.push("(s.name LIKE ? ESCAPE '\\' OR ar.student_id_number LIKE ? ESCAPE '\\')");
+    const like = `%${textFilter.replace(/[\\%_]/g, char => `\\${char}`)}%`;
+    params.push(like, like);
+  }
   if (typeFilter) { conditions.push('ar.approval_type_id = ?'); params.push(typeFilter); }
 
   const total = db.prepare(`

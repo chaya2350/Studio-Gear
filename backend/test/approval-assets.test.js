@@ -33,9 +33,9 @@ test('existing approval types keep the signature they had before the migration',
     assert.equal(types[0].has_background, false);
     assert.equal('background_file' in types[0], false);
 
-    // הרצה חוזרת לא מוסיפה חותמות כפולות ולא משנה בחירה קיימת
+    // הרצה חוזרת לא מוסיפה חותמות כפולות, ומחברת קובץ ישן שהונח בתיקייה מאוחר יותר
     assets.initializeApprovalAssetsSchema(db, () => true);
-    assert.equal(assets.listSigners(db).length, 2);
+    assert.deepEqual(assets.listSigners(db).map(s => [s.title, s.has_image]), [['המנהלת', true], ['המזכירות', true]]);
   } finally {
     db.close();
   }
