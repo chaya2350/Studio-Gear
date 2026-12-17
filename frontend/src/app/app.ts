@@ -301,6 +301,26 @@ import { DomSanitizer } from '@angular/platform-browser';
             <span>הדפסת מערכות</span>
           </a>
 
+          <!-- ── לוחות שנה ── -->
+          <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))">לוח שנה</div>
+          <div class="sidebar-divider" *ngIf="sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))"></div>
+          <a *ngIf="auth.hasPermission('calendar')" routerLink="/calendar/personal" [class.active]="currentPath.startsWith('/calendar/')" class="sidebar-item" [title]="sidebarCollapsed ? 'לוח שנה' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="4" width="18" height="18" rx="2"/>
+              <line x1="16" y1="2" x2="16" y2="6"/>
+              <line x1="8" y1="2" x2="8" y2="6"/>
+              <line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+            <span>לוח שנה</span>
+          </a>
+          <a *ngIf="auth.hasPermission('attendance')" routerLink="/attendance/scan" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'סריקת נוכחות' : ''" (click)="clearSearch()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 11 12 14 22 4"/>
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+            </svg>
+            <span>סריקת נוכחות</span>
+          </a>
+
           <!-- ── ציוד ── -->
           <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && auth.hasPermission('equipment')">ציוד</div>
           <div class="sidebar-divider" *ngIf="sidebarCollapsed && auth.hasPermission('equipment')"></div>
@@ -326,26 +346,6 @@ import { DomSanitizer } from '@angular/platform-browser';
               <line x1="9" y1="17" x2="12" y2="17"/>
             </svg>
             <span>השאלות</span>
-          </a>
-
-          <!-- ── לוחות שנה ── -->
-          <div class="sidebar-group-label" *ngIf="!sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))">לוח שנה</div>
-          <div class="sidebar-divider" *ngIf="sidebarCollapsed && (auth.hasPermission('calendar') || auth.hasPermission('attendance'))"></div>
-          <a *ngIf="auth.hasPermission('calendar')" routerLink="/calendar/personal" [class.active]="currentPath.startsWith('/calendar/')" class="sidebar-item" [title]="sidebarCollapsed ? 'לוח שנה' : ''" (click)="clearSearch()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2"/>
-              <line x1="16" y1="2" x2="16" y2="6"/>
-              <line x1="8" y1="2" x2="8" y2="6"/>
-              <line x1="3" y1="10" x2="21" y2="10"/>
-            </svg>
-            <span>לוח שנה</span>
-          </a>
-          <a *ngIf="auth.hasPermission('attendance')" routerLink="/attendance/scan" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'סריקת נוכחות' : ''" (click)="clearSearch()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="9 11 12 14 22 4"/>
-              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-            </svg>
-            <span>סריקת נוכחות</span>
           </a>
 
           <!-- ── מנהל ── -->
