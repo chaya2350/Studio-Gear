@@ -6651,6 +6651,23 @@ app.put('/api/attendance/thresholds', (req, res) => {
   }
 });
 
+// סף נוכחות אישי לתלמידה (קודש / מסלול). ערך ריק = ברירת המחדל הכללית
+app.put('/api/students/:id_number/attendance-thresholds', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
+  const student = db.prepare('SELECT id_number, name FROM students WHERE id_number = ?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  try {
+    const override = attendanceReport.saveStudentThresholdOverride(db, student.id_number, req.body || {});
+    logActivity(req.user.id, 'עודכן סף נוכחות אישי', 'student', student.id_number,
+      `קודש: ${override.kodesh_min_pct ?? 'ברירת מחדל'}, מסלול: ${override.track_min_pct ?? 'ברירת מחדל'}`);
+    res.json(override);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
 app.post('/api/attendance/letters', (req, res) => {
   if (!getUserPermissions(req.user.role).attendance?.edit) {
     return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });

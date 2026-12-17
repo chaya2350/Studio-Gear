@@ -628,6 +628,9 @@ export class ApiService {
   saveStudentFamilyEventDate(id_number: string, eventId: string, date: string | null) {
     return this.http.put<{ date: string | null }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates/${encodeURIComponent(eventId)}`, { date });
   }
+  saveStudentAttendanceThresholds(id_number: string, body: { kodesh_min_pct: number | null; track_min_pct: number | null }) {
+    return this.http.put<any>(`${this.base}/students/${encodeURIComponent(id_number)}/attendance-thresholds`, body);
+  }
   getAttendanceThresholds() { return this.http.get<any>(`${this.base}/attendance/thresholds`); }
   saveAttendanceThresholds(thresholds: { kodesh_min_pct: number; track_min_pct: number; warning_margin_pct: number }) {
     return this.http.put<any>(`${this.base}/attendance/thresholds`, thresholds);
