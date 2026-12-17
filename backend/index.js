@@ -46,7 +46,8 @@ const {
   registerTeacherSpecializationRoutes, validateSpecializationInput
 } = require('./teacher-specializations');
 const { initializeWeddings, updateDueWeddings, registerWedding, validDate } = require('./student-weddings');
-const { getFamilyLeaveSettings, saveFamilyLeaveSettings, excusedAbsenceDates } = require('./family-event-leave');
+const { getFamilyLeaveSettings, saveFamilyLeaveSettings, excusedAbsenceDates, getCustomEventDates, setCustomEventDate, ensureFamilyEventDatesTable } = require('./family-event-leave');
+const attendanceReport = require('./attendance-report');
 const {
   initializeStudentPromotionSchema,
   canUndoStudentYearPromotion,
@@ -59,6 +60,7 @@ const { initializeMessageReplies, findReplyTarget, editOwnMessage } = require('.
 const { createBackup } = require('./backup');
 const { registerBackupRoutes } = require('./backup-restore');
 const { registerICalRoutes } = require('./integrations-ical');
+const { registerKioskRoutes } = require('./kiosk-services');
 const {
   initializePushNotifications,
   saveSubscription,
@@ -4883,6 +4885,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS schedule_change_log_week_idx ON schedule_change_log(week_start, action);
 `);
 
+attendanceReport.ensureLettersTable(db);
+ensureFamilyEventDatesTable(db);
+
 // Attendance sessions: one per teacher-class-date event
 db.exec(`
   CREATE TABLE IF NOT EXISTS attendance_sessions (
@@ -5268,6 +5273,7 @@ registerTrackScheduleRoutes(app, db, {
 });
 registerTrackScheduleImportRoutes(app, db, { upload: xlsxUpload });
 registerStudentFeeRoutes(app, db, { logActivity, paymentService: payments });
+registerKioskRoutes(app, db, { sendNotification, encodeExamCode, paymentService: payments });
 
 // ── הדפסת מערכות (לפי מורה / חדר / יום) ושליחה למורות במייל ──
 function printWeekFromQuery(value) {
@@ -6559,7 +6565,8 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
   const excusedDates = excusedAbsenceDates(
     student,
     sessions.filter(s => s.status === 'absent').map(s => s.lesson_date),
-    getFamilyLeaveSettings(db)
+    getFamilyLeaveSettings(db),
+    getCustomEventDates(db, student.id_number)
   );
   for (const sess of sessions) {
     if (sess.status === 'absent' && excusedDates.has(sess.lesson_date)) {
@@ -6594,8 +6601,78 @@ app.get('/api/students/:id_number/attendance', (req, res) => {
     excused_days: [...excusedDates].map(([date, reason]) => ({ date, reason })),
     attendance_pct: totalSessions > 0 ? Math.round((1 - totalAbsent / totalSessions) * 100) : 100,
     by_subject: summary,
-    sessions
+    sessions,
+    // סטטוס מול סף הנוכחות (קודש / מסלול) ומכתבים שכבר הופקו
+    attendance_status: attendanceReport.getStudentAttendanceDetails(db, student)
   });
+});
+
+// ?? Attendance report for students (secretary / admin) ????????
+app.get('/api/attendance/students-report', (req, res) => {
+  try {
+    res.json(attendanceReport.buildAttendanceReport(db));
+  } catch (error) {
+    console.error('Attendance report error:', error);
+    res.status(500).json({ error: 'שגיאה בהפקת דוח הנוכחות' });
+  }
+});
+
+app.get('/api/attendance/thresholds', (req, res) => {
+  res.json(attendanceReport.getAttendanceThresholds(db));
+});
+
+app.put('/api/attendance/thresholds', (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'secretary') {
+    return res.status(403).json({ error: 'הרשאה נדרשת' });
+  }
+  try {
+    const thresholds = attendanceReport.saveAttendanceThresholds(db, req.body);
+    logActivity(req.user.id, 'עודכנו ספי הנוכחות (קודש / מסלול)', 'settings', 'attendance_thresholds');
+    res.json(thresholds);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.post('/api/attendance/letters', (req, res) => {
+  if (!getUserPermissions(req.user.role).attendance?.edit) {
+    return res.status(403).json({ error: 'אין לך הרשאת שינוי בנוכחות' });
+  }
+  try {
+    const letter = attendanceReport.issueAttendanceLetter(db, req.body || {}, req.user.name);
+    const student = db.prepare('SELECT name FROM students WHERE id_number = ?').get(letter.id_number);
+    const typeLabel = attendanceReport.LETTER_TYPES[letter.letter_type];
+    logActivity(req.user.id, `הופק ${typeLabel} (${letter.category})`, 'student', letter.id_number, student?.name || '');
+    res.json(letter);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// סוגי חופשה נוספים: תאריך האירוע של כל תלמידה
+app.get('/api/students/:id_number/family-event-dates', (req, res) => {
+  const student = db.prepare('SELECT id_number FROM students WHERE id_number=?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  const dates = getCustomEventDates(db, student.id_number);
+  res.json({
+    events: getFamilyLeaveSettings(db).custom.map(rule => ({
+      id: rule.id, label: rule.label, enabled: rule.enabled, date: dates[rule.id] || null
+    }))
+  });
+});
+
+app.put('/api/students/:id_number/family-event-dates/:eventId', (req, res) => {
+  const student = db.prepare('SELECT id_number, name FROM students WHERE id_number=?').get(req.params.id_number);
+  if (!student) return res.status(404).json({ error: 'תלמידה לא נמצאה' });
+  const rule = getFamilyLeaveSettings(db).custom.find(r => r.id === req.params.eventId);
+  if (!rule) return res.status(404).json({ error: 'סוג החופשה לא נמצא' });
+  try {
+    const date = setCustomEventDate(db, student.id_number, rule.id, req.body?.date ?? null);
+    logActivity(req.user.id, `עודכן תאריך ${rule.label}`, 'student', student.id_number, date || 'הוסר');
+    res.json({ date });
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
 });
 
 // Barcode image for an attendance session slot

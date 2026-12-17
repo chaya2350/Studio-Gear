@@ -19,7 +19,11 @@ days_after: number;
 until_wedding: boolean;
 max_days: number | null;
 }
-type FamilyLeaveSettings = Record<FamilyLeaveEvent, FamilyLeaveRule>;
+interface CustomFamilyLeaveRule extends FamilyLeaveRule {
+id: string;
+label: string;
+}
+type FamilyLeaveSettings = Record<FamilyLeaveEvent, FamilyLeaveRule> & { custom: CustomFamilyLeaveRule[] };
 
 interface UserAccount {
 id: number;
@@ -559,6 +563,35 @@ class="section-tab"
       <p class="import-hint" *ngIf="familyLeave[ev.key].enabled">{{ familyLeaveSummary(ev.key) }}</p>
     </fieldset>
   </ng-container>
+  <ng-container *ngFor="let rule of familyLeave.custom; let i = index">
+    <fieldset class="family-leave-rule">
+      <legend>
+        <label><input type="checkbox" [(ngModel)]="rule.enabled"> {{ rule.label }}</label>
+        <button type="button" class="btn btn-secondary btn-sm" style="margin-inline-start:8px;" (click)="removeCustomFamilyEvent(i)">הסרה</button>
+      </legend>
+      <div class="period-row period-form" *ngIf="rule.enabled">
+        <label class="field-label">ימים לפני
+          <input type="number" min="0" max="120" class="admin-input" [(ngModel)]="rule.days_before">
+        </label>
+        <label class="field-label" *ngIf="!rule.until_wedding">ימים אחרי
+          <input type="number" min="0" max="120" class="admin-input" [(ngModel)]="rule.days_after">
+        </label>
+        <label class="field-label">
+          <span><input type="checkbox" [(ngModel)]="rule.until_wedding"> עד החתונה</span>
+        </label>
+        <label class="field-label">מקסימום ימי היעדרות מאושרים
+          <input type="number" min="1" max="120" class="admin-input" placeholder="ללא הגבלה" [(ngModel)]="rule.max_days">
+        </label>
+      </div>
+      <p class="import-hint" *ngIf="rule.enabled">{{ customFamilyLeaveSummary(rule) }}</p>
+    </fieldset>
+  </ng-container>
+  <div class="period-row period-form" style="margin-bottom:14px;">
+    <label class="field-label">סוג חופשה נוסף
+      <input type="text" maxlength="40" class="admin-input" placeholder="למשל: לידה" [(ngModel)]="newFamilyEventLabel">
+    </label>
+    <button type="button" class="btn btn-secondary" [disabled]="!newFamilyEventLabel.trim()" (click)="addCustomFamilyEvent()">הוספת סוג חופשה</button>
+  </div>
   <button class="btn btn-primary" type="button" [disabled]="savingFamilyLeave()" (click)="saveFamilyLeave()">
     <span *ngIf="savingFamilyLeave()" class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
     <ng-container *ngIf="!savingFamilyLeave()">שמירת הגדרות</ng-container>
@@ -1534,6 +1567,33 @@ familyLeaveSummary(key: FamilyLeaveEvent): string {
   return `${before ? 'מ־' : 'מ'}${start} ועד ${end} — ${limit}.`;
 }
 
+addCustomFamilyEvent() {
+  const label = this.newFamilyEventLabel.trim();
+  if (!label) return;
+  this.familyLeave.custom = [...this.familyLeave.custom, {
+    id: 'custom_' + Date.now().toString(36),
+    label,
+    enabled: true,
+    days_before: 0,
+    days_after: 0,
+    until_wedding: false,
+    max_days: null,
+  }];
+  this.newFamilyEventLabel = '';
+}
+
+removeCustomFamilyEvent(index: number) {
+  this.familyLeave.custom = this.familyLeave.custom.filter((_, i) => i !== index);
+}
+
+customFamilyLeaveSummary(rule: CustomFamilyLeaveRule): string {
+  const before = Number(rule.days_before) || 0;
+  const start = before ? `${before} ימים לפני ${rule.label}` : `יום ${rule.label}`;
+  const end = rule.until_wedding ? 'יום החתונה' : `${Number(rule.days_after) || 0} ימים אחרי ${rule.label}`;
+  const limit = rule.max_days ? `עד ${rule.max_days} ימי היעדרות מאושרים` : 'כל ימי ההיעדרות מאושרים';
+  return `מ־${start} ועד ${end} — ${limit}.`;
+}
+
 saveFamilyLeave() {
   if (this.savingFamilyLeave()) return;
   this.savingFamilyLeave.set(true);
@@ -2204,7 +2264,9 @@ familyLeaveEvents: { key: FamilyLeaveEvent; label: string }[] = [
 familyLeave: FamilyLeaveSettings = {
   wedding: { enabled: false, days_before: 7, days_after: 7, until_wedding: false, max_days: null },
   engagement: { enabled: false, days_before: 0, days_after: 6, until_wedding: false, max_days: 2 },
+  custom: [],
 };
+newFamilyEventLabel = '';
 savingFamilyLeave = signal(false);
 familyLeaveMessage = signal('');
 familyLeaveError = signal('');

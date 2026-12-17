@@ -667,6 +667,40 @@ type="checkbox"
 <ng-template #noAttendance>
   <p class="req-note">עדיין לא נרשמה נוכחות לתלמידה זו.</p>
 </ng-template>
+
+<!-- סטטוס מול סף הנוכחות -->
+<div class="att-status-row" *ngIf="att.attendance_status as st" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:14px;">
+  <div *ngFor="let cat of ['קודש', 'מסלול']" class="att-st-item" [ngClass]="'att-st-' + st.categories[cat].status" style="flex:1;min-width:200px;border:1px solid #e5e7eb;border-radius:10px;padding:12px;">
+    <strong>{{ cat }}</strong>
+    <div>
+      <span *ngIf="st.categories[cat].pct !== null; else noCategoryData">{{ st.categories[cat].pct }}% (סף {{ st.categories[cat].min_pct }}%)</span>
+      <ng-template #noCategoryData><span>אין נתונים</span></ng-template>
+    </div>
+    <small>{{ attendanceStatusLabel(st.categories[cat].status) }}</small>
+  </div>
+
+  <div style="flex-basis:100%;">
+    <strong>מכתבים שהופקו</strong>
+    <ul *ngIf="st.letters?.length; else noLetters" style="margin:6px 0 0;padding-inline-start:20px;">
+      <li *ngFor="let l of st.letters">
+        {{ l.letter_type === 'warning' ? 'מכתב התרעה' : 'מכתב נזיפה' }} · {{ l.category }}
+        <span *ngIf="l.pct_at_issue !== null">({{ l.pct_at_issue }}%)</span>
+        · {{ l.issued_at | slice:0:10 }}
+        <span *ngIf="l.issued_by_name">· הופק על ידי {{ l.issued_by_name }}</span>
+      </li>
+    </ul>
+    <ng-template #noLetters><p class="req-note">לא הופקו מכתבים לתלמידה זו.</p></ng-template>
+  </div>
+</div>
+</div>
+
+<div class="card" *ngIf="familyEvents().length" style="margin-top:20px;">
+  <div class="section-title">💍 אירועים משפחתיים</div>
+  <p class="req-note">תאריכי אירועים לסוגי החופשה שהוגדרו בהגדרות המערכת. לפי התאריך נקבעות היעדרויות מאושרות.</p>
+  <div *ngFor="let ev of familyEvents()" style="display:flex;gap:10px;align-items:center;margin-top:8px;">
+    <span style="min-width:140px;">{{ ev.label }}</span>
+    <input type="date" [ngModel]="ev.date" [ngModelOptions]="{ standalone: true }" (ngModelChange)="saveFamilyEventDate(ev, $event)">
+  </div>
 </div>
 
 <div class="card student-timeline-card">
@@ -1766,7 +1800,26 @@ saveColorPrint() {
   });
 }
 
+familyEvents = signal<{ id: string; label: string; enabled: boolean; date: string | null }[]>([]);
+
+loadFamilyEvents(id_number: string) {
+this.api.getStudentFamilyEventDates(id_number).subscribe({
+next: res => this.familyEvents.set(res.events.filter(ev => ev.enabled || ev.date)),
+error: () => this.familyEvents.set([])
+});
+}
+
+saveFamilyEventDate(ev: { id: string }, value: string | null) {
+const id_number = this.student()?.id_number;
+if (!id_number) return;
+this.api.saveStudentFamilyEventDate(id_number, ev.id, value || null).subscribe({
+next: () => this.loadFamilyEvents(id_number),
+error: () => this.loadFamilyEvents(id_number)
+});
+}
+
 loadAttendance(id_number: string) {
+this.loadFamilyEvents(id_number);
 this.api.getStudentAttendance(id_number).subscribe({
 next: att => this.attendance.set(att),
 error: () => {
@@ -1778,6 +1831,11 @@ error: () => {
 
 private gradeCategory(exam: any): 'קודש' | 'מסלול' {
 return exam.track ? 'מסלול' : 'קודש';
+}
+
+attendanceStatusLabel(status: string): string {
+const labels: Record<string, string> = { exceeded: 'מתחת לסף הנוכחות', near: 'קרוב לסף הנוכחות', ok: 'תקין', none: 'אין נתונים' };
+return labels[status] ?? '';
 }
 
 excusedDaysLabel(days: { date: string; reason: string }[]): string {

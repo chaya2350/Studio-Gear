@@ -55,6 +55,7 @@ const apiRoutes = [
   [/^\/loans(?:\/|$)/, 'loans'],
   [/^\/laptops(?:\/|$)/, 'loans'],
   [/^\/fees(?:\/|$)/, 'fees'],
+  [/^\/kiosk(?:\/|$)/, 'equipment'],
   [/^\/messages(?:\/|$)/, 'messages'],
   [/^\/tasks(?:\/|$)/, 'messages'],
   [/^\/pages(?:\/|$)/, 'pages'],
@@ -102,6 +103,9 @@ function getApiPermission(pathname, method) {
     return { feature: 'students', action: 'delete' };
   }
   if (/^\/attendance\/sessions\/[^/]+\/(absent|late|lock)\/?$/.test(pathname) && method === 'POST') {
+    return { feature: 'attendance', action: 'edit' };
+  }
+  if (/^\/attendance\/letters\/?$/.test(pathname) && method === 'POST') {
     return { feature: 'attendance', action: 'edit' };
   }
   const route = apiRoutes.find(([pattern]) => pattern.test(pathname));
