@@ -481,7 +481,7 @@ import { DomSanitizer } from '@angular/platform-browser';
 
         <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" class="app-footer">
           <div class="footer-brands">
-            <app-brand-logo [size]="28" />
+            <app-brand-logo [size]="32" />
             <span class="footer-by">מבית</span>
             <img src="/MCP.png" alt="MCP" class="footer-logo" />
           </div>

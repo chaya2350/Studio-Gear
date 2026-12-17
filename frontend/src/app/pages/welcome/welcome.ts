@@ -33,8 +33,12 @@ interface ModuleGuide {
     <div class="welcome" dir="rtl">
       <header class="welcome-nav">
         <a routerLink="/welcome" class="welcome-brand">
-          <img src="/logo.png" [alt]="'לוגו ' + brand.shortName()" />
-          <span>{{ brand.shortName() }}</span>
+          <app-brand-logo [size]="34" />
+          <span class="welcome-sep" aria-hidden="true"></span>
+          <span class="welcome-seminar">
+            <img src="/logo.png" alt="" />
+            <span>{{ brand.shortName() }}</span>
+          </span>
         </a>
         <nav class="welcome-nav-links" aria-label="ניווט בדף">
           <a href="#features">מה במערכת</a>
@@ -190,7 +194,9 @@ interface ModuleGuide {
       border-bottom: 1px solid var(--border, #e2e8f0);
     }
     .welcome-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; }
-    .welcome-brand img { height: 36px; width: auto; }
+    .welcome-sep { width: 1px; height: 30px; background: var(--brand-border, #e5eaf1); }
+    .welcome-seminar { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--brand-ink, #0f2b36); }
+    .welcome-seminar img { height: 30px; width: auto; }
     .welcome-nav-links { display: flex; gap: 20px; margin-inline-start: auto; }
     .welcome-nav-links a { text-decoration: none; font-weight: 600; font-size: 0.92rem; color: var(--text-muted, #64748b); }
     .welcome-nav-links a:hover { color: var(--primary, #0d9488); }
