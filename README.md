@@ -262,6 +262,10 @@ cd frontend && npm run build  # בדיקת בנייה של הממשק
 
 **סמינר בקליק** · מערכת ניהול לסמינרים
 
-כל הזכויות שמורות © M & C
+---
+
+© 2025 MCP Smart Code · כל הזכויות שמורות
+
+<a href="mailto:mcpsmartcode@gmail.com">mcpsmartcode@gmail.com</a>
 
 </div>

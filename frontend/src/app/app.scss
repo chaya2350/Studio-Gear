@@ -29,6 +29,19 @@
   letter-spacing: 0.6px;
 }
 
+.footer-copy {
+  font-size: 0.72rem;
+  color: var(--text-muted, #64748b);
+}
+
+.footer-email {
+  font-size: 0.7rem;
+  color: var(--primary, #0B7F78);
+  text-decoration: none;
+  opacity: 0.8;
+  &:hover { opacity: 1; text-decoration: underline; }
+}
+
 .encouragement-toast {
   position: fixed;
   bottom: 84px;
