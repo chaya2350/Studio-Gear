@@ -7,6 +7,8 @@ export const authGuard: CanActivateFn = async (_route, state) => {
   const router = inject(Router);
   const user = await auth.loadUser();
   if (!user) {
+    // משתמש דמו שזמן ההתנסות שלו נגמר רואה את מסך הסיום
+    if (auth.demoExpired()) return router.createUrlTree(['/demo-ended']);
     // מבקר שלא מחובר תמיד מופנה לדף הנחיתה; הכניסה למערכת נעשית משם.
     return router.createUrlTree(['/welcome']);
   }

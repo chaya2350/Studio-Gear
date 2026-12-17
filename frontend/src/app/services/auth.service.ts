@@ -14,6 +14,9 @@ export interface AuthUser {
   role_name?: string;
   coordinator_track?: string;
   permissions?: Record<string, Record<PermissionAction, boolean>>;
+  // פרויקט דמו
+  is_demo_owner?: boolean;
+  demo_expires_at?: string | null;
 }
 
 export interface GoogleAuthConfiguration {
@@ -48,6 +51,8 @@ export interface PermissionsConfiguration {
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   readonly user = signal<AuthUser | null>(null);
+  // פרויקט דמו: השרת החזיר שזמן ההתנסות נגמר
+  readonly demoExpired = signal(false);
   private loadRequest: Promise<AuthUser | null> | null = null;
 
   constructor(private http: HttpClient) {}
@@ -76,7 +81,7 @@ export class AuthService {
           .get<AuthUser>('/api/auth/me')
           .pipe(
             catchError((error: HttpErrorResponse) =>
-              error.status === 401 ? of(null) : throwError(() => error),
+              error.status === 401 || error.error?.code === 'demo_expired' ? of(null) : throwError(() => error),
             ),
           ),
       )

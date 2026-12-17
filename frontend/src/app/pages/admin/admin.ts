@@ -969,16 +969,26 @@ class="section-tab"
 </div>
 `,
 styles: [`
-.section-tabs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
-.section-tab {
-display: flex; align-items: center; gap: 8px; padding: 12px 22px; cursor: pointer;
-background: var(--surface); border: 1.5px solid var(--border); border-radius: var(--radius-sm);
-font: inherit; font-weight: 700; color: var(--text-muted); box-shadow: var(--shadow-xs);
-transition: all var(--transition);
+:host { display: block; max-width: 1120px; margin-inline: auto; }
+.page-header { padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+/* פס לשוניות אחד ומסודר במקום כפתורים נפרדים */
+.section-tabs {
+display: flex; gap: 4px; padding: 6px; margin-bottom: 24px; overflow-x: auto;
+background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-xs);
+position: sticky; top: 64px; z-index: 5;
 }
-.section-tab:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
-.section-tab.active { background: var(--grad-primary); border-color: transparent; color: #fff; box-shadow: var(--shadow-primary); }
-.tab-icon { font-size: 1.15rem; }
+.section-tab {
+flex: 1 0 auto; display: flex; align-items: center; justify-content: center; gap: 8px;
+padding: 10px 18px; cursor: pointer; white-space: nowrap;
+background: transparent; border: 0; border-radius: 10px;
+font: inherit; font-weight: 700; color: var(--text-muted);
+transition: background var(--transition), color var(--transition);
+}
+.section-tab:hover { color: var(--primary); background: var(--primary-light); }
+.section-tab.active { background: var(--grad-primary); color: #fff; box-shadow: var(--shadow-primary); }
+.tab-icon { font-size: 1.05rem; }
+.tab-icon:empty { display: none; }
+.users-tab, .user-management { max-width: none; }
 .upload-area {
 border: 2px dashed var(--border); border-radius: var(--radius); padding: 40px 20px;
 text-align: center; cursor: pointer; transition: all var(--transition);

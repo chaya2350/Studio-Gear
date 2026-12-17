@@ -7,7 +7,7 @@ import { ApiService, SavedPaymentCard } from '../../services/api.service';
 import { PaymentCardDialogComponent } from '../../components/payment-card-dialog/payment-card-dialog';
 import { loanMayCharge } from '../../utils/payment-message';
 
-type KioskStep = 'id' | 'student' | 'select-equipment' | 'confirm' | 'success';
+type KioskStep = 'id' | 'student' | 'select-equipment' | 'confirm' | 'success' | 'approval' | 'approval-success';
 
 interface KioskEquipment {
   id: number;
@@ -93,12 +93,88 @@ interface KioskEquipment {
                 <span>יש לך {{ (student()?.loans || []).filter(l => !l.actual_return).length }} פריטי ציוד בחוץ</span>
               </div>
             }
+            <div class="my-approvals">
+              <div class="my-approvals-title">האישורים שלי</div>
+              @if (myApprovals().length === 0) {
+                <p class="my-approvals-empty">עדיין אין לך בקשות לאישורים</p>
+              }
+              @for (a of myApprovals(); track a.id) {
+                <div class="my-approval-row">
+                  <span class="my-approval-name">{{ a.approval_type_name }}</span>
+                  <span class="my-approval-date">{{ a.created_at.slice(0, 10) }}</span>
+                  <span class="my-approval-status" [class]="'st-' + a.status">{{ statusLabel(a.status) }}</span>
+                </div>
+              }
+            </div>
             <div class="step-actions">
               <button class="kiosk-btn kiosk-btn--primary" (click)="goToEquipment()">
                 השאלת ציוד ←
               </button>
+              <button class="kiosk-btn kiosk-btn--primary kiosk-btn--approval" (click)="goToApproval()">
+                בקשת אישור ←
+              </button>
               <button class="kiosk-btn kiosk-btn--ghost" (click)="reset()">
                 חזרה
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- Step: Approval request -->
+      @if (!isIdle() && step() === 'approval') {
+        <div class="step-container">
+          <div class="step-card step-card--wide">
+            <span class="step-icon"></span>
+            <h2 class="step-title">בקשת אישור</h2>
+            <p class="step-sub">{{ student()?.name }} · הבקשה תעבור למזכירות לטיפול</p>
+            <div class="approval-form">
+              <label class="approval-label" for="kiosk-approval-type">איזה אישור את צריכה?</label>
+              <select id="kiosk-approval-type" class="kiosk-input kiosk-input--sm" [(ngModel)]="approvalTypeId">
+                <option [ngValue]="null" disabled>בחרי סוג אישור</option>
+                @for (t of approvalTypes(); track t.id) {
+                  <option [ngValue]="t.id">{{ t.name }}</option>
+                }
+                <option [ngValue]="OTHER_APPROVAL">אחר</option>
+              </select>
+              @if (approvalTypeId === OTHER_APPROVAL) {
+                <input class="kiosk-input kiosk-input--sm" [(ngModel)]="approvalOther" maxlength="80"
+                       placeholder="כתבי איזה אישור">
+              }
+              <label class="approval-label" for="kiosk-approval-reason">למה צריך את האישור?</label>
+              <input id="kiosk-approval-reason" class="kiosk-input kiosk-input--sm" [(ngModel)]="approvalReason"
+                     maxlength="150" placeholder="לדוגמה: להגשה לביטוח לאומי">
+              <label class="approval-label" for="kiosk-approval-notes">הערות <span class="optional">(לא חובה)</span></label>
+              <textarea id="kiosk-approval-notes" class="kiosk-input kiosk-input--sm approval-notes" [(ngModel)]="approvalNotes"
+                        maxlength="200" rows="3" placeholder="משהו שחשוב שהמזכירות תדע"></textarea>
+            </div>
+            @if (approvalError()) {
+              <p class="step-error">{{ approvalError() }}</p>
+            }
+            <div class="step-actions">
+              <button class="kiosk-btn kiosk-btn--primary" [disabled]="submitting()" (click)="submitApproval()">
+                {{ submitting() ? 'שולחת...' : 'שליחת הבקשה' }}
+              </button>
+              <button class="kiosk-btn kiosk-btn--ghost" (click)="step.set('student')">
+                חזרה
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (!isIdle() && step() === 'approval-success') {
+        <div class="step-container">
+          <div class="step-card">
+            <span class="step-icon"></span>
+            <h2 class="step-title">הבקשה נשלחה!</h2>
+            <p class="step-sub">המזכירות תטפל בבקשה, והאישור יחכה לך במזכירות כשיהיה מוכן.</p>
+            <div class="step-actions">
+              <button class="kiosk-btn kiosk-btn--primary" (click)="step.set('student')">
+                לאישורים שלי
+              </button>
+              <button class="kiosk-btn kiosk-btn--ghost" (click)="reset()">
+                סיום
               </button>
             </div>
           </div>
@@ -470,6 +546,37 @@ interface KioskEquipment {
       &:focus { border-color: #0d9488; box-shadow: 0 0 0 4px rgba(13,148,136,0.15); }
       &::placeholder { color: rgba(255,255,255,0.15); letter-spacing: 2px; font-size: 1.1rem; }
     }
+    .kiosk-btn--approval { background: linear-gradient(135deg, #7c3aed, #4f46e5); }
+    .my-approvals {
+      width: 100%; margin: 4px 0 16px; padding: 12px 14px; text-align: right;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px;
+    }
+    .my-approvals-title { font-weight: 800; color: #f1f5f9; margin-bottom: 8px; }
+    .my-approvals-empty { margin: 0; color: #94a3b8; font-size: 0.9rem; }
+    .my-approval-row {
+      display: flex; align-items: center; gap: 10px; padding: 7px 0;
+      border-top: 1px solid rgba(255,255,255,0.08); color: #e2e8f0; font-size: 0.92rem;
+    }
+    .my-approval-row:first-of-type { border-top: 0; }
+    .my-approval-name { flex: 1; font-weight: 600; }
+    .my-approval-date { color: #94a3b8; font-size: 0.8rem; direction: ltr; }
+    .my-approval-status { padding: 3px 10px; border-radius: 20px; font-size: 0.78rem; font-weight: 700; }
+    .st-pending { background: rgba(245,158,11,0.18); color: #fcd34d; }
+    .st-approved { background: rgba(59,130,246,0.18); color: #93c5fd; }
+    .st-issued { background: rgba(16,185,129,0.18); color: #6ee7b7; }
+    .st-rejected { background: rgba(239,68,68,0.18); color: #fca5a5; }
+    .approval-form { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: right; }
+    .approval-label { font-weight: 700; font-size: 0.95rem; margin-top: 6px; }
+    .approval-label .optional { font-weight: 400; opacity: 0.7; }
+    .approval-notes { resize: vertical; min-height: 80px; font-family: inherit; }
+    .kiosk-btn--secondary {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.3);
+      color: #f1f5f9;
+    }
+    .kiosk-btn--secondary:hover { background: rgba(255,255,255,0.18); }
+    .approval-label { color: #e2e8f0; }
+
     .kiosk-input--sm {
       height: 44px;
       font-size: 1rem;
@@ -908,7 +1015,7 @@ export class KioskComponent implements OnInit, OnDestroy {
     if (!id) return;
     this.lookupError.set('');
     this.http.get<any>(`/api/students/${id}`).subscribe({
-      next: s => { this.student.set(s); this.step.set('student'); },
+      next: s => { this.student.set(s); this.loadMyApprovals(s.id_number); this.step.set('student'); },
       error: () => this.lookupError.set('תעודת הזהות לא נמצאה במערכת'),
     });
   }
@@ -1008,6 +1115,73 @@ export class KioskComponent implements OnInit, OnDestroy {
     } else {
       this.step.set('success');
     }
+  }
+
+  // ── בקשת אישור מהקיוסק ──
+  readonly OTHER_APPROVAL = -1;
+  approvalTypes = signal<{ id: number; name: string }[]>([]);
+  approvalTypeId: number | null = null;
+  approvalOther = '';
+  approvalReason = '';
+  approvalNotes = '';
+  approvalError = signal('');
+
+  myApprovals = signal<{ id: number; approval_type_name: string; status: string; created_at: string }[]>([]);
+
+  loadMyApprovals(idNumber: string) {
+    this.myApprovals.set([]);
+    this.http.get<{ rows: any[] }>('/api/approval-requests', { params: { student_id: idNumber, per_page: 6 } }).subscribe({
+      next: res => this.myApprovals.set(res.rows || []),
+      error: () => this.myApprovals.set([]),
+    });
+  }
+
+  statusLabel(status: string): string {
+    return ({ pending: 'ממתין לטיפול', approved: 'אושר', issued: 'מוכן לאיסוף', rejected: 'נדחה' } as Record<string, string>)[status] || status;
+  }
+
+  goToApproval() {
+    this.approvalTypeId = null;
+    this.approvalOther = '';
+    this.approvalReason = '';
+    this.approvalNotes = '';
+    this.approvalError.set('');
+    this.http.get<{ id: number; name: string }[]>('/api/approval-types').subscribe({
+      next: types => this.approvalTypes.set(types),
+      error: () => this.approvalError.set('לא ניתן לטעון את סוגי האישורים כרגע'),
+    });
+    this.step.set('approval');
+  }
+
+  submitApproval() {
+    const student = this.student();
+    if (!student || this.submitting()) return;
+    const isOther = this.approvalTypeId === this.OTHER_APPROVAL;
+    if (this.approvalTypeId === null) { this.approvalError.set('יש לבחור איזה אישור'); return; }
+    if (isOther && !this.approvalOther.trim()) { this.approvalError.set('יש לכתוב איזה אישור'); return; }
+    if (!this.approvalReason.trim()) { this.approvalError.set('יש לכתוב למה צריך את האישור'); return; }
+    // "אחר" נשמר כ"אישור כללי", והשם שהתלמידה כתבה נכנס להערה
+    const typeId = isOther
+      ? (this.approvalTypes().find(t => t.name === 'אישור כללי') || this.approvalTypes()[0])?.id
+      : this.approvalTypeId;
+    if (!typeId) { this.approvalError.set('לא הוגדרו סוגי אישורים במערכת'); return; }
+    const parts = ['בקשה מהקיוסק'];
+    if (isOther) parts.push(`אישור מבוקש: ${this.approvalOther.trim()}`);
+    parts.push(`סיבה: ${this.approvalReason.trim()}`);
+    if (this.approvalNotes.trim()) parts.push(`הערות: ${this.approvalNotes.trim()}`);
+    this.submitting.set(true);
+    this.approvalError.set('');
+    this.http.post('/api/approval-requests', {
+      approval_type_id: typeId,
+      student_id_number: student.id_number,
+      requester_note: parts.join(' · '),
+    }).subscribe({
+      next: () => { this.submitting.set(false); this.loadMyApprovals(student.id_number); this.step.set('approval-success'); },
+      error: err => {
+        this.submitting.set(false);
+        this.approvalError.set(err?.error?.error || 'שליחת הבקשה נכשלה, נסי שוב');
+      },
+    });
   }
 
   reset() {

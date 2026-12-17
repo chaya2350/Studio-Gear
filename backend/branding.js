@@ -42,13 +42,19 @@ const isDemoMode = (env = process.env) => ['1', 'true'].includes(String(env.DEMO
 
 // מה שהממשק צריך לדעת (ציבורי, בלי נתיבים בשרת)
 function publicBranding(branding, demo = isDemoMode()) {
-  return {
+  const info = {
     name: branding.name,
     shortName: branding.shortName,
     fullName: branding.fullName,
     samples: branding.samples,
     demo
   };
+  // בדמו פרטי הכניסה של משתמשת הדמו גלויים לכולם וממולאים מראש במסך הכניסה
+  if (demo) {
+    const { DEMO_EMAIL, DEMO_PASSWORD } = require('./demo-seed');
+    info.demoLogin = { email: DEMO_EMAIL, password: DEMO_PASSWORD };
+  }
+  return info;
 }
 
 let cached = null;

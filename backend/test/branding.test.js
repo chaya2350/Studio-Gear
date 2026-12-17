@@ -30,8 +30,9 @@ test('demo mode is off unless DEMO_MODE is set', () => {
   assert.equal(isDemoMode({}), false);
   assert.equal(isDemoMode({ DEMO_MODE: '1' }), true);
   assert.equal(isDemoMode({ DEMO_MODE: 'true' }), true);
-  const info = publicBranding(loadBranding({ SEMINAR: 'demo' }), true);
-  assert.deepEqual(Object.keys(info).sort(), ['demo', 'fullName', 'name', 'samples', 'shortName']);
+  const seminar = loadBranding({ SEMINAR: 'demo' });
+  assert.deepEqual(Object.keys(publicBranding(seminar, false)).sort(), ['demo', 'fullName', 'name', 'samples', 'shortName']);
+  assert.ok(publicBranding(seminar, true).demoLogin.email);
 });
 
 // הקוד המשותף לא מזכיר סמינר מסוים: שם, סמל מוסד וכו' מגיעים רק מתיקיית הסמינר

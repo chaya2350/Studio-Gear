@@ -8,6 +8,8 @@ export interface Branding {
   fullName: string;
   samples: string[];
   demo: boolean;
+  /** בדמו בלבד: פרטי הכניסה של משתמשת הדמו, שממולאים מראש */
+  demoLogin?: { email: string; password: string };
 }
 
 const FALLBACK: Branding = { name: 'הסמינר', shortName: 'הסמינר', fullName: 'הסמינר', samples: [], demo: false };
