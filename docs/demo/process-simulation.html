@@ -235,6 +235,7 @@
       <button id="toggle">השהה</button>
       <button id="restart">מההתחלה</button>
       <button id="next">הבא</button>
+      <button id="to-kiosk" title="מעבר למסך הקיוסק">חזרה לקיוסק</button>
     </div>
   </div>
   <div class="cap-text" id="cap"></div>
@@ -735,6 +736,9 @@
   document.getElementById('prev').onclick = () => goTo(idx - 1);
   document.getElementById('next').onclick = () => goTo(idx + 1);
   document.getElementById('restart').onclick = () => goTo(idx);
+  // חזרה לקיוסק: בשרת (http/https) נתיב יחסי; מקובץ מקומי (file://) נשתמש בשרת הפיתוח המקומי
+  const KIOSK_URL = location.protocol.startsWith('http') ? '/kiosk' : 'http://localhost:3000/kiosk';
+  document.getElementById('to-kiosk').onclick = () => { location.href = KIOSK_URL; };
   toggleBtn.onclick = () => { paused = !paused; updateChrome(); };
   document.addEventListener('keydown', e => {
     if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); toggleBtn.click(); }
