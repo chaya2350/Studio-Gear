@@ -29,8 +29,9 @@ interface OnlineUser {
 }
 
 interface DashboardStats {
-  overdueLoans?: number;
-  activeLoans?: number;
+  attendancePercent?: number | null;
+  attendanceSessions?: number;
+  lessonsThisWeek?: number;
   unreadMessages?: number;
   totalStudents?: number;
 }
@@ -74,14 +75,14 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
       </div>
 
       <div class="hero-metrics">
-        <a *ngIf="auth.hasPermission('loans')" routerLink="/loans" class="metric" [class.metric--warn]="(stats()?.overdueLoans ?? 0) > 0">
-          <span class="metric-number">{{ displayedStats().overdueLoans ?? '—' }}</span>
-          <span class="metric-label">איחורים</span>
+        <a *ngIf="auth.hasPermission('attendance')" routerLink="/attendance/scan" class="metric" [class.metric--warn]="(stats()?.attendancePercent ?? 100) < 80">
+          <span class="metric-number">{{ displayedStats().attendancePercent !== null ? displayedStats().attendancePercent + '%' : '—' }}</span>
+          <span class="metric-label">נוכחות השבוע</span>
           <span class="metric-line"></span>
         </a>
-        <a *ngIf="auth.hasPermission('loans')" routerLink="/loans" class="metric">
-          <span class="metric-number">{{ displayedStats().activeLoans ?? '—' }}</span>
-          <span class="metric-label">השאלות פעילות</span>
+        <a *ngIf="auth.hasPermission('schedule')" routerLink="/schedule" class="metric">
+          <span class="metric-number">{{ displayedStats().lessonsThisWeek ?? '—' }}</span>
+          <span class="metric-label">שיעורים השבוע</span>
           <span class="metric-line"></span>
         </a>
         <a *ngIf="auth.hasPermission('messages')" routerLink="/messages" class="metric" [class.metric--info]="(stats()?.unreadMessages ?? 0) > 0">
@@ -1062,8 +1063,8 @@ export class HomeComponent implements OnInit, OnDestroy {
   readonly tasks         = signal<Task[]>([]);
   readonly events        = signal<CalendarEvent[]>([]);
   readonly stats         = signal<DashboardStats | null>(null);
-  readonly displayedStats = signal<{ overdueLoans: number | null; activeLoans: number | null; unreadMessages: number | null; totalStudents: number | null }>({
-    overdueLoans: null, activeLoans: null, unreadMessages: null, totalStudents: null,
+  readonly displayedStats = signal<{ attendancePercent: number | null; attendanceSessions: number | null; lessonsThisWeek: number | null; unreadMessages: number | null; totalStudents: number | null }>({
+    attendancePercent: null, attendanceSessions: null, lessonsThisWeek: null, unreadMessages: null, totalStudents: null,
   });
   readonly customizeOpen = signal(false);
   readonly toastVisible  = signal(false);
@@ -1286,33 +1287,33 @@ export class HomeComponent implements OnInit, OnDestroy {
     this.http.get<{ activeLoans: number; overdueLoans: number; unreadMessages: number; totalStudents: number }>('/api/stats').subscribe({
       next: d => {
         this.stats.set({
-          activeLoans:    d.activeLoans,
-          overdueLoans:   d.overdueLoans,
-          unreadMessages: d.unreadMessages,
-          totalStudents:  d.totalStudents,
+          attendancePercent: d.attendancePercent ?? null,
+          attendanceSessions: d.attendanceSessions ?? 0,
+          lessonsThisWeek:  d.lessonsThisWeek ?? 0,
+          unreadMessages: d.unreadMessages ?? 0,
+          totalStudents:  d.totalStudents ?? 0,
         });
         const m = this.modules;
         const msg = m.find(x => x.link === '/messages');
-        const eq  = m.find(x => x.link === '/equipment');
         if (msg && this.auth.hasPermission('messages')) msg.badge = d.unreadMessages ?? 0;
-        if (eq && this.auth.hasPermission('loans')) eq.badge = d.overdueLoans ?? 0;
 
-        // Count-up animation for each metric
-        this.animateCountUp('overdueLoans',   d.overdueLoans   ?? 0);
-        this.animateCountUp('activeLoans',    d.activeLoans    ?? 0);
+        this.animateCountUp('attendanceSessions', d.attendanceSessions ?? 0);
+        this.animateCountUp('lessonsThisWeek',  d.lessonsThisWeek  ?? 0);
         this.animateCountUp('unreadMessages', d.unreadMessages ?? 0);
         this.animateCountUp('totalStudents',  d.totalStudents  ?? 0);
+        // אחוז נוכחות לא עובר count-up רגיל אלא מציג ישירות
+        this.displayedStats.update(s => ({ ...s, attendancePercent: d.attendancePercent ?? null }));
       },
       error: () => {
-        this.stats.set({ activeLoans: 0, overdueLoans: 0, unreadMessages: 0, totalStudents: 0 });
-        this.displayedStats.set({ overdueLoans: 0, activeLoans: 0, unreadMessages: 0, totalStudents: 0 });
+        this.stats.set({ attendancePercent: null, attendanceSessions: 0, lessonsThisWeek: 0, unreadMessages: 0, totalStudents: 0 });
+        this.displayedStats.set({ attendancePercent: null, attendanceSessions: 0, lessonsThisWeek: 0, unreadMessages: 0, totalStudents: 0 });
       }
     });
   }
 
   private animateCountUp(key: keyof typeof this._countUpTimers, target: number): void {
     clearInterval(this._countUpTimers[key]);
-    const duration = Math.min(900, 300 + target * 8); // faster for small numbers
+    const duration = Math.min(900, 300 + target * 8);
     const steps    = 28;
     const interval = duration / steps;
     let current    = 0;

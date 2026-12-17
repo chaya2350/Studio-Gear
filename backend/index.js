@@ -1363,28 +1363,50 @@ app.get('/api/messages/group/:group_id/recipients', (req, res) => {
 // ?? Dashboard stats — endpoint ייעודי לדשבורד (קריאה אחת במקום 4) ??
 app.get('/api/stats', (req, res) => {
   const permissions = getUserPermissions(req.user.role);
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayInIsrael();
+  const weekStart = getWeekStart(today);
+  const weekEnd = addDays(weekStart, 4);
   const stats = {};
-  if (permissions.loans?.view) {
-    stats.activeLoans = db.prepare(`
-    SELECT COUNT(*) AS c FROM loans l
-    JOIN equipment e ON e.id = l.equipment_id
-    WHERE l.actual_return IS NULL AND l.loan_date <= ?
-      AND NOT (e.category = 'מצלמות אישיות' OR (e.category = 'ציוד צילום' AND e.subcategory = 'מצלמות אישיות'))
-    `).get(today).c;
-    stats.overdueLoans = db.prepare(`
-    SELECT COUNT(*) AS c FROM loans l
-    JOIN equipment e ON e.id = l.equipment_id
-    WHERE l.actual_return IS NULL AND l.loan_date <= ? AND l.expected_return < ?
-      AND NOT (e.category = 'מצלמות אישיות' OR (e.category = 'ציוד צילום' AND e.subcategory = 'מצלמות אישיות'))
-    `).get(today, today).c;
+
+  if (permissions.students?.view) {
+    stats.totalStudents = db.prepare("SELECT COUNT(*) AS c FROM students WHERE year != 'בוגרות' OR year IS NULL").get().c;
   }
+
   if (permissions.messages?.view) {
     stats.unreadMessages = db.prepare(
       'SELECT COUNT(*) AS c FROM messages WHERE recipient_id = ? AND read_at IS NULL'
     ).get(req.user.id).c;
   }
-  if (permissions.students?.view) stats.totalStudents = db.prepare('SELECT COUNT(*) AS c FROM students').get().c;
+
+  if (permissions.schedule?.view) {
+    // שיעורים השבוע (כיתות + מסלולים)
+    stats.lessonsThisWeek = db.prepare(
+      'SELECT COUNT(*) AS c FROM schedule_slots WHERE week_start = ?'
+    ).get(weekStart).c;
+    const trackLessons = db.prepare(
+      'SELECT COUNT(*) AS c FROM track_schedule_slots'
+    ).get().c;
+    stats.lessonsThisWeek += trackLessons;
+  }
+
+  if (permissions.attendance?.view) {
+    // אחוז נוכחות השבוע
+    const totalRecords = db.prepare(`
+      SELECT COUNT(*) AS c FROM attendance_records ar
+      JOIN attendance_sessions s ON s.id = ar.session_id
+      WHERE s.lesson_date >= ? AND s.lesson_date <= ?
+    `).get(weekStart, weekEnd).c;
+    const presentRecords = db.prepare(`
+      SELECT COUNT(*) AS c FROM attendance_records ar
+      JOIN attendance_sessions s ON s.id = ar.session_id
+      WHERE s.lesson_date >= ? AND s.lesson_date <= ? AND ar.status = 'present'
+    `).get(weekStart, weekEnd).c;
+    stats.attendancePercent = totalRecords > 0 ? Math.round(presentRecords / totalRecords * 100) : null;
+    stats.attendanceSessions = db.prepare(
+      'SELECT COUNT(*) AS c FROM attendance_sessions WHERE lesson_date >= ? AND lesson_date <= ?'
+    ).get(weekStart, weekEnd).c;
+  }
+
   res.json(stats);
 });
 
