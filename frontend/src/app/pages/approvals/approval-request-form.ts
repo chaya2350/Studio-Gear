@@ -114,7 +114,7 @@ import { toStudyYear } from './study-year';
         <div class="doc-title">{{ selectedType()!.name }}</div>
         <div class="doc-body" [innerHTML]="previewHtml()"></div>
         <div class="doc-sig">
-          <div class="sig-name">{{ selectedType()!.signature === 'principal' ? 'המנהלת' : 'המזכירות' }}</div>
+          <div class="sig-name" *ngFor="let signer of selectedType()!.signers || []">{{ signer.title }}</div>
         </div>
       </div>
     </div>
@@ -237,7 +237,7 @@ import { toStudyYear } from './study-year';
 .doc-body { font-size: 0.78rem; line-height: 1.6; color: #1a1a1a; }
 .doc-body p { margin: 0 0 2px; }
 .doc-sig { margin-top: 20px; text-align: center; }
-.sig-name { font-size: 0.72rem; color: #555; border-top: 1px solid #ccc; display: inline-block; padding-top: 4px; min-width: 80px; }
+.sig-name { font-size: 0.72rem; color: #555; border-top: 1px solid #ccc; display: inline-block; padding-top: 4px; min-width: 80px; margin: 0 6px; }
 
 .workflow-info { margin-top: 18px; }
 .workflow-info h4 { font-size: 0.9rem; margin: 0 0 12px; color: var(--text-muted); }

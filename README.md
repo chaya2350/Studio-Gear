@@ -140,7 +140,7 @@ cd frontend
 ng serve
 ```
 
-> 💡 ב-Windows אפשר להריץ את שניהם יחד מתיקיית השורש: `npm run dev`
+> 💡 אפשר להריץ את שניהם יחד מתיקיית השורש: `npm run dev` (עובד ב-Windows, Mac ו-Linux. Ctrl+C עוצר את שניהם)
 
 ### הרצה עם Docker
 

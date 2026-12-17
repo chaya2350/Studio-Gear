@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
 export class PushNotificationService {
-  private readonly base = 'http://localhost:3000/api/push';
+  private readonly base = '/api/push';
   
   supported = signal(false);
   permission = signal<NotificationPermission>('default');
