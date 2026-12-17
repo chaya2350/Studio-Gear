@@ -4434,7 +4434,7 @@ const examCols = db.prepare('PRAGMA table_info(exams)').all().map((c) => c.name)
 if (!examCols.includes('start_time')) db.exec('ALTER TABLE exams ADD COLUMN start_time TEXT');
 if (!examCols.includes('end_time')) db.exec('ALTER TABLE exams ADD COLUMN end_time TEXT');
 if (!examCols.includes('subject')) db.exec('ALTER TABLE exams ADD COLUMN subject TEXT');
-const examGrades = createExamGrades(db);
+const examGrades = createExamGrades(db, { today: () => todayInIsrael() });
 
 // רשימת מבחנים + סטטיסטיקות בסיסיות
 app.get('/api/exams', (req, res) => {
@@ -4603,16 +4603,14 @@ app.get('/api/exam-codes/:code', (req, res) => {
 // ההרשאה נבדקת במסנן הכללי: "עדכון ציונים"
 app.put('/api/exam-codes/:code/grade', (req, res) => {
   const code = req.params.code.trim();
-  const row = db.prepare('SELECT code FROM exam_codes WHERE code = ?').get(code);
+  const row = db.prepare('SELECT exam_id, id_number FROM exam_codes WHERE code = ?').get(code);
   if (!row) return res.status(404).json({ error: 'ברקוד לא מוכר' });
   const grade = Number(req.body?.grade);
-  if (!Number.isFinite(grade) || grade < 0 || grade > 100) {
+  if (req.body?.grade === '' || req.body?.grade == null || !Number.isFinite(grade) || grade < 0 || grade > 100) {
     return res.status(400).json({ error: 'ציון חייב להיות מספר בין 0 ל-100' });
   }
-  db.prepare(`
-    INSERT INTO exam_grades (code, grade, graded_by) VALUES (?, ?, ?)
-    ON CONFLICT(code) DO UPDATE SET grade = excluded.grade, graded_by = excluded.graded_by, graded_at = datetime('now')
-  `).run(code, grade, req.user?.id || null);
+  // דרך אותה שמירה של ההזנה הידנית — כדי שגם ציון מסריקה יופיע בלוח המודעות של התלמידה
+  examGrades.saveExamGrades(row.exam_id, [{ id_number: row.id_number, grade }], req.user?.id);
   res.json({ success: true, grade });
 });
 
