@@ -1661,6 +1661,7 @@ saveAddGrade() {
       this.savingGrade.set(false);
       this.addGradeOpen.set(false);
       this.loadExams(student.id_number);
+      this.loadNotices(student.id_number);
     },
     error: (err) => {
       this.gradeEditError.set(err?.error?.error || 'שגיאה בשמירת הציון');
@@ -1694,6 +1695,7 @@ saveEditGrade() {
       ));
       this.editingGradeExamId.set(null);
       this.savingGrade.set(false);
+      this.loadNotices(student.id_number);
     },
     error: (err) => {
       this.gradeEditError.set(err?.error?.error || 'שגיאה בשמירת הציון');

@@ -6,6 +6,9 @@
  * ציון נשמר תמיד דרך exam_codes ← exam_grades, כמו בסריקת ברקוד, כדי שכל הדוחות,
  * הממוצעים והגיליונות ימשיכו לעבוד בלי שינוי. אם לתלמידה אין עדיין קוד למבחן
  * (למשל מבחן ישן שלא הופקו לו ברקודים), הקוד נוצר כאן באותו פורמט של הפקת הברקודים.
+ *
+ * כל ציון שנוסף, השתנה או נמחק נרשם גם כמודעה בלוח המודעות האישי של התלמידה
+ * (נראית לצוות ולתלמידה). שמירה חוזרת של אותו ציון לא יוצרת מודעה.
  */
 
 const MAX_GRADES_PER_REQUEST = 2000;
@@ -28,7 +31,24 @@ function parseGradeInput(raw) {
   return { grade };
 }
 
-function createExamGrades(db) {
+function formatGrade(grade) {
+  return Number.isInteger(grade) ? String(grade) : String(Number(grade.toFixed(2)));
+}
+
+/** נוסח המודעה ללוח המודעות של התלמידה. null = אין שינוי. */
+function buildGradeNotice(examName, oldGrade, newGrade) {
+  const name = String(examName || 'מבחן');
+  if (oldGrade === newGrade) return null;
+  if (newGrade === null) return { title: `ציון נמחק: ${name}`, body: `הציון במבחן "${name}" (${formatGrade(oldGrade)}) נמחק.` };
+  if (oldGrade === null) return { title: `ציון חדש: ${name}`, body: `נוסף ציון במבחן "${name}": ${formatGrade(newGrade)}.` };
+  return { title: `ציון עודכן: ${name}`, body: `הציון במבחן "${name}" עודכן מ־${formatGrade(oldGrade)} ל־${formatGrade(newGrade)}.` };
+}
+
+function defaultToday() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+}
+
+function createExamGrades(db, { today = defaultToday } = {}) {
   const getExam = db.prepare('SELECT id, name FROM exams WHERE id = ?');
   const getStudent = db.prepare('SELECT id_number, name FROM students WHERE id_number = ?');
   const getCode = db.prepare('SELECT code FROM exam_codes WHERE exam_id = ? AND id_number = ?');
@@ -39,6 +59,15 @@ function createExamGrades(db) {
   `);
   const deleteGrade = db.prepare('DELETE FROM exam_grades WHERE code = ?');
   const getGrade = db.prepare('SELECT grade FROM exam_grades WHERE code = ?');
+  const insertNotice = db.prepare(`
+    INSERT INTO student_notices (id_number, title, body, notice_date, visibility, created_by)
+    VALUES (?, ?, ?, ?, 'all', ?)
+  `);
+
+  function postNotice(examName, idNumber, oldGrade, newGrade, userId) {
+    const notice = buildGradeNotice(examName, oldGrade, newGrade);
+    if (notice) insertNotice.run(idNumber, notice.title, notice.body, today(), userId || null);
+  }
 
   function ensureCode(examId, idNumber) {
     const existing = getCode.get(examId, idNumber);
@@ -83,11 +112,19 @@ function createExamGrades(db) {
       for (const item of prepared) {
         if (item.clear) {
           const code = getCode.get(exam.id, item.idNumber)?.code;
-          if (code && getGrade.get(code)) { deleteGrade.run(code); cleared++; }
+          const previous = code ? getGrade.get(code) : null;
+          if (previous) {
+            deleteGrade.run(code);
+            cleared++;
+            postNotice(exam.name, item.idNumber, previous.grade, null, userId);
+          }
           continue;
         }
-        upsertGrade.run(ensureCode(exam.id, item.idNumber), item.grade, userId || null);
+        const code = ensureCode(exam.id, item.idNumber);
+        const previous = getGrade.get(code);
+        upsertGrade.run(code, item.grade, userId || null);
         saved++;
+        postNotice(exam.name, item.idNumber, previous ? previous.grade : null, item.grade, userId);
       }
     })();
     return { exam, saved, cleared };
@@ -105,4 +142,4 @@ function createExamGrades(db) {
   return { saveExamGrades, saveStudentGrade };
 }
 
-module.exports = { createExamGrades, parseGradeInput, encodeExamCode, MAX_GRADES_PER_REQUEST };
+module.exports = { createExamGrades, parseGradeInput, buildGradeNotice, encodeExamCode, MAX_GRADES_PER_REQUEST };

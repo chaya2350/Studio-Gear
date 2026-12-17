@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
-const { createExamGrades, parseGradeInput } = require('../exam-grades');
+const { createExamGrades, parseGradeInput, buildGradeNotice } = require('../exam-grades');
 const { initializePermissionSchema, getApiPermission } = require('../permissions');
 
 function setup() {
@@ -14,10 +14,12 @@ function setup() {
     CREATE TABLE exam_codes (code TEXT PRIMARY KEY, exam_id INTEGER NOT NULL, id_number TEXT NOT NULL, UNIQUE (exam_id, id_number));
     CREATE TABLE exam_grades (code TEXT PRIMARY KEY, grade REAL NOT NULL, graded_by INTEGER, graded_at TEXT NOT NULL DEFAULT (datetime('now')));
     INSERT INTO students (id_number, name) VALUES ('111', 'כהן שרה'), ('222', 'לוי רבקה'), ('333', 'מזרחי רחל');
+    CREATE TABLE student_notices (id INTEGER PRIMARY KEY AUTOINCREMENT, id_number TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+      notice_date TEXT NOT NULL, visibility TEXT NOT NULL, created_by INTEGER);
     INSERT INTO exams (id, name) VALUES (1, 'מבחן ישן בלי ברקוד');
     INSERT INTO exam_codes VALUES ('EX1-111', 1, '111');
   `);
-  return { db, grades: createExamGrades(db) };
+  return { db, grades: createExamGrades(db, { today: () => '2026-12-17' }) };
 }
 
 const gradeOf = (db, idNumber) => db.prepare(
@@ -100,4 +102,33 @@ test('updating grades needs the separate "grades" permission, on by default only
   // צפייה בציונים נשארת לפי הרשאת "מבחנים וציונים"
   assert.deepEqual(getApiPermission('/students/123/exams', 'GET'), { feature: 'exams', action: 'view' });
   assert.deepEqual(getApiPermission('/exams/4', 'GET'), { feature: 'exams', action: 'view' });
+});
+
+test('every added, changed or removed grade is posted to the student\'s personal notice board', () => {
+  const { db, grades } = setup();
+  const notices = idNumber => db.prepare('SELECT title, body, notice_date, visibility, created_by FROM student_notices WHERE id_number = ? ORDER BY id').all(idNumber);
+
+  grades.saveExamGrades(1, [{ id_number: '111', grade: 70 }], 5);
+  grades.saveExamGrades(1, [{ id_number: '111', grade: 70 }], 5); // אותו ציון — בלי מודעה נוספת
+  grades.saveStudentGrade(1, '111', '85.5', 5);
+  grades.saveStudentGrade(1, '111', '', 5);
+  grades.saveStudentGrade(1, '222', '', 5); // אין ציון למחוק — בלי מודעה
+
+  assert.deepEqual(notices('111').map(n => n.body), [
+    'נוסף ציון במבחן "מבחן ישן בלי ברקוד": 70.',
+    'הציון במבחן "מבחן ישן בלי ברקוד" עודכן מ־70 ל־85.5.',
+    'הציון במבחן "מבחן ישן בלי ברקוד" (85.5) נמחק.',
+  ]);
+  assert.ok(notices('111').every(n => n.visibility === 'all' && n.notice_date === '2026-12-17' && n.created_by === 5));
+  assert.equal(notices('111')[0].title, 'ציון חדש: מבחן ישן בלי ברקוד');
+  assert.equal(notices('222').length, 0);
+  db.close();
+});
+
+test('a failed bulk save posts no notices', () => {
+  const { db, grades } = setup();
+  assert.throws(() => grades.saveExamGrades(1, [{ id_number: '111', grade: 80 }, { id_number: '222', grade: 'x' }], 1));
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM student_notices').get().c, 0);
+  assert.equal(buildGradeNotice('מבחן', 90, 90), null);
+  db.close();
 });
