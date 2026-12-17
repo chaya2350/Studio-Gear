@@ -45,6 +45,9 @@ import { DomSanitizer } from '@angular/platform-browser';
         <span *ngIf="topbarBadge() as badge" class="topbar-badge">{{ badge }}</span>
       </a>
 
+      <!-- לוגו המוצר בין שם הסמינר לחיפוש, עם תנועה מתמשכת -->
+      <app-brand-logo class="topbar-product" [size]="30" />
+
       <!-- Global search -->
       <div *ngIf="auth.hasPermission('search')" class="global-search" (click)="$event.stopPropagation()">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -560,6 +563,7 @@ import { DomSanitizer } from '@angular/platform-browser';
       flex-shrink: 0;
       white-space: nowrap;
       .topbar-logo, .topbar-title { flex-shrink: 0; }
+    .topbar-product { flex-shrink: 0; margin-inline-start: 4px; }
       .topbar-logo {
         height: 36px;
         width: auto;
