@@ -375,6 +375,11 @@ export class WelcomeComponent {
     { src: '/landing/equipment.png', alt: 'מסך ציוד עם כרטיסי קטגוריות ומדדי סטטוס', caption: 'ציוד והשאלות' },
     { src: '/landing/schedule.png', alt: 'מסך מערכת שעות עם כפתורי ניווט', caption: 'מערכת שעות' },
     { src: '/landing/exams.png', alt: 'מסך מבחנים עם סיכום ציונים', caption: 'מבחנים וציונים' },
+    { src: '/landing/attendance.png', alt: 'מסך נוכחות תלמידות עם סימון שבועי', caption: 'נוכחות' },
+    { src: '/landing/students.png', alt: 'מסך טבלת תלמידות עם חיפוש וסינון', caption: 'תלמידות' },
+    { src: '/landing/fees.png', alt: 'מסך תשלומי תלמידות לפי מסלול', caption: 'תשלומים' },
+    { src: '/landing/approvals.png', alt: 'מסך בקשות אישור עם סטטוס', caption: 'אישורים' },
+    { src: '/landing/print-sheets.png', alt: 'מסך הדפסת מערכות לכיתות ולמורות', caption: 'הדפסת מערכות' },
   ];
 
   /** רק קבצי הדוגמה שקיימים בתיקיית המיתוג של המוסד */
