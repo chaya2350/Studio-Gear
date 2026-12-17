@@ -186,6 +186,8 @@ function createPeleCardProvider(config, fetchImpl = globalThis.fetch) {
         CreateToken: 'True',
         Language: 'HE',
         ParamX: sessionId,
+        // דף החזרה שלנו מקבל את הפרמטרים ב-GET (query string)
+        FeedbackDataTransferMethod: 'GET',
       });
       console.log('[PeleCard /init]', JSON.stringify({ statusCode: data?.StatusCode, hasURL: !!data?.URL, error: data?.Error || data?.ErrorMessage }));
       if (!data?.URL) throw new Error(`PeleCard: ${data?.Error?.ErrMsg || data?.ErrorMessage || 'לא התקבל עמוד תשלום'}`);
@@ -438,7 +440,8 @@ function registerPublicPaymentPages(app, service) {
     const message = JSON.stringify({ type: 'studio-payment', sessionId: session, status });
     res.set('Cache-Control', 'no-store').type('html').send(`<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><style>${pageStyle}</style></head>
 <body><div class="box"><p>${status === 'returned' ? 'מאמתת את הכרטיס...' : 'הפעולה בוטלה.'}</p></div>
-<script>(window.parent!==window?window.parent:window.opener)?.postMessage(${message.replace(/</g, '\\u003c')}, '*');</script></body></html>`);
+<script>(window.parent!==window?window.parent:window.opener)?.postMessage(${message.replace(/</g, '\\u003c')}, '*');
+if(window.parent===window&&window.opener){setTimeout(function(){window.close();},800);}</script></body></html>`);
   });
 }
 

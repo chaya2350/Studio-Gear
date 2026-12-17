@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, signal } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { ApiService, SavedPaymentCard } from '../../services/api.service';
-import { readPaymentFrameMessage } from '../../utils/payment-message';
+import { openPaymentPopup, readPaymentFrameMessage, shouldUsePaymentPopup } from '../../utils/payment-message';
 
 /**
  * חלון לשמירת כרטיס אשראי בעמוד התשלום המאובטח של חברת האשראי (בתוך iframe).
@@ -26,6 +26,17 @@ import { readPaymentFrameMessage } from '../../utils/payment-message';
             <iframe [src]="url" title="עמוד תשלום מאובטח" allow="payment"></iframe>
           }
         }
+        @if (popupUrl() && state() === 'open') {
+          <div class="popup-box">
+            @if (popupOpen()) {
+              <p>עמוד התשלום פתוח בחלון נפרד. השלימי שם את פרטי הכרטיס — החלון ייסגר לבד בסיום.</p>
+              <button type="button" class="btn" (click)="openPopup()">החלון לא מופיע? לפתוח שוב</button>
+            } @else {
+              <p>עמוד התשלום המאובטח ייפתח בחלון נפרד.</p>
+              <button type="button" class="btn btn-primary" (click)="openPopup()">פתיחת עמוד התשלום</button>
+            }
+          </div>
+        }
         @if (state() === 'loading' || state() === 'verifying') {
           <div class="status" role="status">
             <span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -48,6 +59,8 @@ import { readPaymentFrameMessage } from '../../utils/payment-message';
     .close { border: 0; background: transparent; font-size: 1.1rem; cursor: pointer; color: var(--text-muted, #64748b); }
     .hint { margin: 0 0 10px; color: var(--text-muted, #64748b); font-size: .875rem; }
     iframe { width: 100%; height: 520px; border: 1px solid var(--border, #e2e8f0); border-radius: 12px; background: #fff; }
+    .popup-box { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 12px 4px; }
+    .popup-box p { margin: 0; }
     .status { display: flex; align-items: center; gap: 10px; padding: 18px 4px; color: var(--text-muted, #64748b); }
   `],
 })
@@ -58,11 +71,15 @@ export class PaymentCardDialogComponent implements OnInit, OnDestroy {
   @Output() cancelled = new EventEmitter<void>();
 
   frameUrl = signal<SafeResourceUrl | null>(null);
+  popupUrl = signal<string | null>(null);
+  popupOpen = signal(false);
   state = signal<'loading' | 'open' | 'verifying' | 'error'>('loading');
   error = signal('');
   isTest = signal(false);
 
   private session: { sessionId: string; origin: string } | null = null;
+  private popup: Window | null = null;
+  private popupWatch: ReturnType<typeof setInterval> | null = null;
   private readonly onMessage = (event: MessageEvent) => this.handleMessage(event);
 
   constructor(private api: ApiService, private sanitizer: DomSanitizer) {}
@@ -74,11 +91,32 @@ export class PaymentCardDialogComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     window.removeEventListener('message', this.onMessage);
+    this.closePopup();
+  }
+
+  openPopup() {
+    const url = this.popupUrl();
+    if (!url) return;
+    this.popup = openPaymentPopup(url);
+    if (!this.popup) return this.fail('הדפדפן חסם את החלון הקופץ. יש לאפשר חלונות קופצים לאתר ולנסות שוב.');
+    this.popup.focus();
+    this.popupOpen.set(true);
+    this.stopPopupWatch();
+    // גיבוי: אם הקשר לחלון אבד בדרך (window.opener), כשהחלון נסגר בודקים בשרת אם הכרטיס נשמר
+    this.popupWatch = setInterval(() => {
+      if (!this.popup?.closed) return;
+      this.stopPopupWatch();
+      this.popup = null;
+      if (this.state() === 'open') this.confirm();
+    }, 700);
   }
 
   start() {
     this.error.set('');
     this.frameUrl.set(null);
+    this.popupUrl.set(null);
+    this.popupOpen.set(false);
+    this.closePopup();
     this.session = null;
     this.state.set('loading');
     this.api.createPaymentSession().subscribe({
@@ -89,7 +127,8 @@ export class PaymentCardDialogComponent implements OnInit, OnDestroy {
         if (url.protocol !== 'https:' && !(res.isTest && url.protocol === 'http:')) return this.fail('עמוד התשלום אינו מאובטח (https)');
         this.session = { sessionId: res.sessionId, origin: res.returnOrigin };
         this.isTest.set(res.isTest);
-        this.frameUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url.toString()));
+        if (shouldUsePaymentPopup(url.toString())) this.popupUrl.set(url.toString());
+        else this.frameUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url.toString()));
         this.state.set('open');
       },
       error: (e) => this.fail(e.error?.error || 'לא ניתן לפתוח את עמוד התשלום'),
@@ -98,6 +137,7 @@ export class PaymentCardDialogComponent implements OnInit, OnDestroy {
 
   cancel() {
     if (this.state() === 'verifying') return;
+    this.closePopup();
     this.cancelled.emit();
   }
 
@@ -105,7 +145,13 @@ export class PaymentCardDialogComponent implements OnInit, OnDestroy {
     if (!this.session) return;
     const status = readPaymentFrameMessage(event.data, event.origin, { origin: this.session.origin, sessionId: this.session.sessionId });
     if (!status) return;
-    if (status === 'cancelled') return this.cancelled.emit();
+    this.stopPopupWatch();
+    if (status === 'cancelled') { this.closePopup(); return this.cancelled.emit(); }
+    this.confirm();
+  }
+
+  private confirm() {
+    if (!this.session || this.state() === 'verifying') return;
     this.state.set('verifying');
     this.api.confirmPaymentSession(this.session.sessionId).subscribe({
       next: (card) => this.saved.emit(card),
@@ -113,8 +159,21 @@ export class PaymentCardDialogComponent implements OnInit, OnDestroy {
     });
   }
 
+  private stopPopupWatch() {
+    if (this.popupWatch) clearInterval(this.popupWatch);
+    this.popupWatch = null;
+  }
+
+  private closePopup() {
+    this.stopPopupWatch();
+    if (this.popup && !this.popup.closed) this.popup.close();
+    this.popup = null;
+  }
+
   private fail(message: string) {
     this.frameUrl.set(null);
+    this.popupUrl.set(null);
+    this.closePopup();
     this.state.set('error');
     this.error.set(message);
   }
