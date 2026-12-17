@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { loadBranding, publicBranding, isDemoMode } = require('../branding');
+const { loadBranding, publicBranding, loadSeminarHooks } = require('../branding');
 
 const root = path.join(__dirname, '..', '..');
 
@@ -22,17 +22,25 @@ test('every seminar folder has a valid config and its own logo and letterhead', 
 
 test('the default seminar is gur, and SEMINAR picks another folder', () => {
   assert.equal(loadBranding({}).shortName, 'סמינר גור');
-  assert.equal(loadBranding({ SEMINAR: 'demo' }).name, 'סמינר לדוגמה');
+  assert.equal(loadBranding({ SEMINAR: 'example' }).name, 'סמינר לדוגמה');
   assert.throws(() => loadBranding({ SEMINAR: '../etc' }));
 });
 
-test('demo mode is off unless DEMO_MODE is set', () => {
-  assert.equal(isDemoMode({}), false);
-  assert.equal(isDemoMode({ DEMO_MODE: '1' }), true);
-  assert.equal(isDemoMode({ DEMO_MODE: 'true' }), true);
-  const seminar = loadBranding({ SEMINAR: 'demo' });
-  assert.deepEqual(Object.keys(publicBranding(seminar, false)).sort(), ['demo', 'fullName', 'name', 'samples', 'shortName']);
-  assert.ok(publicBranding(seminar, true).demoLogin.email);
+test('seminar server hooks are optional, and unknown hook names are refused', () => {
+  const os = require('os');
+  const seminar = loadBranding({ SEMINAR: 'example' });
+  assert.deepEqual(loadSeminarHooks(seminar), {});
+  assert.deepEqual(Object.keys(publicBranding(seminar)).sort(), ['fullName', 'name', 'samples', 'shortName']);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'seminar-hooks-'));
+  fs.mkdirSync(path.join(dir, 'server'));
+  fs.writeFileSync(path.join(dir, 'server', 'index.js'), "module.exports = { publicInfo: () => ({ loginHint: 'שלום' }) };");
+  const fake = { ...seminar, dir };
+  assert.equal(publicBranding(fake, loadSeminarHooks(fake)).loginHint, 'שלום');
+  fs.writeFileSync(path.join(dir, 'server', 'index.js'), 'module.exports = { onLogn() {} };');
+  delete require.cache[path.join(dir, 'server', 'index.js')];
+  assert.throws(() => loadSeminarHooks(fake), /onLogn/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // הקוד המשותף לא מזכיר סמינר מסוים: שם, סמל מוסד וכו' מגיעים רק מתיקיית הסמינר
@@ -52,17 +60,17 @@ test('shared code has no seminar-specific names', () => {
   assert.deepEqual(offenders, []);
 });
 
-// הדמו נשלח לסמינרים אחרים: אסור שיופיעו בו הלוגו או נייר המכתבים של סמינר אמיתי
-test('the demo folder does not reuse another seminar\'s logo or letterhead', () => {
+// סמינר הדוגמה הוא הבסיס לדמו ולסמינרים חדשים: אסור שיופיעו בו הלוגו או נייר המכתבים של סמינר אמיתי
+test('the example seminar does not reuse another seminar\'s logo or letterhead', () => {
   const { createHash } = require('crypto');
   const hash = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  const demo = loadBranding({ SEMINAR: 'demo' });
-  for (const name of fs.readdirSync(path.join(root, 'seminars')).filter((n) => n !== 'demo')) {
+  const demo = loadBranding({ SEMINAR: 'example' });
+  for (const name of fs.readdirSync(path.join(root, 'seminars')).filter((n) => n !== 'example')) {
     const other = loadBranding({ SEMINAR: name });
     for (const file of ['logo.png', 'blank-background.png', 'landing/equipment.png', 'landing/exams.png', 'landing/schedule.png']) {
       const a = path.join(demo.publicDir, file);
       const b = path.join(other.publicDir, file);
-      if (fs.existsSync(a) && fs.existsSync(b)) assert.notEqual(hash(a), hash(b), `demo/${file} זהה לקובץ של ${name}`);
+      if (fs.existsSync(a) && fs.existsSync(b)) assert.notEqual(hash(a), hash(b), `example/${file} זהה לקובץ של ${name}`);
     }
   }
 });

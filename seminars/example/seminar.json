@@ -4,5 +4,7 @@
   "fullName": "סמינר לדוגמה",
   "institutionCode": "000000",
   "principalSignoff": "המנהלת",
-  "samples": ["loan"]
+  "samples": [
+    "loan"
+  ]
 }

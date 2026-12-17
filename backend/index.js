@@ -9,9 +9,10 @@ const bwipjs = require('bwip-js');
 const multer = require('multer');
 const XLSX = require('xlsx');
 const { createLoginRateLimiter } = require('./login-rate-limit');
-const { getBranding, publicBranding, isDemoMode } = require('./branding');
+const { getBranding, publicBranding, getSeminarHooks } = require('./branding');
 const branding = getBranding();
-const demoMode = isDemoMode();
+// Seminar-specific server code (seminars/<name>/server/index.js), if the seminar has any
+const seminarHooks = getSeminarHooks();
 const { createHash, randomBytes } = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const { hashPassword, verifyPassword, initializeAuthSchema, sessionCookie: makeSessionCookie, SESSION_SECONDS } = require('./auth-utils');
@@ -126,15 +127,8 @@ const xlsxUpload = multer({
 
 const app = express();
 const baseDb = new Database(path.join(dataDir, 'studio.db'));
-// Demo mode (DEMO_MODE=1): every browser works on its own temporary copy, and the base database is not changed by visitors (see demo-sandbox.js)
-const sandboxes = demoMode ? require('./demo-sandbox').createSandboxes(baseDb) : null;
-const db = sandboxes ? sandboxes.db : baseDb;
-if (sandboxes) {
-  app.use(sandboxes.middleware);
-  setInterval(() => sandboxes.cleanup(), 60 * 60 * 1000).unref();
-}
-// Demo mode: one-week demo users, the system owner's account and the "trial ended" screen
-const demoAccounts = demoMode ? require('./demo-accounts') : null;
+// A seminar may route requests to another database (the demo gives every browser its own copy)
+const db = seminarHooks.wrapDatabase ? seminarHooks.wrapDatabase(baseDb, { app }) : baseDb;
 initializeAuthSchema(db);
 initializePermissionSchema(db);
 db.exec(`
@@ -245,7 +239,7 @@ function createUserSession(user, res, remember) {
   const tokenHash = createHash('sha256').update(token).digest('hex');
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
     .run(tokenHash, user.id, expiresAt);
-  sandboxes?.attachLogin(res.req, res, user, tokenHash);
+  seminarHooks.onLogin?.(res.req, res, user, tokenHash);
   appendSessionCookie(res, token, remember);
   presence.recordLogin(user.id);
   return {
@@ -256,7 +250,7 @@ function createUserSession(user, res, remember) {
     coordinator_track: user.coordinator_track || null,
     role_name: getRoleName(user.role),
     permissions: getUserPermissions(user.role),
-    ...(demoAccounts ? demoAccounts.demoUserInfo(baseDb, user) : {})
+    ...(seminarHooks.userInfo ? seminarHooks.userInfo(user) : {})
   };
 }
 
@@ -283,7 +277,7 @@ function authorizePermission(req, res, next) {
 }
 
 app.get('/api/branding', (_req, res) => {
-  res.json(publicBranding(branding, demoMode));
+  res.json(publicBranding(branding, seminarHooks));
 });
 
 app.get('/api/auth/google-config', (_req, res) => {
@@ -293,7 +287,7 @@ app.get('/api/auth/google-config', (_req, res) => {
 const loginRateLimiter = createLoginRateLimiter({ maxPerIp: 50 });
 setInterval(() => loginRateLimiter.prune(), 10 * 60 * 1000).unref();
 
-if (demoAccounts) demoAccounts.registerDemoAccounts(app, { db: baseDb, dataDir });
+seminarHooks.registerPublicRoutes?.(app, { db, baseDb, dataDir });
 
 app.post('/api/auth/login', (req, res) => {
   if (!isAllowedOrigin(req)) return res.status(403).json({ error: 'מקור הבקשה אינו מורשה' });
@@ -372,10 +366,7 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.use('/api', authenticate, authorizeApi, authorizePermission);
-if (demoAccounts) {
-  app.use('/api', demoAccounts.demoAccessGuard(baseDb));
-  demoAccounts.registerDemoAccountRoutes(app, { db: baseDb });
-}
+seminarHooks.registerAuthenticatedRoutes?.(app, { db, baseDb, dataDir });
 
 // קבצים שהועלו (תמונות תלמידות, תמונות ציוד, סריקות פיקדון, מסמכים) מוגשים רק למשתמשת מחוברת,
 // ורק אם יש לה הרשאת צפייה בתחום של רשומה שמפנה לקובץ. קובץ שאף רשומה לא מפנה אליו — לא מוגש.
@@ -1668,7 +1659,7 @@ app.patch('/api/tasks/:id/completion', (req, res) => {
 app.get('/api/auth/me', (req, res) => {
   res.json({
     ...req.user,
-    ...(demoAccounts ? demoAccounts.demoUserInfo(baseDb, req.user) : {}),
+    ...(seminarHooks.userInfo ? seminarHooks.userInfo(req.user) : {}),
     role_name: getRoleName(req.user.role),
     permissions: getUserPermissions(req.user.role)
   });
@@ -7101,24 +7092,9 @@ if (require.main === module) {
   }
 }
 
-// Demo mode: an empty database is filled with made-up sample data and a demo admin user.
-// DEMO_NIGHTLY_RESET=true brings the data back to its starting state every night at 03:30
-if (demoMode && process.env.DEMO_SEED !== 'false' && process.env.NODE_ENV !== 'test') {
-  const demoSeed = require('./demo-seed');
-  const demoDirs = { uploadsDir, requirementFilesDir };
-  if (demoSeed.seedIfEmpty(db, demoDirs)) {
-    console.log(`[demo] נתוני דוגמה נטענו. כניסה: ${demoSeed.DEMO_EMAIL}`);
-  }
-  if (process.env.DEMO_NIGHTLY_RESET === 'true') {
-    cron.schedule('30 3 * * *', () => {
-      try {
-        demoSeed.resetDemoData(db, demoDirs);
-        console.log('[demo] נתוני הדוגמה אופסו');
-      } catch (error) {
-        console.error('[demo] איפוס נתוני הדוגמה נכשל:', error.message);
-      }
-    }, { timezone: 'Asia/Jerusalem' });
-  }
+// Seminar-specific startup work (the demo fills an empty database with made-up sample data)
+if (process.env.NODE_ENV !== 'test') {
+  seminarHooks.onReady?.({ db, baseDb, dataDir, uploadsDir, requirementFilesDir, cron });
 }
 
 module.exports = { app, db };

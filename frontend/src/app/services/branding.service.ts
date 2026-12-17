@@ -7,16 +7,13 @@ export interface Branding {
   shortName: string;
   fullName: string;
   samples: string[];
-  demo: boolean;
-  /** בדמו בלבד: פרטי הכניסה של משתמשת הדמו, שממולאים מראש */
-  demoLogin?: { email: string; password: string };
+  /** הודעה מעל טופס הכניסה (קוד ייחודי לסמינר בשרת יכול להוסיף) */
+  loginHint?: string;
+  /** פרטי כניסה שממולאים מראש, למשל בדמו */
+  loginPrefill?: { email: string; password: string };
 }
 
-const FALLBACK: Branding = { name: 'הסמינר', shortName: 'הסמינר', fullName: 'הסמינר', samples: [], demo: false };
-
-/** האם המערכת רצה במצב דמו. נקבע בטעינת המיתוג, ומשמש גם מחוץ להזרקה (interceptors) */
-let demoMode = false;
-export const isDemoMode = () => demoMode;
+const FALLBACK: Branding = { name: 'הסמינר', shortName: 'הסמינר', fullName: 'הסמינר', samples: [] };
 
 @Injectable({ providedIn: 'root' })
 export class BrandingService {
@@ -26,14 +23,12 @@ export class BrandingService {
   name() { return this.branding().name; }
   shortName() { return this.branding().shortName; }
   fullName() { return this.branding().fullName; }
-  isDemo() { return this.branding().demo; }
 
   async load(): Promise<void> {
     try {
       const response = await fetch('/api/branding', { credentials: 'include' });
       if (response.ok) this.branding.set({ ...FALLBACK, ...(await response.json()) });
     } catch { /* נשארים עם ברירת המחדל */ }
-    demoMode = this.branding().demo;
     this.title.setTitle(this.branding().shortName);
   }
 }

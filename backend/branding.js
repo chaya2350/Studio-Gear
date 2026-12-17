@@ -38,23 +38,37 @@ function loadBranding(env = process.env) {
   };
 }
 
-const isDemoMode = (env = process.env) => ['1', 'true'].includes(String(env.DEMO_MODE || '').toLowerCase());
+// קוד ייחודי לסמינר בצד השרת: seminars/<שם>/server/index.js, אם קיים.
+// כך ריפו של סמינר (או הדמו) מוסיף התנהגות משלו בלי לשנות את הקוד המשותף, ועדכונים מהבסיס לא מתנגשים בו.
+// כל הפונקציות לא חובה:
+//   wrapDatabase(baseDb, { app })          → מסד אחר לבקשות (למשל עותק לכל דפדפן). מוחזר db
+//   registerPublicRoutes(app, ctx)         → נתיבים לפני ההתחברות (נרשמים לפני /api/auth/login)
+//   registerAuthenticatedRoutes(app, ctx)  → middleware ונתיבים אחרי ההתחברות
+//   onLogin(req, res, user, tokenHash)     → אחרי יצירת חיבור
+//   userInfo(user)                         → שדות נוספים למשתמשת המחוברת
+//   publicInfo()                           → שדות נוספים ל-/api/branding (למשל פרטי כניסה ממולאים)
+//   paymentGatewayPage(link, seminarName)  → דף בדיקה אחר לשער התשלום
+//   onReady(ctx)                           → אחרי שהשרת מוכן (למשל טעינת נתוני דוגמה)
+const HOOK_NAMES = ['wrapDatabase', 'registerPublicRoutes', 'registerAuthenticatedRoutes', 'onLogin', 'userInfo', 'publicInfo', 'paymentGatewayPage', 'onReady'];
+
+function loadSeminarHooks(branding) {
+  const file = path.join(branding.dir, 'server', 'index.js');
+  if (!fs.existsSync(file)) return {};
+  const hooks = require(file);
+  const unknown = Object.keys(hooks).filter((name) => !HOOK_NAMES.includes(name));
+  if (unknown.length) throw new Error(`פונקציות לא מוכרות ב-${file}: ${unknown.join(', ')}`);
+  return hooks;
+}
 
 // מה שהממשק צריך לדעת (ציבורי, בלי נתיבים בשרת)
-function publicBranding(branding, demo = isDemoMode()) {
-  const info = {
+function publicBranding(branding, hooks = {}) {
+  return {
     name: branding.name,
     shortName: branding.shortName,
     fullName: branding.fullName,
     samples: branding.samples,
-    demo
+    ...(hooks.publicInfo ? hooks.publicInfo() : {})
   };
-  // בדמו פרטי הכניסה של משתמשת הדמו גלויים לכולם וממולאים מראש במסך הכניסה
-  if (demo) {
-    const { DEMO_EMAIL, DEMO_PASSWORD } = require('./demo-seed');
-    info.demoLogin = { email: DEMO_EMAIL, password: DEMO_PASSWORD };
-  }
-  return info;
 }
 
 let cached = null;
@@ -63,4 +77,10 @@ function getBranding() {
   return cached;
 }
 
-module.exports = { loadBranding, getBranding, resolveBrandingDir, publicBranding, isDemoMode };
+let cachedHooks = null;
+function getSeminarHooks() {
+  if (!cachedHooks) cachedHooks = loadSeminarHooks(getBranding());
+  return cachedHooks;
+}
+
+module.exports = { loadBranding, getBranding, resolveBrandingDir, publicBranding, loadSeminarHooks, getSeminarHooks, HOOK_NAMES };

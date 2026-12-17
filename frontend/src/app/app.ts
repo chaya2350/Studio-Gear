@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit, effect, signal, inject } from '@angular/core';
+import { Component, HostListener, OnInit, computed, effect, signal, inject } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -14,6 +14,8 @@ import { NotificationDrawerComponent } from './components/notifications/notifica
 import { Subject, forkJoin, interval } from 'rxjs';
 import { filter, takeUntil } from 'rxjs/operators';
 import { BrandingService } from './services/branding.service';
+import { seminarExtension } from './seminar';
+import { DomSanitizer } from '@angular/platform-browser';
 
 @Component({
   selector: 'app-root',
@@ -21,7 +23,7 @@ import { BrandingService } from './services/branding.service';
   template: `
     <!-- ───────────── TOPBAR ───────────── -->
     <header
-      *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/demo-ended' && currentPath !== '/kiosk'"
+      *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'"
       class="topbar"
       (click)="searchResults = null"
     >
@@ -38,7 +40,7 @@ import { BrandingService } from './services/branding.service';
       <a routerLink="/" class="topbar-brand" (dblclick)="showLogoEncouragement($event)">
         <img src="/logo.png" class="topbar-logo" [alt]="'לוגו ' + brand.shortName()" />
         <span class="topbar-title">{{ brand.shortName() }}</span>
-        <span *ngIf="trialDaysLeft() !== null" class="trial-pill" title="משתמש דמו">התנסות · נותרו {{ trialDaysLeft() }} ימים</span>
+        <span *ngIf="topbarBadge() as badge" class="topbar-badge">{{ badge }}</span>
       </a>
 
       <!-- Global search -->
@@ -185,11 +187,11 @@ import { BrandingService } from './services/branding.service';
     </header>
 
     <!-- ───────────── LAYOUT SHELL ───────────── -->
-    <div class="app-shell" [class.has-nav]="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/demo-ended' && currentPath !== '/kiosk'" [class.kiosk-layout]="currentPath === '/kiosk'" [class.sidebar-collapsed]="sidebarCollapsed">
+    <div class="app-shell" [class.has-nav]="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" [class.kiosk-layout]="currentPath === '/kiosk'" [class.sidebar-collapsed]="sidebarCollapsed">
 
       <!-- ── SIDEBAR ── -->
       <aside
-        *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/demo-ended' && currentPath !== '/kiosk'"
+        *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'"
         class="sidebar"
         [class.collapsed]="sidebarCollapsed"
       >
@@ -400,12 +402,12 @@ import { BrandingService } from './services/branding.service';
             </svg>
             <span>דוחות</span>
           </a>
-          <a *ngIf="auth.user()?.is_demo_owner" routerLink="/demo-users" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'משתמשי דמו' : ''" (click)="clearSearch()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M19 8v6M16 11h6"/>
-            </svg>
-            <span>משתמשי דמו</span>
-          </a>
+          <ng-container *ngFor="let link of extensionNavLinks()">
+            <a [routerLink]="link.path" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? link.label : ''" (click)="clearSearch()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" [innerHTML]="link.safeIcon"></svg>
+              <span>{{ link.label }}</span>
+            </a>
+          </ng-container>
           <a *ngIf="auth.hasPermission('admin_panel')" routerLink="/admin" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'ניהול מערכת' : ''" (click)="clearSearch()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
@@ -440,7 +442,7 @@ import { BrandingService } from './services/branding.service';
       <!-- ── MAIN ── -->
       <div class="main-area">
         <!-- Subnav for approvals -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/demo-ended' && currentPath !== '/kiosk' && isApprovalsSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk' && isApprovalsSection()">
           <a routerLink="/approvals/workflow" [class.active]="currentPath === '/approvals/workflow' || currentPath === '/approvals/request'">בקשות אישורים</a>
           <ng-container *ngFor="let t of approvalTypes">
             <a *ngIf="t.type !== 'single'" [routerLink]="['/approvals']" [queryParams]="{ type: t.id }" [class.active]="isApprovalTypeActive(t.id)" (click)="clearSearch()">{{ t.name }}</a>
@@ -449,24 +451,24 @@ import { BrandingService } from './services/branding.service';
         </nav>
 
         <!-- Subnav for exams -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/demo-ended' && currentPath !== '/kiosk' && isExamsSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk' && isExamsSection()">
           <a routerLink="/exams" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">ניהול מבחנים וברקודים</a>
           <a routerLink="/exams/scan" routerLinkActive="active">רישום ציון</a>
         </nav>
 
         <!-- Subnav for equipment -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/demo-ended' && isEquipmentSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && isEquipmentSection()">
           <a routerLink="/equipment" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">ציוד</a>
           <a routerLink="/scan" routerLinkActive="active">סריקה</a>
           <a routerLink="/loans" routerLinkActive="active">השאלות</a>
           <a routerLink="/checkout" routerLinkActive="active">הזמנה</a>
         </nav>
 
-        <main class="container" [class.login-container]="currentPath === '/login' || currentPath === '/demo-ended'" [class.kiosk-container]="currentPath === '/kiosk'">
+        <main class="container" [class.login-container]="currentPath === '/login' || extensionFullscreen()" [class.kiosk-container]="currentPath === '/kiosk'">
           <router-outlet />
         </main>
 
-        <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/demo-ended' && currentPath !== '/kiosk'" class="app-footer">
+        <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" class="app-footer">
           <img src="/MCP.png" alt="MCP" class="footer-logo" />
           <span>כל הזכויות שמורות</span>
         </footer>
@@ -474,7 +476,7 @@ import { BrandingService } from './services/branding.service';
     </div>
 
     <!-- Cart FAB -->
-    <a *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/demo-ended' && cart.count() > 0" routerLink="/checkout" class="cart-fab">
+    <a *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && cart.count() > 0" routerLink="/checkout" class="cart-fab">
       הזמנה
       <span class="cart-badge">{{ cart.count() }}</span>
     </a>
@@ -547,7 +549,7 @@ import { BrandingService } from './services/branding.service';
         box-shadow: 0 1px 4px rgba(0,0,0,0.1);
       }
       .topbar-title { letter-spacing: -0.3px; }
-      .trial-pill { margin-inline-start: 10px; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; background: #fef3c7; color: #92400e; white-space: nowrap; }
+      .topbar-badge { margin-inline-start: 10px; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; background: #fef3c7; color: #92400e; white-space: nowrap; }
     }
 
     /* ── Global Search ─────────────────────────── */
@@ -1078,12 +1080,20 @@ export class App implements OnInit {
   approvalTypes: any[] = [];
   pendingApprovalsCount = signal(0);
   logoutError = '';
-  // פרויקט דמו: כמה ימים נותרו למשתמש דמו (null למשתמשים קבועים)
-  trialDaysLeft(): number | null {
-    const expires = this.auth.user()?.demo_expires_at;
-    if (!expires) return null;
-    return Math.max(0, Math.ceil((Date.parse(expires) - Date.now()) / 86400000));
+  // קוד ייחודי לסמינר (seminar/index.ts): מסכים בלי תפריט, קישורים בתפריט ותגית בפס העליון
+  extensionFullscreen(): boolean {
+    return (seminarExtension.fullscreenPaths ?? []).includes(this.currentPath);
   }
+  topbarBadge(): string | null {
+    return seminarExtension.topbarBadge?.(this.auth.user()) ?? null;
+  }
+  private readonly sanitizer = inject(DomSanitizer);
+  readonly extensionNavLinks = computed(() => {
+    const user = this.auth.user();
+    return (seminarExtension.navLinks ?? [])
+      .filter(link => !link.visible || link.visible(user))
+      .map(link => ({ ...link, safeIcon: this.sanitizer.bypassSecurityTrustHtml(link.icon) }));
+  });
   notifOpen = false;
   sidebarCollapsed = false;
   accessRequests = signal<any[]>([]);
@@ -1135,7 +1145,7 @@ export class App implements OnInit {
       return;
     }
 
-    if (!this.auth.user() || this.currentPath === '/login' || this.currentPath === '/welcome' || this.currentPath === '/demo-ended' || this.currentPath === '/kiosk' ||
+    if (!this.auth.user() || this.currentPath === '/login' || this.currentPath === '/welcome' || this.extensionFullscreen() || this.currentPath === '/kiosk' ||
         event.ctrlKey || event.altKey || event.metaKey) {
       this.resetBarcodeBuffer();
       return;

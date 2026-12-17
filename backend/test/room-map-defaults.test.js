@@ -26,7 +26,7 @@ test('room flags and source capacities are retained', () => {
   assert.equal(find('משרדים').capacity, 4);
 });
 
-const { DEFAULT_ROOMS: DEMO_ROOMS } = require('../../seminars/demo/rooms');
+const { DEFAULT_ROOMS: DEMO_ROOMS } = require('../../seminars/example/rooms');
 
 test('demo room map has unique room numbers and keeps leading zeroes', () => {
   const numbers = DEMO_ROOMS.map(room => room.number);

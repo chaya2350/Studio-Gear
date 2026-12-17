@@ -52,7 +52,7 @@ template: `
 <img src="/logo.png" [alt]="'לוגו ' + brand.shortName()" />
 <h1>כניסה למערכת</h1>
 <p>{{ loginGreeting }}</p>
-<div *ngIf="brand.isDemo()" class="demo-hint">גרסת הדגמה עם נתונים בדויים. פרטי הכניסה כבר מולאו, יש ללחוץ על כניסה.<br>שינויים שתעשו נשמרים רק בדפדפן הזה, ונמחקים אחרי שבוע.</div>
+<div *ngIf="brand.branding().loginHint as hint" class="login-hint">{{ hint }}</div>
 <form (ngSubmit)="submit()">
 <div class="form-group">
 <label for="email">אימייל</label>
@@ -99,7 +99,8 @@ required
 `,
 styles: [
 `
-.demo-hint {
+.login-hint {
+  white-space: pre-line;
   margin: 0 0 1rem;
   padding: 0.6rem 0.8rem;
   border-radius: 10px;
@@ -208,9 +209,9 @@ private router: Router,
 ) {}
 
 ngOnInit() {
-// בדמו: פרטי הכניסה של משתמשת הדמו ממולאים מראש
-const demoLogin = this.brand.branding().demoLogin;
-if (demoLogin && !this.email) { this.email = demoLogin.email; this.password = demoLogin.password; }
+// פרטי כניסה ממולאים מראש, אם הסמינר מגדיר כאלה (למשל בדמו)
+const prefill = this.brand.branding().loginPrefill;
+if (prefill && !this.email) { this.email = prefill.email; this.password = prefill.password; }
 this.auth.getGoogleAuthConfiguration().subscribe({
 next: config => {
 const clientId = config.clientId;

@@ -1,14 +1,12 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './auth.guard';
+import { seminarExtension } from './seminar';
 
 export const routes: Routes = [
+  ...(seminarExtension.publicRoutes ?? []),
   {
     path: 'welcome',
     loadComponent: () => import('./pages/welcome/welcome').then((m) => m.WelcomeComponent),
-  },
-  {
-    path: 'demo-ended',
-    loadComponent: () => import('./pages/demo-ended/demo-ended').then((m) => m.DemoEndedComponent),
   },
   {
     path: 'login',
@@ -19,14 +17,11 @@ export const routes: Routes = [
     canActivate: [authGuard],
     canActivateChild: [authGuard],
     children: [
+      ...(seminarExtension.shellRoutes ?? []),
       { path: '', loadComponent: () => import('./pages/home/home').then((m) => m.HomeComponent) },
       {
         path: 'whats-new',
         loadComponent: () => import('./pages/whats-new/whats-new').then((m) => m.WhatsNewComponent),
-      },
-      {
-        path: 'demo-users',
-        loadComponent: () => import('./pages/demo-users/demo-users').then((m) => m.DemoUsersComponent),
       },
       {
         path: 'permission-denied',
