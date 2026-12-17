@@ -125,7 +125,16 @@ const xlsxUpload = multer({
 });
 
 const app = express();
-const db = new Database(path.join(dataDir, 'studio.db'));
+const baseDb = new Database(path.join(dataDir, 'studio.db'));
+// Demo mode (DEMO_MODE=1): every browser works on its own temporary copy, and the base database is not changed by visitors (see demo-sandbox.js)
+const sandboxes = demoMode ? require('./demo-sandbox').createSandboxes(baseDb) : null;
+const db = sandboxes ? sandboxes.db : baseDb;
+if (sandboxes) {
+  app.use(sandboxes.middleware);
+  setInterval(() => sandboxes.cleanup(), 60 * 60 * 1000).unref();
+}
+// Demo mode: one-week demo users, the system owner's account and the "trial ended" screen
+const demoAccounts = demoMode ? require('./demo-accounts') : null;
 initializeAuthSchema(db);
 initializePermissionSchema(db);
 db.exec(`
@@ -153,7 +162,8 @@ const frontendDir = path.join(__dirname, '../frontend/dist/frontend/browser');
 if (fs.existsSync(frontendDir)) {
   app.use(express.static(frontendDir));
   app.use((req, res, next) => {
-    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return next();
+    // The payment gateway pages (inside the iframe) are served by the server, not by the frontend
+    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/payment-gateway/')) return next();
     res.sendFile(path.join(frontendDir, 'index.html'));
   });
 }
@@ -232,8 +242,10 @@ function getRoleName(role) {
 function createUserSession(user, res, remember) {
   const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + sessionDurationSeconds * 1000).toISOString();
+  const tokenHash = createHash('sha256').update(token).digest('hex');
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-    .run(createHash('sha256').update(token).digest('hex'), user.id, expiresAt);
+    .run(tokenHash, user.id, expiresAt);
+  sandboxes?.attachLogin(res.req, res, user, tokenHash);
   appendSessionCookie(res, token, remember);
   presence.recordLogin(user.id);
   return {
@@ -243,7 +255,8 @@ function createUserSession(user, res, remember) {
     role: user.role,
     coordinator_track: user.coordinator_track || null,
     role_name: getRoleName(user.role),
-    permissions: getUserPermissions(user.role)
+    permissions: getUserPermissions(user.role),
+    ...(demoAccounts ? demoAccounts.demoUserInfo(baseDb, user) : {})
   };
 }
 
@@ -279,6 +292,8 @@ app.get('/api/auth/google-config', (_req, res) => {
 
 const loginRateLimiter = createLoginRateLimiter({ maxPerIp: 50 });
 setInterval(() => loginRateLimiter.prune(), 10 * 60 * 1000).unref();
+
+if (demoAccounts) demoAccounts.registerDemoAccounts(app, { db: baseDb, dataDir });
 
 app.post('/api/auth/login', (req, res) => {
   if (!isAllowedOrigin(req)) return res.status(403).json({ error: 'מקור הבקשה אינו מורשה' });
@@ -357,6 +372,10 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.use('/api', authenticate, authorizeApi, authorizePermission);
+if (demoAccounts) {
+  app.use('/api', demoAccounts.demoAccessGuard(baseDb));
+  demoAccounts.registerDemoAccountRoutes(app, { db: baseDb });
+}
 
 // קבצים שהועלו (תמונות תלמידות, תמונות ציוד, סריקות פיקדון, מסמכים) מוגשים רק למשתמשת מחוברת,
 // ורק אם יש לה הרשאת צפייה בתחום של רשומה שמפנה לקובץ. קובץ שאף רשומה לא מפנה אליו — לא מוגש.
@@ -1647,7 +1666,12 @@ app.patch('/api/tasks/:id/completion', (req, res) => {
 });
 
 app.get('/api/auth/me', (req, res) => {
-  res.json({ ...req.user, role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
+  res.json({
+    ...req.user,
+    ...(demoAccounts ? demoAccounts.demoUserInfo(baseDb, req.user) : {}),
+    role_name: getRoleName(req.user.role),
+    permissions: getUserPermissions(req.user.role)
+  });
 });
 
 // ── Online users — מי נמצאת במערכת כרגע ──────────────────────
@@ -7074,6 +7098,26 @@ if (require.main === module) {
     httpsServer.listen(port, () => console.log(`Backend running securely (HTTPS) on port ${port}; HTTP requests are redirected to HTTPS`));
   } else {
     app.listen(port, () => console.log(`Backend running on port ${port} (HTTP, not encrypted)`));
+  }
+}
+
+// Demo mode: an empty database is filled with made-up sample data and a demo admin user.
+// DEMO_NIGHTLY_RESET=true brings the data back to its starting state every night at 03:30
+if (demoMode && process.env.DEMO_SEED !== 'false' && process.env.NODE_ENV !== 'test') {
+  const demoSeed = require('./demo-seed');
+  const demoDirs = { uploadsDir, requirementFilesDir };
+  if (demoSeed.seedIfEmpty(db, demoDirs)) {
+    console.log(`[demo] נתוני דוגמה נטענו. כניסה: ${demoSeed.DEMO_EMAIL}`);
+  }
+  if (process.env.DEMO_NIGHTLY_RESET === 'true') {
+    cron.schedule('30 3 * * *', () => {
+      try {
+        demoSeed.resetDemoData(db, demoDirs);
+        console.log('[demo] נתוני הדוגמה אופסו');
+      } catch (error) {
+        console.error('[demo] איפוס נתוני הדוגמה נכשל:', error.message);
+      }
+    }, { timezone: 'Asia/Jerusalem' });
   }
 }
 
