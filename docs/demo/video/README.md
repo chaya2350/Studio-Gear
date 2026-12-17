@@ -29,6 +29,9 @@
    node docs/demo/video/record-demo.js
    ```
 
+   **הגרסה הקצרה** (כ-3 דקות, ארבעה תהליכים שלמים: אישורים, נוכחות, מבחנים וחדרים):
+   `DEMO_VERSION=short node docs/demo/video/record-demo.js` (פלט: `out/demo-short.webm`).
+
    אפשר להקליט רק פרקים מסוימים לבדיקה: `node docs/demo/video/record-demo.js approvals exams`.
    `DEMO_PACE=1.2` מאט את כל הסרטון ב-20%.
 

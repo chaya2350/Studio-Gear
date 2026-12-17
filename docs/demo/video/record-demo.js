@@ -522,6 +522,147 @@ CHAPTERS.outro = async () => {
     <div class="mail">${o.email}</div>`, 9000);
 };
 
+// ---------- הגרסה הקצרה: ארבעה תהליכים שלמים ----------
+// DEMO_VERSION=short node record-demo.js
+CHAPTERS.s_intro = async () => {
+  const i = cfg.intro;
+  await page.evaluate(() => window.__dv.hideCaption());
+  await card(`<div class="eyebrow">${i.eyebrow}</div><h1>${i.title}</h1>
+    <div class="sub">ארבעה תהליכים, מההתחלה ועד הסוף</div><div class="chips"><span>${i.note}</span></div>`, 4200);
+  await hideCard();
+  await page.locator('button[type=submit]').click();
+  await page.waitForURL(u => !u.pathname.startsWith('/login'), { timeout: 15000 });
+  await page.waitForLoadState('networkidle').catch(() => {});
+};
+
+CHAPTERS.s_approvals = async () => {
+  await chapter('אישורים', 'תהליך 1 · מבקשה ועד אישור מודפס', 1900);
+  await page.goto(cfg.baseUrl + '/kiosk');
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await wait(600);
+  await say('תלמידה ניגשת לקיוסק ומקלידה תעודת זהות', 1200);
+  await click(byText('*', 'לחצי להתחלה'), 500);
+  await typeSlow(page.locator('input[placeholder="000000000"]'), '310079199', 70);
+  await click(byText('button', 'המשך'), 1000);
+  await say('בוחרת "בקשת אישור"', 600);
+  await click(byText('button', 'בקשת אישור'), 600);
+  await click(byText('button', 'אישור נוכחות'), 400);
+  await say('סוג האישור, ולמה צריך אותו — ושולחת', 200);
+  await typeSlow(page.locator('main input:visible').first(), 'להגשה למקום העבודה', 45);
+  await click(byText('button', 'שליחת הבקשה'), 1400);
+
+  await page.goto(cfg.baseUrl + '/approvals/workflow');
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await wait(500);
+  await say('הבקשה מגיעה מיד למזכירות', 1600);
+  const req = page.locator('main [class*=request]', { hasText: 'לוי טובי' }).filter({ hasText: 'אישור נוכחות' }).first();
+  await click(req.locator('button', { hasText: 'אשר' }).first(), 900);
+  await say('המזכירה רואה את נוסח האישור עם הפרטים של התלמידה — ומאשרת', 2600);
+  await click(page.locator('.modal button', { hasText: 'אשר בקשה' }), 1000);
+  await click(byText('main button.stat-card', 'אושרו'), 900);
+  await say('הפקה והדפסה על נייר המכתבים של הסמינר, עם חתימה', 300);
+  await click(page.locator('main button', { hasText: 'הפק ונדפס' }).first(), 1400);
+  await click(byText('main button.stat-card', 'הופקו'), 900);
+  await say('האישור הופק, והבקשה נסגרה', 2200);
+};
+
+CHAPTERS.s_attendance = async () => {
+  await chapter('נוכחות', 'תהליך 2 · מהדף המודפס ועד הדוח', 1900);
+  await page.goto(cfg.baseUrl + '/attendance/print');
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await wait(500);
+  await say('לכל מורה דף נוכחות שבועי, עם ברקוד לכל שיעור', 900);
+  await click(page.locator('.sheet-header-row').first(), 900);
+  await click(page.locator('a.manual-fill-btn').first(), 1200);
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await say('סורקים את ברקוד השיעור — ורשימת הכיתה נפתחת', 1400);
+  const rows = page.locator('.class-row');
+  await click(rows.nth(1).locator('button', { hasText: 'נעדרת' }), 500);
+  await click(rows.nth(4).locator('button', { hasText: 'מאחרת' }), 500);
+  await say('מסמנים רק נעדרות ומאחרות. כל השאר נוכחות', 1600);
+  await click(byText('button', 'סיימתי נעדרות'), 700);
+  await click(byText('button', 'סיים ושמור נוכחות'), 1000);
+  await say('הנוכחות נשמרה', 1800);
+  await nav('/attendance/students', 900);
+  await say('בדוח: אחוזי נוכחות, סף מינימום, ומי חרגה או קרובה לחריגה', 2000);
+  await scroll(450, 900);
+  await point(byText('main button', 'מכתב התרעה'), 600);
+  await say('ומכתב התרעה לתלמידה — בלחיצה אחת', 2000);
+  await unring();
+};
+
+CHAPTERS.s_exams = async () => {
+  await chapter('מבחנים וציונים', 'תהליך 3 · מברקוד ועד ממוצע', 1900);
+  await nav('/exams', 900);
+  await say('לכל תלמידה ברקוד אישי בכל מבחן', 900);
+  await click(page.locator('.exam-row', { hasText: 'מבחן מעשי' }).first(), 1300);
+  await say('מזינים ציונים — בסריקה, או ידנית ברצף', 400);
+  await click(page.locator('.exam-row', { hasText: 'מבחן מעשי' }).first().locator('button[title="הזנת ציונים ידנית"]'), 1200);
+  await page.waitForLoadState('networkidle').catch(() => {});
+  const inputs = page.locator('input.grade-input');
+  const grades = ['92', '88', '95', '79', '100'];
+  const n = Math.min(grades.length, await inputs.count());
+  await click(inputs.first(), 200);
+  for (let i = 0; i < n; i++) {
+    await inputs.nth(i).pressSequentially(grades[i], { delay: Math.round(110 * cfg.pace) });
+    await page.keyboard.press('Enter');
+    await wait(250);
+  }
+  await say('Enter עובר לתלמידה הבאה', 600);
+  await click(byText('button', 'שמירת הציונים'), 1000);
+  await say('הציונים נשמרו', 900);
+  await nav('/exams', 900);
+  await point(page.locator('.exam-row', { hasText: 'מבחן מעשי' }).first(), 600);
+  await say('הממוצע מתעדכן מיד, ובסיכום רואים מי עוד לא נבחנה', 2400);
+  await unring();
+};
+
+CHAPTERS.s_rooms = async () => {
+  await chapter('חדרים', 'תהליך 4 · בדיקת תפוסה ושיבוץ', 1900);
+  await nav('/schedule/rooms', 900);
+  await say('בוחרים תאריך ושעות ובודקים אילו חדרים פנויים', 300);
+  const times = page.locator('main input[type=time]');
+  await click(times.nth(0), 100);
+  await times.nth(0).fill('14:00');
+  await click(times.nth(1), 100);
+  await times.nth(1).fill('15:30');
+  const checked = page.waitForResponse(r => r.url().includes('/room-bookings?'), { timeout: 8000 }).catch(() => {});
+  await click(page.locator('main button', { hasText: /^\s*בדיקת תפוסה\s*$/ }).first(), 200);
+  await checked;
+  // באתר המסך מתעדכן רק באינטראקציה הבאה (באג ידוע), ולכן שולחים אירוע קלט שקט
+  await page.waitForTimeout(300);
+  await page.evaluate(() => document.querySelector('main input[type=time]')?.dispatchEvent(new Event('input', { bubbles: true })));
+  await wait(900);
+  await scroll(380, 900);
+  await say('ירוק — פנוי, אדום — תפוס', 1600);
+  const freeRow = page.locator('tr.room-free').first();
+  await freeRow.waitFor({ state: 'visible', timeout: 10000 });
+  await point(freeRow, 500);
+  await click(freeRow.locator('button.assign-button'), 800);
+  await say('משבצים את החדר הפנוי', 300);
+  const dlg = page.locator('.dialog');
+  await typeSlow(dlg.locator('input[name=title]'), 'ישיבת צוות חודשית', 50);
+  await dlg.locator('input[name=startTime]').fill('14:00');
+  await dlg.locator('input[name=endTime]').fill('15:30');
+  await wait(500);
+  await click(dlg.locator('button[type=submit]'), 300);
+  // באתר החלון נסגר רק באינטראקציה הבאה (באג ידוע), ולכן שולחים אירוע קלט שקט כדי לרענן את המסך
+  await page.waitForResponse(r => r.url().includes('/room-bookings') && r.request().method() === 'GET', { timeout: 8000 }).catch(() => {});
+  await page.evaluate(() => document.querySelector('.dialog input[name=title]')?.dispatchEvent(new Event('input', { bubbles: true })));
+  await page.locator('.overlay .dialog').waitFor({ state: 'hidden', timeout: 5000 });
+  await wait(600);
+  const booked = page.locator('tr', { hasText: 'ישיבת צוות חודשית' }).first();
+  await point(booked, 400);
+  await say('השיבוץ נשמר, והחדר מסומן כתפוס. שיבוץ חופף נחסם', 2400);
+  await unring();
+  await nav('/schedule/now', 900);
+  await say('ובלוח הרוחבי: כל מה שקורה בסמינר עכשיו, במסך אחד', 2600);
+};
+
+CHAPTERS.s_outro = async () => {
+  await CHAPTERS.outro();
+};
+
 // ---------- הרצה ----------
 (async () => {
   fs.rmSync(RAW_DIR, { recursive: true, force: true });
@@ -545,10 +686,14 @@ CHAPTERS.outro = async () => {
   await page.waitForLoadState('networkidle').catch(() => {});
   await page.evaluate(() => window.__dv.card('')); // מסך כהה עד שהפתיחה מתחילה
 
-  const order = ['intro', 'home', 'students', 'teachers', 'schedule', 'calendar', 'attendance', 'exams', 'approvals', 'communication', 'management', 'equipment', 'outro'];
+  const SHORT = process.env.DEMO_VERSION === 'short';
+  const order = SHORT
+    ? ['s_intro', 's_approvals', 's_attendance', 's_exams', 's_rooms', 's_outro']
+    : ['intro', 'home', 'students', 'teachers', 'schedule', 'calendar', 'attendance', 'exams', 'approvals', 'communication', 'management', 'equipment', 'outro'];
   for (const name of order) {
-    if (only.length && !only.includes(name) && name !== 'intro') continue;
-    if (only.length && name === 'intro' && !only.includes('intro')) {
+    const isIntro = name === 'intro' || name === 's_intro';
+    if (only.length && !only.includes(name) && !isIntro) continue;
+    if (only.length && isIntro && !only.includes(name)) {
       // בלי פתיחה: רק כניסה
       await page.evaluate(() => window.__dv.hideCard());
       await page.locator('button[type=submit]').click();
@@ -563,7 +708,7 @@ CHAPTERS.outro = async () => {
   await context.close();
   await browser.close();
   const src = await video.path();
-  const dest = path.join(OUT_DIR, only.length ? `part-${only.join('-')}.webm` : 'demo.webm');
+  const dest = path.join(OUT_DIR, only.length ? `part-${only.join('-')}.webm` : SHORT ? 'demo-short.webm' : 'demo.webm');
   fs.copyFileSync(src, dest);
   log('נשמר:', dest);
   if (failures.length) { log('שלבים שנכשלו:'); failures.forEach(f => log('  -', f)); }

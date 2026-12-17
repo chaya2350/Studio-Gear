@@ -1,0 +1,15 @@
+const { chromium } = require(process.env.PW);
+(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1600,height:900}});
+p.on('response',r=>{if(r.url().includes('room-bookings')&&r.request().method()!=='GET')r.text().then(t=>console.log('RESP',r.status(),t.slice(0,300)));});
+await p.goto('http://localhost:3100/login');await p.waitForTimeout(1000);await p.click('button[type=submit]');await p.waitForURL(u=>!u.pathname.startsWith('/login'));
+await p.goto('http://localhost:3100/schedule/rooms');await p.waitForLoadState('networkidle');
+const t=p.locator('main input[type=time]');await t.nth(0).fill('14:00');await t.nth(1).fill('15:30');
+await p.locator('main button',{hasText:/^\s*בדיקת תפוסה\s*$/}).first().click();await p.waitForTimeout(2500);
+const row=p.locator('tr.room-free').first();console.log('room',await row.locator('.room-number').textContent());
+await row.locator('button.assign-button').click();await p.waitForTimeout(800);
+const d=p.locator('.dialog');await d.locator('input[name=title]').fill('ישיבת צוות חודשית');
+await d.locator('input[name=startTime]').fill('14:00');await d.locator('input[name=endTime]').fill('15:30');
+console.log('vals',await d.locator('input[name=startTime]').inputValue(),await d.locator('input[name=endTime]').inputValue(), await d.locator('select[name=kind]').inputValue());
+await d.locator('button[type=submit]').click();await p.waitForTimeout(3000);
+console.log('open',await p.locator('.overlay .dialog').count(),'err',await p.locator('.dialog .error').allTextContents());
+await b.close();})();
