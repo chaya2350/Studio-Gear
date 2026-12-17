@@ -65,7 +65,7 @@ function buildICS(calendarName, events) {
   const header = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Studio Gear//Studio Gear Calendar//HE',
+    'PRODID:-//MCP//Seminar Click Calendar//HE',
     `X-WR-CALNAME:${escapeICSText(calendarName)}`,
     'X-WR-TIMEZONE:Asia/Jerusalem',
     'CALSCALE:GREGORIAN',

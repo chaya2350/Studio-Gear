@@ -15,12 +15,13 @@ import { NotificationDrawerComponent } from './components/notifications/notifica
 import { Subject, forkJoin, interval } from 'rxjs';
 import { filter, takeUntil } from 'rxjs/operators';
 import { BrandingService } from './services/branding.service';
+import { BrandLogoComponent } from './components/brand-logo/brand-logo';
 import { seminarExtension } from './seminar';
 import { DomSanitizer } from '@angular/platform-browser';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, CommonModule, FormsModule, NotificationDrawerComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, CommonModule, FormsModule, NotificationDrawerComponent, BrandLogoComponent],
   template: `
     <!-- ───────────── TOPBAR ───────────── -->
     <header
@@ -479,7 +480,11 @@ import { DomSanitizer } from '@angular/platform-browser';
         </main>
 
         <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" class="app-footer">
-          <img src="/MCP.png" alt="MCP" class="footer-logo" />
+          <div class="footer-brands">
+            <app-brand-logo [size]="28" />
+            <span class="footer-by">מבית</span>
+            <img src="/MCP.png" alt="MCP" class="footer-logo" />
+          </div>
           <span>כל הזכויות שמורות</span>
         </footer>
       </div>
@@ -1036,16 +1041,24 @@ import { DomSanitizer } from '@angular/platform-browser';
       color: var(--text-muted);
       margin-top: auto;
     }
+    .footer-brands {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 14px;
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .footer-by { font-size: 0.7rem; color: var(--text-muted); }
     .footer-logo {
-      height: 44px;
+      height: 36px;
       width: auto;
       object-fit: contain;
-      opacity: 1;
-      padding: 4px 8px;
-      border-radius: 10px;
+      padding: 2px 6px;
+      border-radius: 8px;
       background: var(--logo-backdrop);
       filter: var(--logo-filter);
-      box-shadow: 0 2px 8px rgba(0,0,0,0.12);
     }
 
     /* ── Cart FAB ───────────────────────────────── */
