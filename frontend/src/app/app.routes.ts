@@ -129,6 +129,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/exams/exam-editor').then((m) => m.ExamEditorComponent),
       },
       {
+        path: 'exams/:id/grades',
+        loadComponent: () => import('./pages/exams/exam-grades').then((m) => m.ExamGradesComponent),
+      },
+      {
         path: 'exams/:id/print',
         loadComponent: () => import('./pages/exams/exam-print').then((m) => m.ExamPrintComponent),
       },

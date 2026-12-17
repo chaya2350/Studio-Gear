@@ -603,13 +603,28 @@ type="checkbox"
     <button class="btn btn-secondary btn-sm" (click)="cancelEditGrade()" [disabled]="savingGrade()">ביטול</button>
   </ng-container>
   <ng-template #editBtn>
-    <button class="btn btn-secondary btn-sm" (click)="startEditGrade(e)" [disabled]="editingGradeExamId() !== null">✎</button>
+    <button *ngIf="canEditGrades()" class="btn btn-secondary btn-sm" (click)="startEditGrade(e)" [disabled]="editingGradeExamId() !== null"
+      [attr.aria-label]="'עדכון ציון ב' + e.exam_name" title="עדכון ציון">✎</button>
   </ng-template>
 </td>
 </tr>
 </tbody>
 </table>
 <p *ngIf="gradeEditError()" class="edit-error" role="alert" style="margin-top:6px;">{{ gradeEditError() }}</p>
+</div>
+<div class="add-grade" *ngIf="canEditGrades()">
+  <button *ngIf="!addGradeOpen()" class="btn btn-secondary btn-sm" (click)="openAddGrade()">＋ הוספת ציון למבחן שלא מופיע כאן</button>
+  <div *ngIf="addGradeOpen()" class="add-grade-form">
+    <select [ngModel]="addGradeExamId()" (ngModelChange)="addGradeExamId.set($event ? +$event : null)" aria-label="בחירת מבחן">
+      <option [ngValue]="null">בחרי מבחן…</option>
+      <option *ngFor="let x of addGradeExamOptions()" [ngValue]="x.id">{{ x.name }}{{ x.exam_date ? ' · ' + x.exam_date : '' }}</option>
+    </select>
+    <input type="number" min="0" max="100" step="1" class="grade-input" placeholder="ציון"
+      [ngModel]="addGradeValue()" (ngModelChange)="addGradeValue.set($event == null ? '' : '' + $event)"
+      (keydown.enter)="saveAddGrade()" aria-label="ציון">
+    <button class="btn btn-primary btn-sm" (click)="saveAddGrade()" [disabled]="savingGrade() || !addGradeExamId()">שמירה</button>
+    <button class="btn btn-secondary btn-sm" (click)="addGradeOpen.set(false)" [disabled]="savingGrade()">ביטול</button>
+  </div>
 </div>
 <div class="exam-average" *ngIf="studentExamAvg()">
 ממוצע כללי: <strong>{{ studentExamAvg() }}</strong>
@@ -1153,6 +1168,9 @@ border-radius: 12px; padding: 3px 10px; font-size: 0.78rem; font-weight: 700;
   font-size: 0.9rem; text-align: center; background: var(--surface); color: var(--text);
   &:focus { outline: 2px solid var(--primary-glow); }
 }
+.add-grade { margin-top: 10px; }
+.add-grade-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  select { height: 32px; min-width: 220px; padding: 0 8px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); font: inherit; background: var(--surface); } }
 .grade-actions { white-space: nowrap; display: flex; gap: 4px; align-items: center; }
 .btn-sm { padding: 3px 10px; font-size: 0.8rem; }
 .color-print-row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
@@ -1211,6 +1229,15 @@ editingGradeExamId = signal<number | null>(null);
 editingGradeValue = signal<string>('');
 savingGrade = signal(false);
 gradeEditError = signal('');
+addGradeOpen = signal(false);
+addGradeExamId = signal<number | null>(null);
+addGradeValue = signal('');
+private allExams = signal<any[]>([]);
+addGradeExamOptions = computed(() => {
+  const listed = new Set(this.exams().map(e => e.exam_id));
+  return this.allExams().filter(e => !listed.has(e.id))
+    .sort((a, b) => String(b.exam_date || '').localeCompare(String(a.exam_date || '')));
+});
 attendance = signal<any>(null);
 studentActivity = signal<ActivityItem[]>([]);
 activityLoading = signal(true);
@@ -1603,6 +1630,43 @@ startEditGrade(exam: any) {
   this.editingGradeExamId.set(exam.exam_id);
   this.editingGradeValue.set(exam.grade != null ? String(exam.grade) : '');
   this.gradeEditError.set('');
+}
+
+canEditGrades(): boolean {
+  return this.auth.hasPermission('grades');
+}
+
+openAddGrade() {
+  this.addGradeExamId.set(null);
+  this.addGradeValue.set('');
+  this.gradeEditError.set('');
+  this.addGradeOpen.set(true);
+  if (!this.allExams().length) this.api.getExams(true).subscribe({ next: list => this.allExams.set(list || []) });
+}
+
+saveAddGrade() {
+  const student = this.student();
+  const examId = this.addGradeExamId();
+  if (!student || examId == null) return;
+  const raw = this.addGradeValue().trim();
+  const grade = Number(raw);
+  if (raw === '' || !Number.isFinite(grade) || grade < 0 || grade > 100) {
+    this.gradeEditError.set('ציון חייב להיות מספר בין 0 ל-100');
+    return;
+  }
+  this.savingGrade.set(true);
+  this.gradeEditError.set('');
+  this.api.setStudentExamGrade(student.id_number, examId, grade).subscribe({
+    next: () => {
+      this.savingGrade.set(false);
+      this.addGradeOpen.set(false);
+      this.loadExams(student.id_number);
+    },
+    error: (err) => {
+      this.gradeEditError.set(err?.error?.error || 'שגיאה בשמירת הציון');
+      this.savingGrade.set(false);
+    }
+  });
 }
 
 cancelEditGrade() {

@@ -68,6 +68,7 @@ const {
 const { registerScheduledChecks } = require('./notifications-scheduler');
 const { countStudentsToReorder, normalizeStudentNameOrder, nameSearchCondition } = require('./student-name-order');
 const { initializeStudentFees, registerStudentFeeRoutes } = require('./student-fees');
+const { createExamGrades } = require('./exam-grades');
 const { initializePaymentSchema, paymentConfigFromEnv, computeLoanCharge, createPaymentProvider, createPaymentService, registerPublicPaymentPages } = require('./payments');
 const {
   buildPrintData, buildDayBoard, smtpConfigFromEnv, emailTeacherSchedules,
@@ -4317,6 +4318,7 @@ const examCols = db.prepare('PRAGMA table_info(exams)').all().map((c) => c.name)
 if (!examCols.includes('start_time')) db.exec('ALTER TABLE exams ADD COLUMN start_time TEXT');
 if (!examCols.includes('end_time')) db.exec('ALTER TABLE exams ADD COLUMN end_time TEXT');
 if (!examCols.includes('subject')) db.exec('ALTER TABLE exams ADD COLUMN subject TEXT');
+const examGrades = createExamGrades(db);
 
 // רשימת מבחנים + סטטיסטיקות בסיסיות
 app.get('/api/exams', (req, res) => {
@@ -4386,13 +4388,13 @@ app.get('/api/exams/:id', (req, res) => {
   const exam = db.prepare('SELECT * FROM exams WHERE id=?').get(req.params.id);
   if (!exam) return res.status(404).json({ error: 'מבחן לא נמצא' });
   const rows = db.prepare(`
-    SELECT s.id_number, s.name, s.track, s.year, c.code, g.grade, g.graded_at
+    SELECT s.id_number, s.name, s.track, s.year, s.parallel, c.code, g.grade, g.graded_at
     FROM exam_codes c
     JOIN students s ON s.id_number = c.id_number
     LEFT JOIN exam_grades g ON g.code = c.code
     WHERE c.exam_id = ?
     ORDER BY s.name
-  `).all(req.params.id);
+  `).all(req.params.id).map(row => ({ ...row, class_name: buildStudentClassName(row.year, row.parallel) || null }));
   res.json({ ...exam, students: rows });
 });
 
@@ -4482,8 +4484,8 @@ app.get('/api/exam-codes/:code', (req, res) => {
 });
 
 // רישום/עדכון ציון לברקוד
+// ההרשאה נבדקת במסנן הכללי: "עדכון ציונים"
 app.put('/api/exam-codes/:code/grade', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
   const code = req.params.code.trim();
   const row = db.prepare('SELECT code FROM exam_codes WHERE code = ?').get(code);
   if (!row) return res.status(404).json({ error: 'ברקוד לא מוכר' });
@@ -4536,27 +4538,31 @@ app.get('/api/students/:id_number/exams', (req, res) => {
   res.json(rows);
 });
 
-// רישום/עדכון ציון ידני לתלמידה לפי id_number + exam_id (ללא צורך בברקוד)
+// רישום/עדכון ציון ידני לתלמידה לפי id_number + exam_id (ללא צורך בברקוד).
+// אם לתלמידה אין עדיין קוד למבחן — הוא נוצר, כך שאפשר להוסיף ציון גם למבחן ישן.
+// ההרשאה נבדקת במסנן הכללי: "עדכון ציונים"
 app.put('/api/students/:id_number/exams/:exam_id/grade', (req, res) => {
-  if (req.user.role !== 'admin' && req.user.role !== 'secretary') return res.status(403).json({ error: 'הרשאה נדרשת' });
-  const { id_number, exam_id } = req.params;
-  const row = db.prepare('SELECT code FROM exam_codes WHERE id_number = ? AND exam_id = ?').get(id_number, exam_id);
-  if (!row) return res.status(404).json({ error: 'התלמידה אינה משויכת למבחן זה' });
-  const gradeRaw = req.body?.grade;
-  if (gradeRaw === null || gradeRaw === '' || gradeRaw === undefined) {
-    // מחיקת ציון
-    db.prepare('DELETE FROM exam_grades WHERE code = ?').run(row.code);
-    return res.json({ success: true, grade: null });
+  try {
+    const result = examGrades.saveStudentGrade(Number(req.params.exam_id), req.params.id_number, req.body?.grade, req.user?.id);
+    logActivity(req.user.id, result.grade == null ? 'נמחק ציון' : 'עודכן ציון', 'student', req.params.id_number,
+      `${result.exam.name}: ${result.grade == null ? 'ללא ציון' : result.grade}`);
+    res.json({ success: true, grade: result.grade });
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'שגיאה בשמירת הציון' });
   }
-  const grade = Number(gradeRaw);
-  if (!Number.isFinite(grade) || grade < 0 || grade > 100) {
-    return res.status(400).json({ error: 'ציון חייב להיות מספר בין 0 ל-100' });
+});
+
+// הזנת ציונים ידנית לכל הנבחנות במבחן (למבחנים שהודפסו בלי ברקוד).
+// גוף הבקשה: { grades: [{ id_number, grade }] } — ציון ריק מוחק ציון קיים. הכל או כלום.
+app.put('/api/exams/:id/grades', (req, res) => {
+  try {
+    const { exam, saved, cleared } = examGrades.saveExamGrades(Number(req.params.id), req.body?.grades, req.user?.id);
+    logActivity(req.user.id, 'הוזנו ציונים ידנית', 'exam', exam.id,
+      `${exam.name}: ${saved} ציונים נשמרו${cleared ? `, ${cleared} נמחקו` : ''}`);
+    res.json({ success: true, saved, cleared });
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'שגיאה בשמירת הציונים', invalid: error.invalid });
   }
-  db.prepare(`
-    INSERT INTO exam_grades (code, grade, graded_by) VALUES (?, ?, ?)
-    ON CONFLICT(code) DO UPDATE SET grade = excluded.grade, graded_by = excluded.graded_by, graded_at = datetime('now')
-  `).run(row.code, grade, req.user?.id || null);
-  res.json({ success: true, grade });
 });
 
 // ?? Attendance / Schedule ?????????????????????????????????????
