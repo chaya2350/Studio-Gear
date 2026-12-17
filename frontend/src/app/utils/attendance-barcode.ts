@@ -7,3 +7,10 @@ export function isAttendanceSessionBarcode(code: string): boolean {
   const value = String(code || '').trim();
   return COMPACT_RE.test(value) || LEGACY_RE.test(value);
 }
+
+// ברקוד מותאם שהוגדר במסך הניהול: C + 6 ספרות ("ב" — אותו מקש בפריסה עברית).
+const CUSTOM_RE = /^[Ccב]\d{6}$/;
+
+export function isCustomBarcode(code: string): boolean {
+  return CUSTOM_RE.test(String(code || '').trim());
+}

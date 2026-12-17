@@ -5015,6 +5015,11 @@ db.exec(`
 `);
 initializeApprovedLeave(db);
 
+// ברקודים מותאמים — מטרות נוספות שהסמינר מגדיר במסך הניהול
+const { ensureCustomBarcodeTables, createCustomBarcodes } = require('./custom-barcodes');
+ensureCustomBarcodeTables(db);
+const customBarcodes = createCustomBarcodes(db, { today: () => todayInIsrael() });
+
 const DAYS_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי'];
 
 // ברקוד שיעור: פורמט קומפקטי וספרתי שנסרק היטב (ראו attendance-barcode.js)
@@ -6849,6 +6854,71 @@ app.get('/api/attendance/student-barcode/:id_number', async (req, res) => {
   } catch {
     res.status(500).json({ error: 'שגיאה ביצירת הברקוד' });
   }
+});
+
+// ?? ברקודים מותאמים (מסך ניהול > ברקודים) ?????????????????????
+// מטרות נוספות שהסמינר מגדיר; ראו custom-barcodes.js
+app.get('/api/attendance/custom-barcodes', (req, res) => {
+  res.json(customBarcodes.list());
+});
+
+app.post('/api/attendance/custom-barcodes', (req, res) => {
+  try {
+    const barcode = customBarcodes.create(req.body, req.user?.id);
+    logActivity(req.user.id, 'נוסף ברקוד מותאם', 'custom_barcode', barcode.id, barcode.name);
+    res.status(201).json(barcode);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+// ברקוד שנסרק → פרטי הברקוד המותאם (לפני שמתחילים לסרוק תלמידות)
+app.get('/api/attendance/custom-barcodes/resolve', (req, res) => {
+  try {
+    res.json(customBarcodes.resolve(req.query.code));
+  } catch (error) {
+    res.status(error.status || 400).json({ error: error.message });
+  }
+});
+
+app.put('/api/attendance/custom-barcodes/:id', (req, res) => {
+  try {
+    const barcode = customBarcodes.update(Number(req.params.id), req.body);
+    if (!barcode) return res.status(404).json({ error: 'הברקוד לא נמצא' });
+    logActivity(req.user.id, 'עודכן ברקוד מותאם', 'custom_barcode', barcode.id, barcode.name);
+    res.json(barcode);
+  } catch (error) {
+    res.status(400).json({ error: error.message });
+  }
+});
+
+app.delete('/api/attendance/custom-barcodes/:id', (req, res) => {
+  const barcode = customBarcodes.get(Number(req.params.id));
+  if (!barcode) return res.status(404).json({ error: 'הברקוד לא נמצא' });
+  customBarcodes.remove(barcode.id);
+  logActivity(req.user.id, 'נמחק ברקוד מותאם', 'custom_barcode', barcode.id, barcode.name);
+  res.json({ success: true });
+});
+
+app.get('/api/attendance/custom-barcodes/:id/scans', (req, res) => {
+  const result = customBarcodes.listScans(Number(req.params.id), req.query.date);
+  if (!result) return res.status(404).json({ error: 'הברקוד לא נמצא' });
+  res.json(result);
+});
+
+app.post('/api/attendance/custom-barcodes/:id/scans', (req, res) => {
+  try {
+    res.json(customBarcodes.recordScan(Number(req.params.id), req.body?.id_number, req.user?.id));
+  } catch (error) {
+    res.status(error.status || 400).json({ error: error.message });
+  }
+});
+
+app.delete('/api/attendance/custom-barcodes/:id/scans/:scanId', (req, res) => {
+  if (!customBarcodes.removeScan(Number(req.params.id), Number(req.params.scanId))) {
+    return res.status(404).json({ error: 'הסריקה לא נמצאה' });
+  }
+  res.json({ success: true });
 });
 
 // Update student's parallel (class number)

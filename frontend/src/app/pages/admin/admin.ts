@@ -10,7 +10,8 @@ import { ApprovalSignersManagerComponent } from './approval-signers-manager';
 import { SpecializationPickerComponent } from '../../components/specialization-picker/specialization-picker';
 import { SpecializationMapperComponent } from '../../components/specialization-mapper/specialization-mapper';
 import { FamilyLeaveSettingsComponent } from './family-leave-settings';
-type AdminSection = 'tracks' | 'students' | 'approvals' | 'users' | 'teachers' | 'schedule_admin' | 'permissions';
+import { CustomBarcodesManagerComponent } from './custom-barcodes-manager';
+type AdminSection = 'tracks' | 'students' | 'approvals' | 'users' | 'teachers' | 'schedule_admin' | 'barcodes' | 'permissions';
 
 
 interface UserAccount {
@@ -26,7 +27,7 @@ coordinator_track?: string | null;
 
 @Component({
 selector: 'app-admin',
-imports: [CommonModule, FormsModule, TracksComponent, UserPresenceComponent, ApprovalSignersManagerComponent, SpecializationPickerComponent, SpecializationMapperComponent, FamilyLeaveSettingsComponent],
+imports: [CommonModule, FormsModule, TracksComponent, UserPresenceComponent, ApprovalSignersManagerComponent, SpecializationPickerComponent, SpecializationMapperComponent, FamilyLeaveSettingsComponent, CustomBarcodesManagerComponent],
 template: `
 <div class="page-header">
 <div>
@@ -320,6 +321,8 @@ class="section-tab"
   </section>
 </div>
 <app-tracks *ngIf="activeSection() === 'tracks'"></app-tracks>
+
+<app-custom-barcodes-manager *ngIf="activeSection() === 'barcodes'"></app-custom-barcodes-manager>
 
 <div *ngIf="activeSection() === 'students' && canPromoteStudents()" class="card admin-card admin-promotion-card">
   <div>
@@ -1837,6 +1840,7 @@ const all: { id: AdminSection; icon: string; label: string; permission: string; 
 { id: 'approvals', icon: '', label: 'סוגי אישורים', permission: 'approvals' },
 { id: 'teachers', icon: '', label: 'מורות', permission: 'teachers' },
 { id: 'schedule_admin', icon: '', label: 'מערכת שעות', permission: 'schedule' },
+{ id: 'barcodes', icon: '', label: 'ברקודים', permission: 'attendance' },
 { id: 'users', icon: '', label: 'משתמשות', permission: 'roles', adminOnly: true },
 { id: 'permissions', icon: '', label: 'הרשאות', permission: 'roles', adminOnly: true },
 ];

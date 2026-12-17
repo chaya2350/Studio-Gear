@@ -116,6 +116,10 @@ function getApiPermission(pathname, method) {
   if (/^\/attendance\/approved-leave\/[^/]+(?:\/[^/]+)?\/?$/.test(pathname) && ['POST', 'DELETE'].includes(method)) {
     return { feature: 'attendance', action: 'edit' };
   }
+  // סריקת תלמידה לברקוד מותאם וביטול סריקה — כמו עדכון נוכחות
+  if (/^\/attendance\/custom-barcodes\/[^/]+\/scans(?:\/[^/]+)?\/?$/.test(pathname) && ['POST', 'DELETE'].includes(method)) {
+    return { feature: 'attendance', action: 'edit' };
+  }
   if (/^\/attendance\/letters\/?$/.test(pathname) && method === 'POST') {
     return { feature: 'attendance', action: 'edit' };
   }
