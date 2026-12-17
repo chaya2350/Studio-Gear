@@ -679,8 +679,8 @@ CHAPTERS.s_outro = async () => {
   // בסוף בסוף: MCP
   const m = cfg.mcp;
   await page.evaluate(h => { window.__dv.card(h); requestAnimationFrame(() => { document.querySelector('#dv-card .box').style.opacity = '1'; }); },
-    `<h1 class="mcp-title">${m.title}</h1><img class="logo mcp" src="${MCP_LOGO}" alt="MCP"><div class="mcp-tag">${m.tagline}</div>`);
-  await wait(6500);
+    `<h1 class="mcp-title">${m.title}</h1><img class="logo mcp" src="${MCP_LOGO}" alt="MCP"><div class="mcp-tag">${m.tagline}</div><div class="mail mcp-mail">${cfg.outro.email}</div>`);
+  await wait(8000);
 };
 
 // ---------- הרצה ----------
