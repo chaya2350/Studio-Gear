@@ -105,11 +105,12 @@ interface ModuleGuide {
         <h2>כך נראית המערכת מבפנים</h2>
         <p class="section-sub">נתוני דוגמה בלבד, ללא פרטים אמיתיים.</p>
         <div class="shot-grid">
-          <figure *ngFor="let s of screens" class="shot">
+          <figure *ngFor="let s of screens" class="shot" [hidden]="isMissing(s)">
             <img
               [src]="s.src"
               [alt]="s.alt"
               loading="lazy"
+              (error)="markMissing(s)"
               role="button"
               tabindex="0"
               title="לחצי להגדלה"
@@ -355,6 +356,10 @@ export class WelcomeComponent {
   }
 
   readonly activeScreen = signal<Screen | null>(null);
+  /** צילומי מסך שלא קיימים בתיקיית המוסד, מוסתרים כדי שלא יופיעו תמונות שבורות */
+  private readonly missingScreens = signal<string[]>([]);
+  isMissing(s: Screen) { return this.missingScreens().includes(s.src); }
+  markMissing(s: Screen) { this.missingScreens.update(list => list.includes(s.src) ? list : [...list, s.src]); }
 
   openScreen(screen: Screen): void {
     this.activeScreen.set(screen);
