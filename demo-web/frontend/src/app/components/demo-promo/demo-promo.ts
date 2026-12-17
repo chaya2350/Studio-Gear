@@ -10,6 +10,9 @@ const HIDDEN_ON = ['/demo-ended', '/kiosk'];
 @Component({
   selector: 'app-demo-promo',
   template: `
+    @if (showButton()) {
+      <button type="button" class="contact-btn" (click)="show()" aria-label="יצירת קשר">יצירת קשר</button>
+    }
     @if (open()) {
       <div class="promo-backdrop" (click)="close()"></div>
       <div class="promo" role="dialog" aria-modal="true" aria-labelledby="promo-title">
@@ -35,12 +38,15 @@ const HIDDEN_ON = ['/demo-ended', '/kiosk'];
     .promo-mail { display: block; padding: 11px 14px; border-radius: 12px; background: linear-gradient(135deg, var(--primary, #0d9488), #0891b2); color: #fff; font-weight: 700; text-decoration: none; direction: ltr; }
     .promo-mail:hover { filter: brightness(1.05); }
     .promo-later { margin-top: 10px; border: 0; background: none; color: var(--text-muted, #64748b); font: inherit; font-size: .85rem; cursor: pointer; text-decoration: underline; }
+    .contact-btn { position: fixed; bottom: 16px; inset-inline-start: 16px; z-index: 1500; border: 0; border-radius: 999px; padding: 10px 16px; background: linear-gradient(135deg, var(--primary, #0d9488), #0891b2); color: #fff; font: inherit; font-weight: 700; font-size: .85rem; cursor: pointer; box-shadow: 0 8px 20px rgba(13,148,136,.35); }
+    .contact-btn:hover { filter: brightness(1.05); }
     @keyframes fade { from { opacity: 0; } }
     @keyframes pop { from { opacity: 0; scale: .94; } }
   `],
 })
 export class DemoPromoComponent implements OnInit, OnDestroy {
   open = signal(false);
+  showButton = signal(false);
   private timer: ReturnType<typeof setTimeout> | null = null;
   private sub?: Subscription;
   private path = '';
@@ -49,8 +55,10 @@ export class DemoPromoComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     this.path = this.router.url;
+    this.showButton.set(!this.hidden());
     this.sub = this.router.events.pipe(filter(e => e instanceof NavigationEnd)).subscribe(e => {
       this.path = (e as NavigationEnd).urlAfterRedirects;
+      this.showButton.set(!this.hidden());
       if (this.hidden()) this.open.set(false);
     });
     this.schedule(FIRST_DELAY_MS);
@@ -64,6 +72,10 @@ export class DemoPromoComponent implements OnInit, OnDestroy {
   @HostListener('document:keydown.escape')
   onEscape() {
     if (this.open()) this.close();
+  }
+
+  show() {
+    this.open.set(true);
   }
 
   close() {
