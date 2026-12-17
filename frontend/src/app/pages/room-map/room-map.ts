@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, OnDestroy, ViewChild, ElementRef, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, OnDestroy, ViewChild, ElementRef, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../services/auth.service';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -404,6 +404,10 @@ interface BookingResults {
 })
 export class RoomMapComponent implements OnInit, OnDestroy {
   protected readonly brand = inject(BrandingService);
+  // The app runs without zone.js: fields set inside async callbacks (HTTP, timers, the camera) are only
+  // shown after an explicit refresh, otherwise the screen waits for the next click.
+  private readonly cdr = inject(ChangeDetectorRef);
+  private refresh(): void { this.cdr.markForCheck(); }
   @ViewChild('laptopVideoEl') laptopVideoEl?: ElementRef<HTMLVideoElement>;
   rooms: Room[] = [];
   loading = false;
@@ -505,8 +509,8 @@ export class RoomMapComponent implements OnInit, OnDestroy {
     this.loading = true;
     this.error = '';
     this.http.get<Room[]>('/api/schedule/room-map').subscribe({
-      next: rooms => { this.rooms = rooms; this.loading = false; this.buildRoomIndex(); },
-      error: () => { this.loading = false; this.error = 'לא ניתן לטעון את מפת החדרים. נסי לרענן את הדף.'; },
+      next: rooms => { this.rooms = rooms; this.loading = false; this.buildRoomIndex(); this.refresh(); },
+      error: () => { this.loading = false; this.error = 'לא ניתן לטעון את מפת החדרים. נסי לרענן את הדף.'; this.refresh(); },
     });
   }
 
@@ -540,10 +544,12 @@ export class RoomMapComponent implements OnInit, OnDestroy {
         this.checkedEnd = end;
         this.bookingLoading = false;
         this.buildBookingIndex();
+        this.refresh();
       },
       error: (error: HttpErrorResponse) => {
         this.bookingLoading = false;
         this.error = error.error?.error || 'בדיקת תפוסת החדרים נכשלה.';
+        this.refresh();
       },
     });
   }
@@ -583,10 +589,11 @@ export class RoomMapComponent implements OnInit, OnDestroy {
       ? this.http.put(`/api/schedule/room-bookings/manual/${this.editingBooking.id}`, body)
       : this.http.post('/api/schedule/room-bookings', body);
     request.subscribe({
-      next: () => { this.savingBooking = false; this.bookingRoom = null; this.search(); },
+      next: () => { this.savingBooking = false; this.bookingRoom = null; this.refresh(); this.search(); },
       error: (error: HttpErrorResponse) => {
         this.savingBooking = false;
         this.bookingError = error.error?.error || 'שמירת השיבוץ נכשלה.';
+        this.refresh();
       },
     });
   }
@@ -598,7 +605,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
     if (!window.confirm(`להסיר את ${description}?`)) return;
     this.http.delete(`/api/schedule/room-bookings/${booking.kind}/${booking.id}`).subscribe({
       next: () => this.search(),
-      error: (error: HttpErrorResponse) => { this.error = error.error?.error || 'הסרת השיבוץ נכשלה.'; },
+      error: (error: HttpErrorResponse) => { this.error = error.error?.error || 'הסרת השיבוץ נכשלה.'; this.refresh(); },
     });
   }
 
@@ -633,15 +640,16 @@ export class RoomMapComponent implements OnInit, OnDestroy {
     this.api.getEquipmentByBarcode(barcode).subscribe({
       next: item => {
         if (item.category !== 'מחשב נייד') {
-          this.laptopBarcodeError = true; return;
+          this.laptopBarcodeError = true;
+        } else if (item.is_loaned) {
+          this.laptopLoanError = 'המחשב כבר מושאל';
+        } else {
+          this.laptopScannedItem = item;
+          this.laptopLoanError = '';
         }
-        if (item.is_loaned) {
-          this.laptopLoanError = 'המחשב כבר מושאל'; return;
-        }
-        this.laptopScannedItem = item;
-        this.laptopLoanError = '';
+        this.refresh();
       },
-      error: () => { this.laptopBarcodeError = true; }
+      error: () => { this.laptopBarcodeError = true; this.refresh(); }
     });
   }
 
@@ -658,6 +666,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
             this.laptopBarcodeInput = result.getText();
             this.laptopScanning = false;
             BrowserMultiFormatReader.releaseAllStreams();
+            this.refresh();
             this.onLaptopBarcodeEnter();
           }
         });
@@ -669,7 +678,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
     this.laptopSelectedStudent = null;
     const q = this.laptopStudentQuery.trim();
     if (!q) { this.laptopStudentSuggestions = []; return; }
-    this.api.getStudents(q).subscribe(s => this.laptopStudentSuggestions = s.slice(0, 5));
+    this.api.getStudents(q).subscribe(s => { this.laptopStudentSuggestions = s.slice(0, 5); this.refresh(); });
   }
 
   selectLaptopStudent(s: any): void {
@@ -707,11 +716,13 @@ export class RoomMapComponent implements OnInit, OnDestroy {
       next: () => {
         this.laptopLoanSaving = false;
         this.laptopLoanSuccess = true;
-        setTimeout(() => { this.laptopRoom = null; BrowserMultiFormatReader.releaseAllStreams(); }, 1500);
+        this.refresh();
+        setTimeout(() => { this.laptopRoom = null; BrowserMultiFormatReader.releaseAllStreams(); this.refresh(); }, 1500);
       },
       error: (e: HttpErrorResponse) => {
         this.laptopLoanSaving = false;
         this.laptopLoanError = e.error?.error || 'שגיאה בשמירה';
+        this.refresh();
       }
     });
   }
@@ -744,6 +755,7 @@ export class RoomMapComponent implements OnInit, OnDestroy {
       error: (error: HttpErrorResponse) => {
         this.saving = false;
         this.editError = error.error?.error || 'שמירת החדר נכשלה. נסי שוב.';
+        this.refresh();
       },
     });
   }
