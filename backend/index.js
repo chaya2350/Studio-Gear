@@ -9,6 +9,10 @@ const bwipjs = require('bwip-js');
 const multer = require('multer');
 const XLSX = require('xlsx');
 const { createLoginRateLimiter } = require('./login-rate-limit');
+const { getBranding, publicBranding, getSeminarHooks } = require('./branding');
+const branding = getBranding();
+// Seminar-specific server code (seminars/<name>/server/index.js), if the seminar has any
+const seminarHooks = getSeminarHooks();
 const { createHash, randomBytes } = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const { hashPassword, verifyPassword, initializeAuthSchema, sessionCookie: makeSessionCookie, SESSION_SECONDS } = require('./auth-utils');
@@ -124,7 +128,9 @@ const xlsxUpload = multer({
 });
 
 const app = express();
-const db = new Database(path.join(dataDir, 'studio.db'));
+const baseDb = new Database(path.join(dataDir, 'studio.db'));
+// A seminar may route requests to another database (the demo gives every browser its own copy)
+const db = seminarHooks.wrapDatabase ? seminarHooks.wrapDatabase(baseDb, { app }) : baseDb;
 initializeAuthSchema(db);
 initializePermissionSchema(db);
 db.exec(`
@@ -145,11 +151,15 @@ app.use((req, res, next) => {
   next();
 });
 
+// Logo, letterhead, landing screenshots and sample files come from the institution's branding folder
+app.use(express.static(branding.publicDir));
+
 const frontendDir = path.join(__dirname, '../frontend/dist/frontend/browser');
 if (fs.existsSync(frontendDir)) {
   app.use(express.static(frontendDir));
   app.use((req, res, next) => {
-    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) return next();
+    // The payment gateway pages (inside the iframe) are served by the server, not by the frontend
+    if (req.method !== 'GET' || req.path.startsWith('/api/') || req.path.startsWith('/uploads/') || req.path.startsWith('/payment-gateway/')) return next();
     res.sendFile(path.join(frontendDir, 'index.html'));
   });
 }
@@ -228,8 +238,10 @@ function getRoleName(role) {
 function createUserSession(user, res, remember) {
   const token = randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + sessionDurationSeconds * 1000).toISOString();
+  const tokenHash = createHash('sha256').update(token).digest('hex');
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-    .run(createHash('sha256').update(token).digest('hex'), user.id, expiresAt);
+    .run(tokenHash, user.id, expiresAt);
+  seminarHooks.onLogin?.(res.req, res, user, tokenHash);
   appendSessionCookie(res, token, remember);
   presence.recordLogin(user.id);
   return {
@@ -239,7 +251,8 @@ function createUserSession(user, res, remember) {
     role: user.role,
     coordinator_track: user.coordinator_track || null,
     role_name: getRoleName(user.role),
-    permissions: getUserPermissions(user.role)
+    permissions: getUserPermissions(user.role),
+    ...(seminarHooks.userInfo ? seminarHooks.userInfo(user) : {})
   };
 }
 
@@ -265,12 +278,18 @@ function authorizePermission(req, res, next) {
   next();
 }
 
+app.get('/api/branding', (_req, res) => {
+  res.json(publicBranding(branding, seminarHooks));
+});
+
 app.get('/api/auth/google-config', (_req, res) => {
   res.json({ enabled: Boolean(googleClientId), clientId: googleClientId || null });
 });
 
 const loginRateLimiter = createLoginRateLimiter({ maxPerIp: 50 });
 setInterval(() => loginRateLimiter.prune(), 10 * 60 * 1000).unref();
+
+seminarHooks.registerPublicRoutes?.(app, { db, baseDb, dataDir });
 
 app.post('/api/auth/login', (req, res) => {
   if (!isAllowedOrigin(req)) return res.status(403).json({ error: 'מקור הבקשה אינו מורשה' });
@@ -349,6 +368,7 @@ app.post('/api/auth/logout', (req, res) => {
 });
 
 app.use('/api', authenticate, authorizeApi, authorizePermission);
+seminarHooks.registerAuthenticatedRoutes?.(app, { db, baseDb, dataDir });
 
 // קבצים שהועלו (תמונות תלמידות, תמונות ציוד, סריקות פיקדון, מסמכים) מוגשים רק למשתמשת מחוברת,
 // ורק אם יש לה הרשאת צפייה בתחום של רשומה שמפנה לקובץ. קובץ שאף רשומה לא מפנה אליו — לא מוגש.
@@ -1672,7 +1692,12 @@ app.patch('/api/tasks/:id/completion', (req, res) => {
 });
 
 app.get('/api/auth/me', (req, res) => {
-  res.json({ ...req.user, role_name: getRoleName(req.user.role), permissions: getUserPermissions(req.user.role) });
+  res.json({
+    ...req.user,
+    ...(seminarHooks.userInfo ? seminarHooks.userInfo(req.user) : {}),
+    role_name: getRoleName(req.user.role),
+    permissions: getUserPermissions(req.user.role)
+  });
 });
 
 // ── Online users — מי נמצאת במערכת כרגע ──────────────────────
@@ -4148,7 +4173,7 @@ const singleExists = db.prepare("SELECT id FROM approval_types WHERE type='singl
 if (!singleExists) {
   db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)').run(
     'אישור רווקה',
-    'מוסד לימודים: סמינר גור ירושלים\nשנת לימודים: {{שנה}}\n\nמאשרים בזאת כי הגב\' {{שם}}, ת.ז. {{תז}},\nילידת {{תאריך לידה}}, המתגוררת ב{{כתובת}},\nהינה תלמידה במוסדנו במסלול {{מסלול}}\nולמיטב ידיעתנו הינה רווקה.\n\nהאישור ניתן לפי בקשתה לצורך הגשה לרשויות.',
+    `מוסד לימודים: ${branding.name}\nשנת לימודים: {{שנה}}\n\nמאשרים בזאת כי הגב\' {{שם}}, ת.ז. {{תז}},\nילידת {{תאריך לידה}}, המתגוררת ב{{כתובת}},\nהינה תלמידה במוסדנו במסלול {{מסלול}}\nולמיטב ידיעתנו הינה רווקה.\n\nהאישור ניתן לפי בקשתה לצורך הגשה לרשויות.`,
     'principal', 'single');
 }
 
@@ -4157,14 +4182,14 @@ const approvalCount = db.prepare('SELECT COUNT(*) as c FROM approval_types').get
 if (approvalCount === 0) {
   const ins = db.prepare('INSERT INTO approval_types (name, template, signature) VALUES (?, ?, ?)');
   ins.run('אישור נוכחות',
-    'לכל המעוניין,\n\nהנני לאשר שהתלמידה:\n\n{{שם}}\nמספר זהות: {{תז}}\nסטודנטית במוסדנו\nבשנת הלימודים {{שנה}}\nבסמינר גור ירושלים',
+    `לכל המעוניין,\n\nהנני לאשר שהתלמידה:\n\n{{שם}}\nמספר זהות: {{תז}}\nסטודנטית במוסדנו\nבשנת הלימודים {{שנה}}\nב${branding.name}`,
     'principal');
   ins.run('אישור לימודים',
     'לכל המעוניין,\n\nהרני לאשר בי התלמידה: {{שם}} מס\' ת.ז: {{תז}}\nלומדת כתלמידה מן המנין במוסדנו\nבין השנים: {{שנה}}\nבמגמת: {{מסלול}}\nבס"ך כולל של 2100 שעות\ל"הנ זכאית לדיפלמה מטעם מה"ט לאחר שתגיש פרויקט גמר.\n\nבברכה,\nההנהלה',
     'principal');
   db.prepare('INSERT INTO approval_types (name, template, signature, type) VALUES (?, ?, ?, ?)').run(
     'אישור 12 שנות לימוד',
-    'לכל המעוניין,\n\nהתלמידה-{{שם}}\nמס\' זהות-{{תז}}\nסיימה במוסדנו, סמינר גור ירושלים\nאת 12 שנות תיכון בשנת {{שנה}},\nסמל מוסד 142075.\n\nבברכה,\nהמנהלת-גב\' דינה כהן',
+    `לכל המעוניין,\n\nהתלמידה-{{שם}}\nמס\' זהות-{{תז}}\nסיימה במוסדנו, ${branding.name}\nאת 12 שנות תיכון בשנת {{שנה}},\nסמל מוסד ${branding.institutionCode}.\n\nבברכה,\n${branding.principalSignoff}`,
     'principal', 'regular');
 }
 
@@ -7185,6 +7210,11 @@ if (require.main === module) {
   } else {
     app.listen(port, () => console.log(`Backend running on port ${port} (HTTP, not encrypted)`));
   }
+}
+
+// Seminar-specific startup work (the demo fills an empty database with made-up sample data)
+if (process.env.NODE_ENV !== 'test') {
+  seminarHooks.onReady?.({ db, baseDb, dataDir, uploadsDir, requirementFilesDir, cron });
 }
 
 module.exports = { app, db };

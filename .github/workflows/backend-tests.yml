@@ -21,6 +21,12 @@ jobs:
       - run: npm ci
       - run: npm test
         timeout-minutes: 5
+      # Tests that belong to one seminar (seminars/<name>/test, seminars/<name>/server/test)
+      - name: Seminar tests
+        timeout-minutes: 5
+        run: |
+          files=$(ls ../seminars/*/test/*.test.js ../seminars/*/server/test/*.test.js 2>/dev/null || true)
+          if [ -n "$files" ]; then node --test $files; else echo "No seminar tests"; fi
 
   frontend:
     runs-on: ubuntu-latest

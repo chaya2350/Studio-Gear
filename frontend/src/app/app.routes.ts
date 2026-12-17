@@ -1,7 +1,9 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './auth.guard';
+import { seminarExtension } from './seminar';
 
 export const routes: Routes = [
+  ...(seminarExtension.publicRoutes ?? []),
   {
     path: 'welcome',
     loadComponent: () => import('./pages/welcome/welcome').then((m) => m.WelcomeComponent),
@@ -15,6 +17,7 @@ export const routes: Routes = [
     canActivate: [authGuard],
     canActivateChild: [authGuard],
     children: [
+      ...(seminarExtension.shellRoutes ?? []),
       { path: '', loadComponent: () => import('./pages/home/home').then((m) => m.HomeComponent) },
       {
         path: 'whats-new',

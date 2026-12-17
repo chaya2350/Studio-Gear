@@ -1,6 +1,6 @@
 <div align="center" dir="rtl">
 
-<img src="frontend/public/logo.png" alt="סמינר בית יעקב גור ירושלים" width="220" />
+<img src="frontend/public/MCP.png" alt="MCP" width="220" />
 
 # Studio Gear
 
@@ -251,6 +251,7 @@ cd frontend && npm run build  # בדיקת בנייה של הממשק
 |---|---|
 | 📖 [מדריך שימוש](docs/USER-GUIDE.md) | כל המסכים, הנתיבים והתכונות |
 | ⚙️ [הגדרות](docs/CONFIGURATION.md) | הרשאות, כניסה עם Google, מייל וסליקה |
+| 🏫 [סמינרים](docs/SEMINARS.md) | ריפו בסיס וריפו לכל סמינר: תיקיית הסמינר, ואיפה כותבים קוד ייחודי לסמינר |
 | 🗄 [מסד הנתונים](docs/DATABASE.md) | מבנה הטבלאות והקשרים |
 | 🔌 [API](docs/API.md) | נקודות הקצה של השרת |
 | 📝 [יומן שינויים](CHANGELOG.md) | היסטוריית הגרסאות |
@@ -259,7 +260,7 @@ cd frontend && npm run build  # בדיקת בנייה של הממשק
 
 <div align="center">
 
-**Studio Gear** · פותח עבור סמינר בית יעקב גור ירושלים
+**Studio Gear** · מערכת ניהול לסמינרים
 
 כל הזכויות שמורות © M & C
 

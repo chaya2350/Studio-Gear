@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit, effect, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, effect, signal, inject } from '@angular/core';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router, NavigationEnd } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -13,6 +13,9 @@ import { PresenceService } from './services/presence.service';
 import { NotificationDrawerComponent } from './components/notifications/notification-drawer';
 import { Subject, forkJoin, interval } from 'rxjs';
 import { filter, takeUntil } from 'rxjs/operators';
+import { BrandingService } from './services/branding.service';
+import { seminarExtension } from './seminar';
+import { DomSanitizer } from '@angular/platform-browser';
 
 @Component({
   selector: 'app-root',
@@ -20,7 +23,7 @@ import { filter, takeUntil } from 'rxjs/operators';
   template: `
     <!-- ───────────── TOPBAR ───────────── -->
     <header
-      *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk'"
+      *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'"
       class="topbar"
       (click)="searchResults = null"
     >
@@ -35,8 +38,9 @@ import { filter, takeUntil } from 'rxjs/operators';
 
       <!-- Brand -->
       <a routerLink="/" class="topbar-brand" (dblclick)="showLogoEncouragement($event)">
-        <img src="/logo.png" class="topbar-logo" alt="לוגו סמינר גור" />
-        <span class="topbar-title">סמינר גור</span>
+        <img src="/logo.png" class="topbar-logo" [alt]="'לוגו ' + brand.shortName()" />
+        <span class="topbar-title">{{ brand.shortName() }}</span>
+        <span *ngIf="topbarBadge() as badge" class="topbar-badge">{{ badge }}</span>
       </a>
 
       <!-- Global search -->
@@ -183,11 +187,11 @@ import { filter, takeUntil } from 'rxjs/operators';
     </header>
 
     <!-- ───────────── LAYOUT SHELL ───────────── -->
-    <div class="app-shell" [class.has-nav]="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk'" [class.kiosk-layout]="currentPath === '/kiosk'" [class.sidebar-collapsed]="sidebarCollapsed">
+    <div class="app-shell" [class.has-nav]="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" [class.kiosk-layout]="currentPath === '/kiosk'" [class.sidebar-collapsed]="sidebarCollapsed">
 
       <!-- ── SIDEBAR ── -->
       <aside
-        *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk'"
+        *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'"
         class="sidebar"
         [class.collapsed]="sidebarCollapsed"
       >
@@ -398,6 +402,12 @@ import { filter, takeUntil } from 'rxjs/operators';
             </svg>
             <span>דוחות</span>
           </a>
+          <ng-container *ngFor="let link of extensionNavLinks()">
+            <a [routerLink]="link.path" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? link.label : ''" (click)="clearSearch()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" [innerHTML]="link.safeIcon"></svg>
+              <span>{{ link.label }}</span>
+            </a>
+          </ng-container>
           <a *ngIf="auth.hasPermission('admin_panel')" routerLink="/admin" routerLinkActive="active" class="sidebar-item" [title]="sidebarCollapsed ? 'ניהול מערכת' : ''" (click)="clearSearch()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
@@ -432,7 +442,7 @@ import { filter, takeUntil } from 'rxjs/operators';
       <!-- ── MAIN ── -->
       <div class="main-area">
         <!-- Subnav for approvals -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk' && isApprovalsSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk' && isApprovalsSection()">
           <a routerLink="/approvals/workflow" [class.active]="currentPath === '/approvals/workflow' || currentPath === '/approvals/request'">בקשות אישורים</a>
           <ng-container *ngFor="let t of approvalTypes">
             <a *ngIf="t.type !== 'single'" [routerLink]="['/approvals']" [queryParams]="{ type: t.id }" [class.active]="isApprovalTypeActive(t.id)" (click)="clearSearch()">{{ t.name }}</a>
@@ -441,24 +451,24 @@ import { filter, takeUntil } from 'rxjs/operators';
         </nav>
 
         <!-- Subnav for exams -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk' && isExamsSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk' && isExamsSection()">
           <a routerLink="/exams" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">ניהול מבחנים וברקודים</a>
           <a routerLink="/exams/scan" routerLinkActive="active">רישום ציון</a>
         </nav>
 
         <!-- Subnav for equipment -->
-        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && isEquipmentSection()">
+        <nav class="subnav" *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && isEquipmentSection()">
           <a routerLink="/equipment" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">ציוד</a>
           <a routerLink="/scan" routerLinkActive="active">סריקה</a>
           <a routerLink="/loans" routerLinkActive="active">השאלות</a>
           <a routerLink="/checkout" routerLinkActive="active">הזמנה</a>
         </nav>
 
-        <main class="container" [class.login-container]="currentPath === '/login'" [class.kiosk-container]="currentPath === '/kiosk'">
+        <main class="container" [class.login-container]="currentPath === '/login' || extensionFullscreen()" [class.kiosk-container]="currentPath === '/kiosk'">
           <router-outlet />
         </main>
 
-        <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && currentPath !== '/kiosk'" class="app-footer">
+        <footer *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && currentPath !== '/kiosk'" class="app-footer">
           <img src="/MCP.png" alt="MCP" class="footer-logo" />
           <span>כל הזכויות שמורות</span>
         </footer>
@@ -466,7 +476,7 @@ import { filter, takeUntil } from 'rxjs/operators';
     </div>
 
     <!-- Cart FAB -->
-    <a *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && cart.count() > 0" routerLink="/checkout" class="cart-fab">
+    <a *ngIf="currentPath !== '/login' && currentPath !== '/welcome' && !extensionFullscreen() && cart.count() > 0" routerLink="/checkout" class="cart-fab">
       הזמנה
       <span class="cart-badge">{{ cart.count() }}</span>
     </a>
@@ -539,6 +549,7 @@ import { filter, takeUntil } from 'rxjs/operators';
         box-shadow: 0 1px 4px rgba(0,0,0,0.1);
       }
       .topbar-title { letter-spacing: -0.3px; }
+      .topbar-badge { margin-inline-start: 10px; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; background: #fef3c7; color: #92400e; white-space: nowrap; }
     }
 
     /* ── Global Search ─────────────────────────── */
@@ -998,6 +1009,8 @@ import { filter, takeUntil } from 'rxjs/operators';
 
     /* ── Container / page ──────────────────────── */
     .container { width: 100%; padding: 28px 28px; box-sizing: border-box; }
+    /* תוכן העמוד ברוחב קריא וממורכז במסכים רחבים */
+    .container:not(.kiosk-container):not(.login-container) { max-width: 1440px; margin-inline: auto; }
     .login-container { max-width: none; padding: 0; margin: 0; }
     .kiosk-container { max-width: none; padding: 0; margin: 0; }
 
@@ -1061,11 +1074,26 @@ import { filter, takeUntil } from 'rxjs/operators';
   ],
 })
 export class App implements OnInit {
+  protected readonly brand = inject(BrandingService);
   currentPath = '';
   currentQuery = '';
   approvalTypes: any[] = [];
   pendingApprovalsCount = signal(0);
   logoutError = '';
+  // קוד ייחודי לסמינר (seminar/index.ts): מסכים בלי תפריט, קישורים בתפריט ותגית בפס העליון
+  extensionFullscreen(): boolean {
+    return (seminarExtension.fullscreenPaths ?? []).includes(this.currentPath);
+  }
+  topbarBadge(): string | null {
+    return seminarExtension.topbarBadge?.(this.auth.user()) ?? null;
+  }
+  private readonly sanitizer = inject(DomSanitizer);
+  readonly extensionNavLinks = computed(() => {
+    const user = this.auth.user();
+    return (seminarExtension.navLinks ?? [])
+      .filter(link => !link.visible || link.visible(user))
+      .map(link => ({ ...link, safeIcon: this.sanitizer.bypassSecurityTrustHtml(link.icon) }));
+  });
   notifOpen = false;
   sidebarCollapsed = false;
   accessRequests = signal<any[]>([]);
@@ -1117,7 +1145,7 @@ export class App implements OnInit {
       return;
     }
 
-    if (!this.auth.user() || this.currentPath === '/login' || this.currentPath === '/welcome' || this.currentPath === '/kiosk' ||
+    if (!this.auth.user() || this.currentPath === '/login' || this.currentPath === '/welcome' || this.extensionFullscreen() || this.currentPath === '/kiosk' ||
         event.ctrlKey || event.altKey || event.metaKey) {
       this.resetBarcodeBuffer();
       return;
