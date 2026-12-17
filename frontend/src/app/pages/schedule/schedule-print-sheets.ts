@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -7,6 +7,7 @@ import { AuthService } from '../../services/auth.service';
 import {
   Grid, PrintLesson, PrintPeriod, PrintRoom, dayGrid, hasLessons, lessonsWithoutRoom, roomGrid, roomsInUse, teacherGrid,
 } from './print-grids';
+import { BrandingService } from '../../services/branding.service';
 
 type View = 'teachers' | 'rooms' | 'day';
 
@@ -162,7 +163,7 @@ function countLessons(grid: Grid<unknown>): number {
         <h2>{{ s.title }}</h2>
       </div>
       <div class="sheet-meta">
-        <span class="school">סמינר לדוגמה</span>
+        <span class="school">{{ brand.name() }}</span>
         <span class="dates">{{ s.subtitle }}</span>
         <span class="count">{{ s.count === 1 ? 'שיעור אחד' : s.count + ' שיעורים' }}</span>
       </div>
@@ -325,6 +326,7 @@ function countLessons(grid: Grid<unknown>): number {
   `]
 })
 export class SchedulePrintSheetsComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
   readonly dayNames = DAY_NAMES;
   readonly today = todayIsrael();
 

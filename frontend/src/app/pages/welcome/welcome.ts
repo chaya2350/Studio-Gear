@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, HostListener, signal } from '@angular/core';
+import { Component, HostListener, signal, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { BrandingService } from '../../services/branding.service';
 
 interface Feature {
   icon: string;
@@ -31,8 +32,8 @@ interface ModuleGuide {
     <div class="welcome" dir="rtl">
       <header class="welcome-nav">
         <a routerLink="/welcome" class="welcome-brand">
-          <img src="/logo.png" alt="לוגו סמינר לדוגמה" />
-          <span>סמינר לדוגמה</span>
+          <img src="/logo.png" [alt]="'לוגו ' + brand.shortName()" />
+          <span>{{ brand.shortName() }}</span>
         </a>
         <nav class="welcome-nav-links" aria-label="ניווט בדף">
           <a href="#features">מה במערכת</a>
@@ -124,7 +125,7 @@ interface ModuleGuide {
         <h2>כך נראים הקבצים שהמערכת מייצאת</h2>
         <p class="section-sub">הורידי דוגמה כדי לראות את הפורמט. הנתונים בדויים לגמרי, ואינם מתארים אף אדם אמיתי.</p>
         <div class="sample-grid">
-          <a *ngFor="let f of samples" class="sample-card" [href]="f.file" [attr.download]="f.name">
+          <a *ngFor="let f of visibleSamples()" class="sample-card" [href]="f.file" [attr.download]="f.name">
             <span class="sample-icon" aria-hidden="true">{{ f.icon }}</span>
             <span class="sample-body">
               <strong>{{ f.title }}</strong>
@@ -163,7 +164,7 @@ interface ModuleGuide {
       </section>
 
       <footer class="welcome-footer">
-        <span>סמינר לדוגמה · כל הזכויות שמורות</span>
+        <span>{{ brand.shortName() }} · כל הזכויות שמורות</span>
       </footer>
     </div>
   `,
@@ -336,6 +337,7 @@ interface ModuleGuide {
   `],
 })
 export class WelcomeComponent {
+  protected readonly brand = inject(BrandingService);
   readonly activeScreen = signal<Screen | null>(null);
 
   openScreen(screen: Screen): void {
@@ -366,9 +368,18 @@ export class WelcomeComponent {
     { src: '/landing/exams.png', alt: 'מסך מבחנים עם סיכום ציונים', caption: 'מבחנים וציונים' },
   ];
 
-  // בדמו נשארה רק דוגמה בלי מיתוג של מוסד אמיתי
-  readonly samples: { icon: string; title: string; text: string; file: string; name: string }[] = [
-    { icon: '🧾', title: 'אישור השאלה מהקיוסק', text: 'אישור השאלה לתלמידה עם פריטים וברקוד הזמנה.', file: '/samples/loan-sample.pdf', name: 'אישור-השאלה-לדוגמה.pdf' },
+  /** רק קבצי הדוגמה שקיימים בתיקיית המיתוג של המוסד */
+  visibleSamples() {
+    const allowed = this.brand.branding().samples;
+    return this.samples.filter(sample => allowed.includes(sample.key));
+  }
+
+  readonly samples: { key: string; icon: string; title: string; text: string; file: string; name: string }[] = [
+    { key: 'exam', icon: '📝', title: 'קודי מבחן', text: 'דף קודי מבחן לתלמידות, כמו שהמערכת מדפיסה.', file: '/samples/exam-sample.pdf', name: 'קודי-מבחן-לדוגמה.pdf' },
+    { key: 'grades', icon: '📊', title: 'גליון ציונים', text: 'ציוני מבחנים ונוכחות לתלמידה, כמו שהמערכת מייצאת.', file: '/samples/grades-sample.pdf', name: 'גליון-ציונים-לדוגמה.pdf' },
+    { key: 'loan', icon: '🧾', title: 'אישור השאלה מהקיוסק', text: 'אישור השאלה לתלמידה עם פריטים וברקוד הזמנה.', file: '/samples/loan-sample.pdf', name: 'אישור-השאלה-לדוגמה.pdf' },
+    { key: 'teacher', icon: '🗓️', title: 'מערכת של מורה', text: 'שיעורים לפי יום, שעה וחדר.', file: '/samples/teacher-sample.pdf', name: 'מערכת-מורה-לדוגמה.pdf' },
+    { key: 'attendance', icon: '✅', title: 'דוח נוכחות', text: 'נוכחות, איחורים והיעדרויות לשיעור.', file: '/samples/attendance-sample.pdf', name: 'דוח-נוכחות-לדוגמה.pdf' },
   ];
 
   readonly guides: ModuleGuide[] = [

@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, signal } from '@angular/core';
 import { catchError, firstValueFrom, Observable, of, tap, throwError } from 'rxjs';
+import { seminarExtension } from '../seminar';
 
 export type UserRole = string;
 export type PermissionAction = 'view' | 'create' | 'edit' | 'delete';
@@ -14,9 +15,8 @@ export interface AuthUser {
   role_name?: string;
   coordinator_track?: string;
   permissions?: Record<string, Record<PermissionAction, boolean>>;
-  // פרויקט דמו
-  is_demo_owner?: boolean;
-  demo_expires_at?: string | null;
+  /** שדות נוספים שקוד ייחודי לסמינר מוסיף בשרת */
+  [extra: string]: unknown;
 }
 
 export interface GoogleAuthConfiguration {
@@ -36,6 +36,8 @@ export interface PermissionFeature {
   group?: string;
   description: string;
   supportsChange?: boolean;
+  /** כותרת חלופית לתיבת הסימון היחידה (למשל "רשאית לאשר") */
+  viewLabel?: string;
 }
 
 export interface RolePermissionSet extends SystemRole {
@@ -51,8 +53,6 @@ export interface PermissionsConfiguration {
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   readonly user = signal<AuthUser | null>(null);
-  // פרויקט דמו: השרת החזיר שזמן ההתנסות נגמר
-  readonly demoExpired = signal(false);
   private loadRequest: Promise<AuthUser | null> | null = null;
 
   constructor(private http: HttpClient) {}
@@ -81,7 +81,7 @@ export class AuthService {
           .get<AuthUser>('/api/auth/me')
           .pipe(
             catchError((error: HttpErrorResponse) =>
-              error.status === 401 || error.error?.code === 'demo_expired' ? of(null) : throwError(() => error),
+              error.status === 401 || seminarExtension.isSignedOutError?.(error) ? of(null) : throwError(() => error),
             ),
           ),
       )

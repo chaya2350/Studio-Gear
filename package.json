@@ -1,9 +1,12 @@
 {
-  "name": "seminary-demo-web",
-  "private": true,
+  "name": "studio-gear",
   "scripts": {
-    "install-all": "cd backend && npm ci && cd ../frontend && npm ci",
-    "build": "cd frontend && npx ng build",
-    "start": "cd backend && node index.js"
+    "backend": "cd backend && node index.js",
+    "frontend": "cd frontend && npx ng serve",
+    "dev": "node scripts/dev.js",
+    "test": "cd backend && npm test && cd ../frontend && npm test"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.0"
   }
 }

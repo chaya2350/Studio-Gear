@@ -1,9 +1,10 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { formatHebrewDate } from '../../hebrew-date';
+import { BrandingService } from '../../services/branding.service';
 
 function getWeekStart(date: Date): string {
   const d = new Date(date);
@@ -152,7 +153,7 @@ function addDays(dateStr: string, days: number): string {
       <!-- Sheet Header -->
       <div class="print-header">
         <div class="print-header-right">
-          <div class="print-school-name">סמינר לדוגמה</div>
+          <div class="print-school-name">{{ brand.name() }}</div>
           <div class="print-sheet-title">
             @if (sheet.change_reason) {
               דף נוכחות לשיעור ששונה
@@ -375,6 +376,7 @@ function addDays(dateStr: string, days: number): string {
   `]
 })
 export class AttendancePrintComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
   readonly formatHebrewDate = formatHebrewDate;
   loading = signal(false);
   sheets = signal<any[]>([]);

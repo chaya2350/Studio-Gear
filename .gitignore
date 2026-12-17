@@ -1,17 +1,29 @@
-node_modules/
-frontend/dist/
-frontend/.angular/
+/node_modules/
+/backend/node_modules/
+*.xlsx
+*.xls
+*.xlsm
+.env
+.env.*
+!.env.example
+/backend/requirement-files/
+/backend/backups/
+/backend/certs/
+backend/studio.db
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
-.env
-.env.*
-!.env.example
-backend/uploads/
-backend/requirement-files/
-backend/backups/
-backend/certs/
-backend/signatures/
-backend/demo-owner-password.txt
-backend/backup-*/
+
+# קבצים שנוצרים בזמן ריצה — תמונות ומסמכים של תלמידות, לעולם לא לשמור ב-git
+/backend/uploads/
+
+# סקריפטים חד-פעמיים לבדיקה/תיקון נתונים
+/backend/tmp_*.js
+
+# קבצי מדיה גדולים (סרטוני תדמית וכו')
+/artifacts/
+
+# חתימות המנהלת והמזכירות — נשמרות רק בשרת, לעולם לא ב-git
+/backend/signatures/
+/frontend/public/sig-*.png

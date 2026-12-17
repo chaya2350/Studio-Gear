@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { DEFAULT_ROOMS } = require('../room-map-defaults');
+const { DEFAULT_ROOMS } = require('../../seminars/example/rooms');
 const Database = require('better-sqlite3');
 const {
   initializeRoomMap, registerRoomMapRoutes, validateRoomUpdate, getRoomDefault,

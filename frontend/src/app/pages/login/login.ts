@@ -1,8 +1,9 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, OnInit, signal, ViewChild } from '@angular/core';
+import { Component, ElementRef, OnInit, signal, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { BrandingService } from '../../services/branding.service';
 
 interface GoogleCredentialResponse {
   credential: string;
@@ -48,10 +49,10 @@ selector: 'app-login',
 imports: [CommonModule, FormsModule],
 template: `
 <section class="login-card">
-<img src="/logo.png" alt="לוגו סמינר לדוגמה" />
+<img src="/logo.png" [alt]="'לוגו ' + brand.shortName()" />
 <h1>כניסה למערכת</h1>
 <p>{{ loginGreeting }}</p>
-<div class="demo-hint">גרסת הדגמה עם נתונים בדויים. פרטי הכניסה כבר מולאו, יש ללחוץ על כניסה.<br>שינויים שתעשו נשמרים רק בדפדפן הזה, ונמחקים אחרי שבוע.</div>
+<div *ngIf="brand.branding().loginHint as hint" class="login-hint">{{ hint }}</div>
 <form (ngSubmit)="submit()">
 <div class="form-group">
 <label for="email">אימייל</label>
@@ -98,6 +99,16 @@ required
 `,
 styles: [
 `
+.login-hint {
+  white-space: pre-line;
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  background: var(--primary-light, #eef4fb);
+  color: var(--text, #1f2937);
+  font-size: 0.85rem;
+  text-align: center;
+}
 :host {
 min-height: calc(100vh - 120px);
 display: grid;
@@ -138,16 +149,6 @@ font-size: 0.9rem;
 border-top: 4px solid var(--primary);
 box-shadow: var(--shadow-lg);
 }
-.demo-hint {
-  margin: 0 0 1rem;
-  padding: 0.6rem 0.8rem;
-  border-radius: 10px;
-  background: var(--primary-light, #eef4fb);
-  color: var(--text, #1f2937);
-  font-size: 0.85rem;
-  text-align: center;
-}
-
 .form-group {
 margin-bottom: 14px;
 }
@@ -179,10 +180,10 @@ justify-content: center;
 ],
 })
 export class LoginComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
 @ViewChild('googleButton', { static: true }) googleButton!: ElementRef<HTMLDivElement>;
-// פרויקט דמו: פרטי הכניסה של משתמשת הדמו ממולאים מראש
-email = 'demo@demo.example';
-password = 'DemoDemo2026';
+email = '';
+password = '';
 showPassword = false;
 remember = false;
 loading = signal(false);
@@ -208,6 +209,9 @@ private router: Router,
 ) {}
 
 ngOnInit() {
+// פרטי כניסה ממולאים מראש, אם הסמינר מגדיר כאלה (למשל בדמו)
+const prefill = this.brand.branding().loginPrefill;
+if (prefill && !this.email) { this.email = prefill.email; this.password = prefill.password; }
 this.auth.getGoogleAuthConfiguration().subscribe({
 next: config => {
 const clientId = config.clientId;

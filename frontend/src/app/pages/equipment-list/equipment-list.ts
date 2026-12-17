@@ -1,10 +1,11 @@
-import { Component, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal, inject } from '@angular/core';
 import { Router, RouterLink, ActivatedRoute } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../services/api.service';
 import { Equipment, Category } from '../../models';
 import { printA4LabelSheet } from '../../utils/label-print';
+import { BrandingService } from '../../services/branding.service';
 
 type View = 'categories' | 'subcategories' | 'items';
 
@@ -380,6 +381,7 @@ transition: border-color var(--transition), box-shadow var(--transition);
 `]
 })
 export class EquipmentListComponent implements OnInit, OnDestroy {
+  protected readonly brand = inject(BrandingService);
 private refreshTimer?: ReturnType<typeof setInterval>;
 all = signal<Equipment[]>([]);
 filtered = signal<Equipment[]>([]);
@@ -751,7 +753,7 @@ display: flex; flex-direction: row; align-items: center; gap: 4px; flex-shrink: 
 @media print { @page { margin: 4mm; size: A4 portrait; } body { padding: 0; } }
 </style></head><body>
 <div class="header">
-<h2> מפת מחשבים שלא חזרו — סמינר לדוגמה</h2>
+<h2> מפת מחשבים שלא חזרו — ${this.brand.name()}</h2>
 <div class="meta">הופק ב: ${date} | סה&quot;כ: ${loans.length} מחשבים</div>
 </div>
 <div class="legend">
