@@ -40,13 +40,12 @@ import { DomSanitizer } from '@angular/platform-browser';
 
       <!-- Brand -->
       <a routerLink="/" class="topbar-brand" (dblclick)="showLogoEncouragement($event)">
-        <img src="/logo.png" class="topbar-logo" [alt]="'לוגו ' + brand.shortName()" />
+        <!-- סדר מימין לשמאל: לוגו סמינר בClick, שם הסמינר, לוגו הסמינר -->
+        <app-brand-logo class="topbar-product" [size]="30" />
         <span class="topbar-title">{{ brand.shortName() }}</span>
+        <img src="/logo.png" class="topbar-logo" [alt]="'לוגו ' + brand.shortName()" />
         <span *ngIf="topbarBadge() as badge" class="topbar-badge">{{ badge }}</span>
       </a>
-
-      <!-- לוגו המוצר בין שם הסמינר לחיפוש, עם תנועה מתמשכת -->
-      <app-brand-logo class="topbar-product" [size]="30" />
 
       <!-- Global search -->
       <div *ngIf="auth.hasPermission('search')" class="global-search" (click)="$event.stopPropagation()">
