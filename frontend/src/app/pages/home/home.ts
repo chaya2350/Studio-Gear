@@ -503,20 +503,19 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
       height: 188px;
       border-radius: 50%;
       aspect-ratio: 1 / 1;
-      overflow: hidden;
-      border: 3px solid rgba(255,255,255,0.7);
-      box-shadow: 0 8px 28px rgba(0,0,0,0.28);
+      overflow: visible;
       line-height: 0;
-      background: rgba(255,255,255,0.12);
+      background: none;
     }
     .hero-symbol {
       width: 100%;
       height: 100%;
       object-fit: contain;
       display: block;
-      padding: 22%;
-      background: #fff;
+      animation: hero-symbol-float 5s ease-in-out 1s infinite;
     }
+    @keyframes hero-symbol-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+    @media (prefers-reduced-motion: reduce) { .hero-symbol { animation: none; } }
 
     .hero-eyebrow {
       font-size: 0.7rem;
