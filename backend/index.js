@@ -8,6 +8,7 @@ const cron = require('node-cron');
 const bwipjs = require('bwip-js');
 const multer = require('multer');
 const XLSX = require('xlsx');
+const { createLoginRateLimiter } = require('./login-rate-limit');
 const { createHash, randomBytes } = require('crypto');
 const { OAuth2Client } = require('google-auth-library');
 const { hashPassword, verifyPassword, initializeAuthSchema, sessionCookie: makeSessionCookie, SESSION_SECONDS } = require('./auth-utils');
@@ -265,6 +266,9 @@ app.get('/api/auth/google-config', (_req, res) => {
   res.json({ enabled: Boolean(googleClientId), clientId: googleClientId || null });
 });
 
+const loginRateLimiter = createLoginRateLimiter({ maxPerIp: 50 });
+setInterval(() => loginRateLimiter.prune(), 10 * 60 * 1000).unref();
+
 app.post('/api/auth/login', (req, res) => {
   if (!isAllowedOrigin(req)) return res.status(403).json({ error: 'מקור הבקשה אינו מורשה' });
   const email = String(req.body?.email || '').trim().toLowerCase();
@@ -273,11 +277,20 @@ app.post('/api/auth/login', (req, res) => {
     return res.status(400).json({ error: 'נא להזין אימייל וסיסמה' });
   }
 
+  const clientIp = req.ip || req.socket?.remoteAddress;
+  const waitSeconds = loginRateLimiter.retryAfterSeconds(clientIp, email);
+  if (waitSeconds > 0) {
+    res.setHeader('Retry-After', String(waitSeconds));
+    return res.status(429).json({ error: `יותר מדי ניסיונות כניסה שגויים. נסי שוב בעוד ${Math.ceil(waitSeconds / 60)} דקות.` });
+  }
+
   const user = db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE AND active = 1').get(email);
   if (!user || !verifyPassword(password, user.password_salt, user.password_hash)) {
+    loginRateLimiter.recordFailure(clientIp, email);
     return res.status(401).json({ error: 'האימייל או הסיסמה שגויים' });
   }
 
+  loginRateLimiter.recordSuccess(clientIp, email);
   res.json(createUserSession(user, res, req.body?.remember === true));
 });
 

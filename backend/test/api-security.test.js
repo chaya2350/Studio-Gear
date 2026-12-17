@@ -47,6 +47,16 @@ test('API security guards reject unauthenticated access and unconfirmed destruct
   assert.ok(setCookie);
   const cookie = setCookie.split(';', 1)[0];
 
+  const tryWrongPassword = () => fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'guess@test.local', password: 'wrong' })
+  });
+  for (let i = 0; i < 8; i++) assert.equal((await tryWrongPassword()).status, 401);
+  const blockedLogin = await tryWrongPassword();
+  assert.equal(blockedLogin.status, 429);
+  assert.ok(Number(blockedLogin.headers.get('retry-after')) > 0);
+
   const resetMissingConfirmation = await fetch(`${baseUrl}/api/admin/reset-database`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: cookie },
