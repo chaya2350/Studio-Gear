@@ -82,11 +82,6 @@ import { ApprovalDocPreviewComponent } from './approval-doc-preview';
         <textarea [(ngModel)]="note" rows="3" placeholder="הוסיפי הסבר קצר..." maxlength="500"></textarea>
         <small>{{ note.length }}/500</small>
       </label>
-
-      <label class="checkbox-row">
-        <input type="checkbox" [(ngModel)]="requiresPrincipal">
-        <span>הבקשה מחייבת גם אישור מנהלת (מעבר למזכירות)</span>
-      </label>
     </div>
 
     <!-- Submit -->
@@ -117,17 +112,12 @@ import { ApprovalDocPreviewComponent } from './approval-doc-preview';
         <div class="wf-arrow">↓</div>
         <div class="wf-step">
           <span class="wf-dot">2</span>
-          <span>סקירה על ידי מזכירות</span>
-        </div>
-        <div class="wf-arrow" *ngIf="requiresPrincipal">↓</div>
-        <div class="wf-step" *ngIf="requiresPrincipal">
-          <span class="wf-dot">3</span>
-          <span>אישור מנהלת</span>
+          <span>אישור על ידי המזכירות</span>
         </div>
         <div class="wf-arrow">↓</div>
         <div class="wf-step">
-          <span class="wf-dot">{{ requiresPrincipal ? '4' : '3' }}</span>
-          <span>הפקה והדפסה</span>
+          <span class="wf-dot">3</span>
+          <span>הפקה והדפסה, עם החתימות שהוגדרו לסוג האישור</span>
         </div>
       </div>
     </div>
@@ -197,8 +187,6 @@ import { ApprovalDocPreviewComponent } from './approval-doc-preview';
   font: inherit; background: var(--surface-2); resize: vertical;
 }
 .field small { text-align: left; color: var(--text-muted); font-size: 0.75rem; }
-.checkbox-row { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; cursor: pointer; }
-.checkbox-row input { width: 16px; height: 16px; }
 .empty-hint { color: var(--text-muted); font-size: 0.9rem; padding: 10px; }
 
 .form-footer { margin-top: 20px; }
@@ -232,7 +220,6 @@ export class ApprovalRequestFormComponent implements OnInit {
   studentSuggestions = signal<any[]>([]);
   studentQ = '';
   note = '';
-  requiresPrincipal = false;
   submitting = signal(false);
   errorMsg = signal<string | null>(null);
 
@@ -297,8 +284,7 @@ export class ApprovalRequestFormComponent implements OnInit {
     this.api.createApprovalRequest({
       approval_type_id: type.id,
       student_id_number: student.id_number,
-      requester_note: this.note,
-      requires_principal: this.requiresPrincipal
+      requester_note: this.note
     }).subscribe({
       next: () => {
         this.submitting.set(false);
