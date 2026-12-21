@@ -155,7 +155,7 @@ type TabType = 'pending' | 'approved' | 'rejected' | 'issued' | 'all';
       <!-- Staff actions: issue approved -->
       <ng-container *ngIf="canReview() && req.status === 'approved'">
         <button class="btn btn-primary btn-sm" (click)="printAndIssue(req)">
-          🖨️ הפק ונדפס
+          🖨️ הפק והדפס
         </button>
       </ng-container>
 
