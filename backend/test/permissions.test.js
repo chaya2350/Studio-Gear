@@ -153,3 +153,18 @@ test('API route permissions enforce granular CRUD actions', () => {
   assert.deepEqual(getApiPermission('/color-prints/12', 'PATCH'), { feature: 'color_prints', action: 'edit' });
   assert.deepEqual(getApiPermission('/color-prints/12/use', 'POST'), { feature: 'color_prints', action: 'create' });
 });
+
+test('approving approval requests is a separate permission, on by default only for admin and secretary', () => {
+  const db = new Database(':memory:');
+  initializePermissionSchema(db);
+  const enabled = role => db.prepare(
+    "SELECT enabled FROM role_permissions WHERE role_key = ? AND permission_key = 'approval_review' AND action = 'view'"
+  ).get(role).enabled;
+  assert.equal(enabled('secretary'), 1);
+  assert.equal(enabled('laborant'), 0);
+
+  assert.deepEqual(getApiPermission('/approval-requests/5/review', 'PATCH'), { feature: 'approval_review', action: 'view' });
+  assert.deepEqual(getApiPermission('/approval-requests/5/issue', 'PATCH'), { feature: 'approval_review', action: 'view' });
+  assert.deepEqual(getApiPermission('/approval-requests', 'POST'), { feature: 'approvals', action: 'create' });
+  db.close();
+});

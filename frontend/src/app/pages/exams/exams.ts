@@ -3,6 +3,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../services/auth.service';
+import { nameMatches } from '../../utils/name-search';
 import { toStudyYear } from '../approvals/study-year';
 import { collectTrackNames } from '../../utils/track-names';
 import { printA4LabelSheet } from '../../utils/label-print';
@@ -18,7 +20,34 @@ template: `
 <h1> מבחנים</h1>
 <p class="subtitle">הפקת ברקודים למבחנים, סריקה ורישום ציונים</p>
 </div>
+<div class="header-actions">
+<button *ngIf="canEnterGrades()" class="btn btn-secondary" (click)="openGradePicker()" title="למבחנים שהודפסו בלי ברקוד">✎ הזנת ציונים ידנית</button>
 <button class="btn btn-primary" (click)="openNewExam()">＋ מבחן חדש</button>
+</div>
+</div>
+
+<!-- בחירת מבחן להזנת ציונים ידנית — כל המבחנים, גם ישנים -->
+<div *ngIf="gradePickerOpen()" class="modal-backdrop" (click)="gradePickerOpen.set(false)">
+  <div class="modal-card" (click)="$event.stopPropagation()" style="width:min(560px,95vw)" role="dialog" aria-label="בחירת מבחן להזנת ציונים">
+    <div class="modal-title">✎ הזנת ציונים ידנית</div>
+    <p class="mode-desc">בחרי את המבחן. ייפתח דף עם רשימת הנבחנות, ותוכלי להקליד ציון לכל אחת.</p>
+    <div class="form-group">
+      <input [(ngModel)]="gradePickerQuery" placeholder="חיפוש לפי שם מבחן, מקצוע או מסלול" autofocus aria-label="חיפוש מבחן">
+    </div>
+    <div class="exam-list picker-list">
+      <div *ngFor="let e of gradePickerExams()" class="exam-row" (click)="goToGrades(e)">
+        <div class="exam-row-info">
+          <strong>{{ e.name }}</strong>
+          <span>{{ e.exam_date || 'ללא תאריך' }}{{ e.subject ? ' · ' + e.subject : '' }} · {{ e.track || 'כל המסלולים' }}{{ e.year ? ' · ' + toStudyYear(e.year) : '' }}</span>
+        </div>
+        <div class="exam-row-stats"><span class="stat graded">{{ e.graded_count }} / {{ e.codes_count }}</span></div>
+      </div>
+      <p *ngIf="!gradePickerExams().length" class="hint">לא נמצאו מבחנים.</p>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-secondary" (click)="gradePickerOpen.set(false)">סגירה</button>
+    </div>
+  </div>
 </div>
 
 <div class="exams-grid">
@@ -42,6 +71,8 @@ template: `
 <span class="stat avg" *ngIf="e.avg_grade != null">ממוצע {{ e.avg_grade }}</span>
 <button class="icon-btn" (click)="goToEditor(e, $event)" title="עריכת שאלות"> ✏️</button>
 <button class="icon-btn" (click)="goToPrint(e, $event)" title="הדפסה לכיתה">🖨</button>
+<button *ngIf="canEnterGrades()" class="icon-btn" (click)="goToGrades(e, $event)" title="הזנת ציונים ידנית">📝</button>
+<button class="icon-btn" [class.kiosk-open]="e.open_registration" (click)="toggleKioskRegistration(e, $event)" [title]="e.open_registration ? 'סגירת הרשמה מהקיוסק' : 'פתיחת הרשמה מהקיוסק'">{{ e.open_registration ? '🟢 הרשמה בקיוסק' : '⚪ פתיחה לקיוסק' }}</button>
 <button class="del-btn" (click)="deleteExam(e, $event)" title="מחיקה"></button>
 </div>
 </div>
@@ -126,7 +157,8 @@ template: `
 <!-- פרטים למבחן שנבחר -->
 <div class="card" *ngIf="selectedExam()">
 <div class="section-title">{{ selectedExam()?.name }}
-<button class="btn btn-ghost" (click)="exportGradesCsv()" style="margin-right:auto; font-size:0.78rem; padding:4px 12px;">ייצוא ציונים</button>
+<button *ngIf="canEnterGrades()" class="btn btn-ghost" (click)="goToGrades(selectedExam())" style="margin-right:auto; font-size:0.78rem; padding:4px 12px;">✎ הזנת ציונים ידנית</button>
+<button class="btn btn-ghost" (click)="exportGradesCsv()" [style.margin-right]="canEnterGrades() ? '0' : 'auto'" style="font-size:0.78rem; padding:4px 12px;">ייצוא ציונים</button>
 </div>
 <p class="mode-desc">ברקודים נוצרו מראש לפי המסלול והשנה או הכיתה שנבחרו בעת יצירת המבחן. אין צורך להפיק אותם שוב.</p>
 
@@ -183,6 +215,8 @@ template: `
 </div>
 `,
 styles: [`
+.header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.picker-list { max-height: 50vh; margin-bottom: 10px; }
 .exams-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
 @media (max-width: 700px) { .exams-grid { grid-template-columns: 1fr; } }
 
@@ -262,7 +296,31 @@ private allClasses = signal<{ parallel: string; label: string; count: number }[]
 
 toStudyYear = toStudyYear;
 
-constructor(private api: ApiService, private route: ActivatedRoute, private router: Router) { }
+gradePickerOpen = signal(false);
+gradePickerQuery = '';
+
+constructor(private api: ApiService, private auth: AuthService, private route: ActivatedRoute, private router: Router) { }
+
+canEnterGrades() { return this.auth.hasPermission('grades'); }
+
+openGradePicker() {
+  this.gradePickerQuery = '';
+  this.gradePickerOpen.set(true);
+}
+
+gradePickerExams() {
+  const q = this.gradePickerQuery.trim();
+  return [...this.exams()]
+    .filter(e => nameMatches([e.name, e.subject, e.track, e.exam_date].filter(Boolean).join(' '), q))
+    .sort((a, b) => String(b.exam_date || '').localeCompare(String(a.exam_date || '')));
+}
+
+goToGrades(exam: any, event?: Event) {
+  event?.stopPropagation();
+  if (!exam) return;
+  this.gradePickerOpen.set(false);
+  this.router.navigate(['/exams', exam.id, 'grades']);
+}
 
 ngOnInit() {
 this.api.getStudents().subscribe(s => {
@@ -408,6 +466,14 @@ error: (e) => {
   this.saving.set(false);
   this.error.set(e.error?.error || 'שמירה נכשלה');
 }
+});
+}
+
+toggleKioskRegistration(e: any, ev: Event) {
+ev.stopPropagation();
+const open = !e.open_registration;
+this.api.setExamRegistrationOpen(e.id, open).subscribe(() => {
+e.open_registration = open ? 1 : 0;
 });
 }
 

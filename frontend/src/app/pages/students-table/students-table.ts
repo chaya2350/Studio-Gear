@@ -286,7 +286,7 @@ export class StudentsTableComponent implements OnInit {
 
   toStudyYear = toStudyYear;
 
-  private readonly PALETTE = ['#0d9488','#0891b2','#6366f1','#8b5cf6','#ec4899','#f97316','#10b981','#f59e0b'];
+  private readonly PALETTE = ['#0B7F78','#0891b2','#6366f1','#8b5cf6','#ec4899','#f97316','#10b981','#f59e0b'];
   avatarColor(id: string): string {
     let hash = 0;
     for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) & 0xffff;

@@ -1,9 +1,10 @@
-import { Component, OnInit, signal } from '@angular/core';
+import { Component, OnInit, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { formatHebrewDate } from '../../hebrew-date';
+import { BrandingService } from '../../services/branding.service';
 
 function getWeekStart(date: Date): string {
   const d = new Date(date);
@@ -127,7 +128,7 @@ function addDays(dateStr: string, days: number): string {
           <span class="day-label">יום {{ day.day_name }} {{ day.lesson_date }}</span>
           <span *ngIf="day.subject" class="subject-label">{{ day.subject }}</span>
           <span class="barcode-code">{{ day.barcode }}</span>
-          <a *ngIf="day.barcode?.startsWith('ATT-')" class="btn btn-secondary btn-sm manual-fill-btn"
+          <a *ngIf="day.barcode && !day.barcode.startsWith('TRK-')" class="btn btn-secondary btn-sm manual-fill-btn"
              routerLink="/attendance/scan" [queryParams]="{ barcode: day.barcode }"
              title="רישום נוכחות לשיעור זה בלי סריקה">✏️ מילוי ידני</a>
         </div>
@@ -152,7 +153,7 @@ function addDays(dateStr: string, days: number): string {
       <!-- Sheet Header -->
       <div class="print-header">
         <div class="print-header-right">
-          <div class="print-school-name">סמינר גור ירושלים</div>
+          <div class="print-school-name">{{ brand.name() }}</div>
           <div class="print-sheet-title">
             @if (sheet.change_reason) {
               דף נוכחות לשיעור ששונה
@@ -296,86 +297,87 @@ function addDays(dateStr: string, days: number): string {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    border-bottom: 2.5px solid #0d9488;
+    border-bottom: 2.5px solid #0B7F78;
     padding-bottom: 6px;
     margin-bottom: 10px;
   }
-  .print-school-name { font-size: 13pt; font-weight: 800; color: #0d9488; }
-  .print-sheet-title { font-size: 10pt; color: #666; margin-top: 1px; }
-  .print-info-line { font-size: 9pt; margin-bottom: 2px; line-height: 1.5; }
+  .print-school-name { font-size: 20pt; font-weight: 800; color: #0B7F78; line-height: 1.2; }
+  .print-sheet-title { font-size: 11pt; color: #666; margin-top: 2px; }
+  .print-info-line { font-size: 10pt; margin-bottom: 3px; line-height: 1.5; }
   .print-label { font-weight: 700; margin-left: 4px; }
 
-  /* Day cells — compact */
+  /* Day boxes — like the official sheet: one framed box per lesson, centred stack */
   .print-days-row {
     display: flex;
-    gap: 5px;
-    margin-bottom: 10px;
+    gap: 8px;
+    margin: 12px 0 14px;
   }
   .print-day-cell {
     border: 1px solid #999;
-    border-radius: 5px;
-    padding: 5px 6px;
+    border-radius: 8px;
+    padding: 10px 8px 8px;
     text-align: center;
     flex: 1;
     min-width: 0;
   }
-  .print-day-name { font-weight: 700; font-size: 8.5pt; }
-  .print-day-date { font-size: 7pt; color: #666; margin-bottom: 2px; }
-  .print-day-subject { font-size: 7pt; color: #444; }
-  .print-day-time { font-size: 7pt; color: #777; }
-  .print-barcode { width: 70px; height: 16px; object-fit: contain; display: block; margin: 3px auto 1px; }
-  .print-barcode-text { font-size: 5.5pt; color: #888; font-family: monospace; }
+  .print-day-name { font-weight: 800; font-size: 11pt; margin-bottom: 4px; }
+  .print-day-date { font-size: 9pt; color: #333; margin-bottom: 1px; }
+  .print-day-subject { font-size: 9pt; color: #333; margin-top: 4px; }
+  .print-day-time { font-size: 10pt; color: #333; font-weight: 700; margin-top: 2px; }
+  /* ברקוד ברוחב התא (עד 48 מ"מ) ובגובה 11 מ"מ: פסים עבים מספיק לסריקה במצלמה ובסורק יד */
+  .print-barcode { width: 100%; max-width: 48mm; height: 11mm; object-fit: fill; image-rendering: pixelated; display: block; margin: 6px auto 2px; }
+  .print-barcode-text { font-size: 7pt; color: #444; font-family: monospace; letter-spacing: 0.5px; }
 
   /* Students table */
   .print-students-section { flex: 1; }
   .print-table-header {
     display: flex;
     justify-content: space-between;
-    align-items: center;
-    font-size: 9pt;
-    font-weight: 700;
-    margin-bottom: 4px;
-    border-bottom: 1px solid #ddd;
-    padding-bottom: 3px;
+    align-items: baseline;
+    font-size: 11pt;
+    font-weight: 800;
+    margin-bottom: 6px;
   }
-  .print-instructions { font-size: 7.5pt; font-weight: 400; color: #888; }
+  .print-instructions { font-size: 8pt; font-weight: 400; color: #666; }
 
   .print-students-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 8pt;
+    font-size: 10pt;
   }
   .print-students-table th,
   .print-students-table td {
-    border: 0.5px solid #bbb;
-    padding: 2.5px 5px;
+    border: 1px solid #b5b5b5;
+    padding: 4px 6px;
     text-align: right;
-    line-height: 1.4;
+    line-height: 1.3;
+    vertical-align: middle;
   }
   .print-students-table th {
-    background: #f5f5f5;
+    background: #fff;
     font-weight: 700;
-    font-size: 7.5pt;
+    font-size: 9pt;
   }
-  .print-students-table tbody tr:nth-child(even) { background: #fafafa; }
-  .num-cell { width: 22px; text-align: center; font-size: 7.5pt; color: #888; }
-  .name-cell { min-width: 100px; font-weight: 500; }
-  .barcode-cell { width: 78px; padding: 1px 3px; text-align: center; }
-  .student-barcode-img { width: 70px; height: 16px; object-fit: contain; }
+  .print-students-table tbody tr { height: 34px; }
+  .num-cell { width: 26px; text-align: center; font-size: 9pt; color: #333; }
+  .name-cell { min-width: 120px; font-size: 11pt; font-weight: 500; }
+  .barcode-cell { width: 150px; padding: 2px 4px; text-align: center; }
+  .student-barcode-img { width: 140px; height: 7mm; object-fit: fill; image-rendering: pixelated; display: block; margin: 0 auto; }
   .barcode-manual-text {
     font-family: monospace;
-    font-size: 5.5pt;
-    color: #666;
+    font-size: 6.5pt;
+    color: #444;
     text-align: center;
     margin-top: 1px;
   }
-  .day-col { width: 34px; text-align: center; }
-  .check-cell { width: 34px; }
-  .notes-cell { min-width: 50px; }
+  .day-col { width: 40px; text-align: center; }
+  .check-cell { width: 40px; }
+  .notes-cell { min-width: 80px; }
 }
   `]
 })
 export class AttendancePrintComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
   readonly formatHebrewDate = formatHebrewDate;
   loading = signal(false);
   sheets = signal<any[]>([]);

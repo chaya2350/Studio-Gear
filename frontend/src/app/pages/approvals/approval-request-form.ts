@@ -5,10 +5,11 @@ import { Router, RouterModule } from '@angular/router';
 import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth.service';
 import { toStudyYear } from './study-year';
+import { ApprovalDocPreviewComponent } from './approval-doc-preview';
 
 @Component({
   selector: 'app-approval-request-form',
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, ApprovalDocPreviewComponent],
   template: `
 <div class="page-header">
   <div>
@@ -34,7 +35,17 @@ import { toStudyYear } from './study-year';
           <span class="type-name">{{ t.name }}</span>
           <span class="type-kind">{{ t.type === 'single' ? 'אישור אישי' : 'אישור קבוצתי' }}</span>
         </button>
+        <button type="button" class="type-option" [class.selected]="isOther()" (click)="selectType(otherType)">
+          <span class="type-name">אישור אחר…</span>
+          <span class="type-kind">אישור שלא מופיע ברשימה</span>
+        </button>
       </div>
+      <label class="field" *ngIf="isOther()">
+        <span>פירוט: איזה אישור בדיוק צריך, למי הוא מיועד ומה צריך להיות כתוב בו</span>
+        <textarea [(ngModel)]="requestedType" rows="3" maxlength="300"
+          placeholder="לדוגמה: אישור שהתלמידה משתתפת בקורס עזרה ראשונה, לצורך הגשה למעסיק"></textarea>
+        <small>{{ requestedType.length }}/300 · המזכירות תכין את האישור לפי הפירוט</small>
+      </label>
       <div *ngIf="!approvalTypes().length" class="empty-hint">אין סוגי אישורים מוגדרים במערכת.</div>
     </div>
 
@@ -81,11 +92,6 @@ import { toStudyYear } from './study-year';
         <textarea [(ngModel)]="note" rows="3" placeholder="הוסיפי הסבר קצר..." maxlength="500"></textarea>
         <small>{{ note.length }}/500</small>
       </label>
-
-      <label class="checkbox-row">
-        <input type="checkbox" [(ngModel)]="requiresPrincipal">
-        <span>הבקשה מחייבת גם אישור מנהלת (מעבר למזכירות)</span>
-      </label>
     </div>
 
     <!-- Submit -->
@@ -104,20 +110,7 @@ import { toStudyYear } from './study-year';
       <h3>תצוגה מקדימה</h3>
       <span class="preview-type">{{ selectedType()!.name }}</span>
     </div>
-    <div class="doc-preview">
-      <div class="doc-watermark"></div>
-      <div class="doc-content">
-        <div class="doc-top">
-          <div class="doc-bsd">בס"ד</div>
-          <div class="doc-date">{{ todayStr }}</div>
-        </div>
-        <div class="doc-title">{{ selectedType()!.name }}</div>
-        <div class="doc-body" [innerHTML]="previewHtml()"></div>
-        <div class="doc-sig">
-          <div class="sig-name">{{ selectedType()!.signature === 'principal' ? 'המנהלת' : 'המזכירות' }}</div>
-        </div>
-      </div>
-    </div>
+    <app-approval-doc-preview [type]="selectedType()" [title]="selectedType()!.name" [bodyHtml]="previewHtml()"></app-approval-doc-preview>
 
     <div class="workflow-info">
       <h4>זרימת העבודה</h4>
@@ -129,17 +122,12 @@ import { toStudyYear } from './study-year';
         <div class="wf-arrow">↓</div>
         <div class="wf-step">
           <span class="wf-dot">2</span>
-          <span>סקירה על ידי מזכירות</span>
-        </div>
-        <div class="wf-arrow" *ngIf="requiresPrincipal">↓</div>
-        <div class="wf-step" *ngIf="requiresPrincipal">
-          <span class="wf-dot">3</span>
-          <span>אישור מנהלת</span>
+          <span>אישור על ידי המזכירות</span>
         </div>
         <div class="wf-arrow">↓</div>
         <div class="wf-step">
-          <span class="wf-dot">{{ requiresPrincipal ? '4' : '3' }}</span>
-          <span>הפקה והדפסה</span>
+          <span class="wf-dot">3</span>
+          <span>הפקה והדפסה, עם החתימות שהוגדרו לסוג האישור</span>
         </div>
       </div>
     </div>
@@ -203,14 +191,13 @@ import { toStudyYear } from './study-year';
 .clear-btn { background: none; border: none; font-size: 1.1rem; cursor: pointer; color: var(--text-muted); padding: 4px; }
 
 .field { display: grid; gap: 6px; margin-bottom: 14px; }
+.type-grid + .field { margin-top: 14px; }
 .field span { font-size: 0.82rem; font-weight: 700; color: var(--text-muted); }
 .field textarea {
   border: 1.5px solid var(--border); border-radius: 8px; padding: 10px 12px;
   font: inherit; background: var(--surface-2); resize: vertical;
 }
 .field small { text-align: left; color: var(--text-muted); font-size: 0.75rem; }
-.checkbox-row { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; cursor: pointer; }
-.checkbox-row input { width: 16px; height: 16px; }
 .empty-hint { color: var(--text-muted); font-size: 0.9rem; padding: 10px; }
 
 .form-footer { margin-top: 20px; }
@@ -221,24 +208,6 @@ import { toStudyYear } from './study-year';
 .preview-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .preview-header h3 { margin: 0; font-size: 1rem; }
 .preview-type { font-size: 0.8rem; color: var(--text-muted); }
-.doc-preview {
-  position: relative; background: white; border: 1px solid var(--border);
-  border-radius: 8px; padding: 16px 18px 12px; overflow: hidden; min-height: 220px;
-}
-.doc-watermark {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 12px;
-  background: linear-gradient(180deg, #f0ece8 0%, #d4c8bc 30%, #b8a898 60%, #d4c8bc 80%, #f0ece8 100%);
-  opacity: 0.6;
-}
-.doc-content { position: relative; z-index: 1; }
-.doc-top { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 0.72rem; color: #555; }
-.doc-bsd { font-weight: 700; color: #333; }
-.doc-title { font-size: 1rem; font-weight: 900; text-align: center; margin-bottom: 10px; }
-.doc-body { font-size: 0.78rem; line-height: 1.6; color: #1a1a1a; }
-.doc-body p { margin: 0 0 2px; }
-.doc-sig { margin-top: 20px; text-align: center; }
-.sig-name { font-size: 0.72rem; color: #555; border-top: 1px solid #ccc; display: inline-block; padding-top: 4px; min-width: 80px; }
-
 .workflow-info { margin-top: 18px; }
 .workflow-info h4 { font-size: 0.9rem; margin: 0 0 12px; color: var(--text-muted); }
 .workflow-steps { display: flex; flex-direction: column; gap: 2px; }
@@ -262,7 +231,6 @@ export class ApprovalRequestFormComponent implements OnInit {
   studentSuggestions = signal<any[]>([]);
   studentQ = '';
   note = '';
-  requiresPrincipal = false;
   submitting = signal(false);
   errorMsg = signal<string | null>(null);
 
@@ -274,7 +242,11 @@ export class ApprovalRequestFormComponent implements OnInit {
     this.api.getApprovalTypes().subscribe(t => this.approvalTypes.set(t));
   }
 
+  readonly otherType = { id: -1, name: 'אישור אחר', type: 'other', template: '' };
+  requestedType = '';
+
   selectType(t: any) { this.selectedType.set(t); }
+  isOther() { return this.selectedType()?.id === this.otherType.id; }
 
   onStudentSearch() {
     clearTimeout(this.searchTimer);
@@ -301,6 +273,9 @@ export class ApprovalRequestFormComponent implements OnInit {
     const s = this.selectedStudent();
     const t = this.selectedType();
     if (!t) return '';
+    if (t.id === this.otherType.id) {
+      return '<p>המזכירות תכין את נוסח האישור לפי הפירוט שכתבת.</p>';
+    }
     const esc = (v: any) => String(v ?? '').replace(/[&<>"']/g, c =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
     );
@@ -322,13 +297,14 @@ export class ApprovalRequestFormComponent implements OnInit {
     const type = this.selectedType();
     const student = this.selectedStudent();
     if (!type || !student) return;
+    const other = this.isOther();
+    if (other && this.requestedType.trim().length < 5) { this.errorMsg.set('יש לפרט איזה אישור בדיוק צריך'); return; }
     this.submitting.set(true);
     this.errorMsg.set(null);
     this.api.createApprovalRequest({
-      approval_type_id: type.id,
+      ...(other ? { requested_type: this.requestedType.trim() } : { approval_type_id: type.id }),
       student_id_number: student.id_number,
-      requester_note: this.note,
-      requires_principal: this.requiresPrincipal
+      requester_note: this.note
     }).subscribe({
       next: () => {
         this.submitting.set(false);

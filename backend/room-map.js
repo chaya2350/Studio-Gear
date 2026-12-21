@@ -1,4 +1,4 @@
-const { DEFAULT_ROOMS } = require('./room-map-defaults');
+const DEFAULT_ROOMS = require('./branding').getBranding().rooms;
 const { studentHasTrack } = require('./database-report');
 const { assignLesson } = require('./room-bookings');
 

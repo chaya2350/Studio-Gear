@@ -236,7 +236,7 @@ function placeInLanes(lessons: DayBoardLesson[]): { items: Placed[]; lanes: numb
     .search { flex: 1; min-width: 200px; height: 40px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
     .search:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-glow); }
 
-    .k-class { --kc: #0d9488; --kbg: #ccfbf1; }
+    .k-class { --kc: #0B7F78; --kbg: #ccfbf1; }
     .k-track { --kc: #7c3aed; --kbg: #ede9fe; }
     .k-manual { --kc: #d97706; --kbg: #fef3c7; }
     .kind-tag { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--kbg); color: var(--kc); font-size: .72rem; font-weight: 800; }

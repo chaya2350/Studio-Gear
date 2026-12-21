@@ -1,3 +1,4 @@
+const { getBranding } = require('./branding');
 /**
  * iCalendar (.ics) export integration
  * Allows exporting events to Google Calendar, Apple Calendar, Outlook etc.
@@ -64,7 +65,7 @@ function buildICS(calendarName, events) {
   const header = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Studio Gear//Studio Gear Calendar//HE',
+    'PRODID:-//MCP//Seminar Click Calendar//HE',
     `X-WR-CALNAME:${escapeICSText(calendarName)}`,
     'X-WR-TIMEZONE:Asia/Jerusalem',
     'CALSCALE:GREGORIAN',
@@ -121,7 +122,7 @@ function registerICalRoutes(app, db, { authenticate }) {
       created: e.created_at ? e.created_at.replace(/[-:T]/g, '').split('.')[0] + 'Z' : null,
     }));
 
-    const ics = buildICS('לוח שנה - סמינר גור ירושלים', icsEvents);
+    const ics = buildICS(`לוח שנה - ${getBranding().name}`, icsEvents);
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="calendar.ics"');
     res.send(ics);
@@ -153,7 +154,7 @@ function registerICalRoutes(app, db, { authenticate }) {
       allDay: !e.start_time,
     }));
 
-    const ics = buildICS('מבחנים - סמינר גור ירושלים', icsEvents);
+    const ics = buildICS(`מבחנים - ${getBranding().name}`, icsEvents);
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="exams.ics"');
     res.send(ics);
@@ -179,7 +180,7 @@ function registerICalRoutes(app, db, { authenticate }) {
       allDay: true,
     }));
 
-    const ics = buildICS('החזרות ציוד - סמינר גור ירושלים', icsEvents);
+    const ics = buildICS(`החזרות ציוד - ${getBranding().name}`, icsEvents);
     res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="loans.ics"');
     res.send(ics);

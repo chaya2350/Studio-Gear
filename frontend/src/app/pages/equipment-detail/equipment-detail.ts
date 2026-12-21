@@ -560,7 +560,7 @@ position: relative; overflow: hidden;
 flex-shrink: 0; height: 52px; padding: 0 28px; border-radius: 14px;
 font-weight: 900; font-size: 1rem; letter-spacing: 0.3px;
 border: none; color: #fff; cursor: pointer; font-family: inherit;
-background: linear-gradient(135deg, #0d9488 0%, #0891b2 100%);
+background: linear-gradient(135deg, #0B7F78 0%, #0891b2 100%);
 box-shadow: 0 6px 20px rgba(13,148,136,0.35), inset 0 1px 0 rgba(255,255,255,0.3);
 transition: transform 0.18s, box-shadow 0.18s;
 display: inline-flex; align-items: center; gap: 10px;
@@ -573,7 +573,7 @@ pointer-events: none;
 &:active { transform: translateY(0); box-shadow: 0 4px 12px rgba(13,148,136,0.3); }
 }
 .cart-cta-big--added {
-background: linear-gradient(135deg, #059669 0%, #0d9488 100%);
+background: linear-gradient(135deg, #059669 0%, #0B7F78 100%);
 box-shadow: 0 6px 20px rgba(5,150,105,0.32), inset 0 1px 0 rgba(255,255,255,0.25);
 &:hover { box-shadow: 0 12px 28px rgba(5,150,105,0.4); }
 }

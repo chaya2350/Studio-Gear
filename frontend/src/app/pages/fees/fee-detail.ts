@@ -10,6 +10,7 @@ import {
 } from '../../utils/fees';
 import { buildExportFileName } from '../../utils/export-file-name';
 import { nameMatches } from '../../utils/name-search';
+import { openPaymentPopup, readPaymentFrameMessage, shouldUsePaymentPopup } from '../../utils/payment-message';
 import { toStudyYear } from '../approvals/study-year';
 
 function todayIsrael(): string {
@@ -395,9 +396,17 @@ export class FeeDetailComponent implements OnInit, OnDestroy {
     this.cardPaymentLoading.set(true);
     this.cardPaymentError.set('');
     const amount = this.cardPayAmount;
+    // פתרון זמני ל-localhost: את החלון הקופץ פותחים כבר עכשיו, בתוך הלחיצה, אחרת הדפדפן חוסם אותו
+    const popup = shouldUsePaymentPopup('https://payment.invalid') ? openPaymentPopup('about:blank') : null;
     this.feesApi.startCardPaymentSession(r.charge_id, { publicBaseUrl: window.location.origin }).subscribe({
       next: (result: any) => {
         this.cardPaymentSessionId.set(result.sessionId);
+        if (popup && !popup.closed) {
+          this.watchPaymentPopup(popup, r, result.sessionId, amount);
+          popup.location.href = result.url;
+          popup.focus();
+          return;
+        }
         const iframe = document.createElement('iframe');
         iframe.src = result.url;
         iframe.style.width = '100%';
@@ -423,10 +432,34 @@ export class FeeDetailComponent implements OnInit, OnDestroy {
         }, { once: true });
       },
       error: e => {
+        popup?.close();
         this.cardPaymentLoading.set(false);
         this.cardPaymentError.set(e.error?.error || 'פתיחת עמוד התשלום נכשלה');
       },
     });
+  }
+
+  /** מאזין לתוצאה מהחלון הקופץ; אם הקשר לחלון אבד — כשהוא נסגר בודקים בשרת אם הכרטיס נשמר */
+  private watchPaymentPopup(popup: Window, r: FeeStudentRow, sessionId: string, amount: number) {
+    let done = false;
+    const finish = () => { done = true; clearInterval(timer); window.removeEventListener('message', onMessage); };
+    const onMessage = (event: MessageEvent) => {
+      const status = readPaymentFrameMessage(event.data, event.origin, { origin: window.location.origin, sessionId });
+      if (!status || done) return;
+      finish();
+      if (status === 'returned') this.confirmCardPaymentSession(r, sessionId, amount);
+      else {
+        this.cardPaymentLoading.set(false);
+        this.cardPaymentSessionId.set(null);
+        this.cardPaymentError.set('פעולת התשלום בוטלה');
+      }
+    };
+    const timer = setInterval(() => {
+      if (!popup.closed || done) return;
+      finish();
+      if (this.cardPayment()) this.confirmCardPaymentSession(r, sessionId, amount);
+    }, 700);
+    window.addEventListener('message', onMessage);
   }
 
   confirmCardPaymentSession(r: FeeStudentRow, sessionId: string, amount: number) {

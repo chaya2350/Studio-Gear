@@ -1,7 +1,13 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './auth.guard';
+import { seminarExtension } from './seminar';
 
 export const routes: Routes = [
+  ...(seminarExtension.publicRoutes ?? []),
+  {
+    path: 'welcome',
+    loadComponent: () => import('./pages/welcome/welcome').then((m) => m.WelcomeComponent),
+  },
   {
     path: 'login',
     loadComponent: () => import('./pages/login/login').then((m) => m.LoginComponent),
@@ -11,7 +17,12 @@ export const routes: Routes = [
     canActivate: [authGuard],
     canActivateChild: [authGuard],
     children: [
+      ...(seminarExtension.shellRoutes ?? []),
       { path: '', loadComponent: () => import('./pages/home/home').then((m) => m.HomeComponent) },
+      {
+        path: 'whats-new',
+        loadComponent: () => import('./pages/whats-new/whats-new').then((m) => m.WhatsNewComponent),
+      },
       {
         path: 'permission-denied',
         loadComponent: () => import('./pages/permission-denied/permission-denied').then((m) => m.PermissionDeniedComponent),
@@ -121,6 +132,10 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/exams/exam-editor').then((m) => m.ExamEditorComponent),
       },
       {
+        path: 'exams/:id/grades',
+        loadComponent: () => import('./pages/exams/exam-grades').then((m) => m.ExamGradesComponent),
+      },
+      {
         path: 'exams/:id/print',
         loadComponent: () => import('./pages/exams/exam-print').then((m) => m.ExamPrintComponent),
       },
@@ -192,6 +207,10 @@ export const routes: Routes = [
       {
         path: 'schedule/print',
         loadComponent: () => import('./pages/attendance/attendance-print').then((m) => m.AttendancePrintComponent),
+      },
+      {
+        path: 'attendance/students',
+        loadComponent: () => import('./pages/attendance/attendance-students').then((m) => m.AttendanceStudentsComponent),
       },
       {
         path: 'attendance/scan',

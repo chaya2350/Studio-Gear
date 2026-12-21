@@ -37,7 +37,7 @@ import { Favorite, WorkspaceService } from '../../services/workspace.service';
     .favorite-btn.is-favorite { color: #d97706; background: #fef3c7; border-color: #fcd34d; }
     .favorite-btn.is-favorite svg { fill: currentColor; }
     .favorite-btn:disabled { opacity: .6; cursor: wait; }
-    .favorite-btn:focus-visible { outline: 2px solid var(--primary, #0d9488); outline-offset: 2px; }
+    .favorite-btn:focus-visible { outline: 2px solid var(--primary, #0B7F78); outline-offset: 2px; }
     .favorite-error { font-size: .78rem; color: var(--danger, #dc2626); }
   `]
 })

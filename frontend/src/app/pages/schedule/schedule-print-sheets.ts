@@ -1,4 +1,4 @@
-import { Component, OnInit, computed, signal } from '@angular/core';
+import { Component, OnInit, computed, signal, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -7,6 +7,7 @@ import { AuthService } from '../../services/auth.service';
 import {
   Grid, PrintLesson, PrintPeriod, PrintRoom, dayGrid, hasLessons, lessonsWithoutRoom, roomGrid, roomsInUse, teacherGrid,
 } from './print-grids';
+import { BrandingService } from '../../services/branding.service';
 
 type View = 'teachers' | 'rooms' | 'day';
 
@@ -162,7 +163,7 @@ function countLessons(grid: Grid<unknown>): number {
         <h2>{{ s.title }}</h2>
       </div>
       <div class="sheet-meta">
-        <span class="school">סמינר גור ירושלים</span>
+        <span class="school">{{ brand.name() }}</span>
         <span class="dates">{{ s.subtitle }}</span>
         <span class="count">{{ s.count === 1 ? 'שיעור אחד' : s.count + ' שיעורים' }}</span>
       </div>
@@ -260,13 +261,13 @@ function countLessons(grid: Grid<unknown>): number {
     }
     .sheet-head {
       display: flex; justify-content: space-between; align-items: flex-end; gap: 16px;
-      padding-bottom: 12px; margin-bottom: 14px; border-bottom: 2px solid #0d9488;
+      padding-bottom: 12px; margin-bottom: 14px; border-bottom: 2px solid #0B7F78;
     }
-    .kicker { display: block; font-size: 0.72rem; font-weight: 700; color: #0d9488; letter-spacing: .04em; margin-bottom: 2px; }
+    .kicker { display: block; font-size: 0.72rem; font-weight: 700; color: #0B7F78; letter-spacing: .04em; margin-bottom: 2px; }
     .sheet-head h2 { margin: 0; font-size: 1.45rem; line-height: 1.2; }
     .sheet-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 0.8rem; color: #475569; text-align: left; }
     .sheet-meta .school { font-weight: 700; color: #0f172a; }
-    .sheet-meta .count { color: #0d9488; font-weight: 700; }
+    .sheet-meta .count { color: #0B7F78; font-weight: 700; }
     .sheet-meta .dates { direction: ltr; unicode-bidi: isolate; }
 
     /* ── טבלת מערכת ── */
@@ -325,6 +326,7 @@ function countLessons(grid: Grid<unknown>): number {
   `]
 })
 export class SchedulePrintSheetsComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
   readonly dayNames = DAY_NAMES;
   readonly today = todayIsrael();
 

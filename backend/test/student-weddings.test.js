@@ -6,12 +6,12 @@ const { getApiPermission } = require('../permissions');
 
 function setup() {
   const db = new Database(':memory:');
-  db.exec(`CREATE TABLE students (id_number TEXT PRIMARY KEY, marital_status TEXT, wedding_date TEXT, wedding_venue TEXT);
+  db.exec(`CREATE TABLE students (id_number TEXT PRIMARY KEY, marital_status TEXT, wedding_date TEXT, wedding_venue TEXT, engagement_date TEXT);
     CREATE TABLE student_notices (
       id INTEGER PRIMARY KEY AUTOINCREMENT, id_number TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
       notice_date TEXT NOT NULL, visibility TEXT NOT NULL DEFAULT 'staff', created_by INTEGER
     );
-    INSERT INTO students VALUES ('1', NULL, NULL, NULL), ('2', NULL, NULL, NULL);`);
+    INSERT INTO students VALUES ('1', NULL, NULL, NULL, NULL), ('2', NULL, NULL, NULL, NULL);`);
   initializeWeddings(db);
   return db;
 }

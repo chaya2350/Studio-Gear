@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Studio Gear - Shared Server
+title Seminar Click - Shared Server
 
 cd /d "%~dp0frontend"
 if errorlevel 1 goto directory_error
@@ -18,7 +18,7 @@ if errorlevel 1 goto directory_error
 
 set "NODE_ENV=development"
 echo.
-echo Starting Studio Gear server on port 3000...
+echo Starting Seminar Click server on port 3000...
 echo Keep this window open while others use the system.
 node index.js
 echo.

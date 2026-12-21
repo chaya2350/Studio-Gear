@@ -29,8 +29,9 @@ interface OnlineUser {
 }
 
 interface DashboardStats {
-  overdueLoans?: number;
-  activeLoans?: number;
+  attendancePercent?: number | null;
+  attendanceSessions?: number;
+  lessonsThisWeek?: number;
   unreadMessages?: number;
   totalStudents?: number;
 }
@@ -70,18 +71,18 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
       </div>
 
       <div class="hero-video-wrap" aria-hidden="true">
-        <video src="/mcp.mp4" autoplay loop muted playsinline class="hero-video"></video>
+        <img class="hero-symbol" src="/brand/symbol-light-background.svg" alt="סמל סמינר בClick" />
       </div>
 
       <div class="hero-metrics">
-        <a *ngIf="auth.hasPermission('loans')" routerLink="/loans" class="metric" [class.metric--warn]="(stats()?.overdueLoans ?? 0) > 0">
-          <span class="metric-number">{{ displayedStats().overdueLoans ?? '—' }}</span>
-          <span class="metric-label">איחורים</span>
+        <a *ngIf="auth.hasPermission('attendance')" routerLink="/attendance/scan" class="metric" [class.metric--warn]="(stats()?.attendancePercent ?? 100) < 80">
+          <span class="metric-number">{{ displayedStats().attendancePercent !== null ? displayedStats().attendancePercent + '%' : '—' }}</span>
+          <span class="metric-label">נוכחות השבוע</span>
           <span class="metric-line"></span>
         </a>
-        <a *ngIf="auth.hasPermission('loans')" routerLink="/loans" class="metric">
-          <span class="metric-number">{{ displayedStats().activeLoans ?? '—' }}</span>
-          <span class="metric-label">השאלות פעילות</span>
+        <a *ngIf="auth.hasPermission('schedule')" routerLink="/schedule" class="metric">
+          <span class="metric-number">{{ displayedStats().lessonsThisWeek ?? '—' }}</span>
+          <span class="metric-label">שיעורים השבוע</span>
           <span class="metric-line"></span>
         </a>
         <a *ngIf="auth.hasPermission('messages')" routerLink="/messages" class="metric" [class.metric--info]="(stats()?.unreadMessages ?? 0) > 0">
@@ -377,9 +378,22 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
        HERO
     ══════════════════════════════════════════════════════ */
     .hero {
-      background: var(--grad-primary);
+      background: var(--brand-hero, var(--grad-primary));
+      border-radius: var(--radius-hero, 28px);
       position: relative;
       overflow: hidden;
+    }
+    /* סמל לבן גדול, חתוך בקצה הימני, בשקיפות נמוכה (מדריך המותג) */
+    .hero::before {
+      content: '';
+      position: absolute;
+      top: -60px;
+      inset-inline-start: -120px;
+      width: 460px;
+      height: 460px;
+      background: url('/brand/symbol-one-color-white.svg') no-repeat center / contain;
+      opacity: 0.12;
+      pointer-events: none;
     }
 
     /* animated ruled lines for texture */
@@ -489,18 +503,19 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
       height: 188px;
       border-radius: 50%;
       aspect-ratio: 1 / 1;
-      overflow: hidden;
-      border: 3px solid rgba(255,255,255,0.7);
-      box-shadow: 0 8px 28px rgba(0,0,0,0.28);
+      overflow: visible;
       line-height: 0;
-      background: rgba(255,255,255,0.12);
+      background: none;
     }
-    .hero-video {
+    .hero-symbol {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
+      animation: hero-symbol-float 5s ease-in-out 1s infinite;
     }
+    @keyframes hero-symbol-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+    @media (prefers-reduced-motion: reduce) { .hero-symbol { animation: none; } }
 
     .hero-eyebrow {
       font-size: 0.7rem;
@@ -916,8 +931,8 @@ type DashboardWidgetKey = 'tasks' | 'events' | 'classes';
       text-decoration: none;
       color: inherit;
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
+      border: 1px solid var(--brand-border, var(--border));
+      border-radius: var(--radius-card, var(--radius));
       box-shadow: var(--shadow-sm);
       overflow: hidden;
       position: relative;
@@ -1062,8 +1077,8 @@ export class HomeComponent implements OnInit, OnDestroy {
   readonly tasks         = signal<Task[]>([]);
   readonly events        = signal<CalendarEvent[]>([]);
   readonly stats         = signal<DashboardStats | null>(null);
-  readonly displayedStats = signal<{ overdueLoans: number | null; activeLoans: number | null; unreadMessages: number | null; totalStudents: number | null }>({
-    overdueLoans: null, activeLoans: null, unreadMessages: null, totalStudents: null,
+  readonly displayedStats = signal<{ attendancePercent: number | null; attendanceSessions: number | null; lessonsThisWeek: number | null; unreadMessages: number | null; totalStudents: number | null }>({
+    attendancePercent: null, attendanceSessions: null, lessonsThisWeek: null, unreadMessages: null, totalStudents: null,
   });
   readonly customizeOpen = signal(false);
   readonly toastVisible  = signal(false);
@@ -1283,36 +1298,36 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   private loadStats(): void {
-    this.http.get<{ activeLoans: number; overdueLoans: number; unreadMessages: number; totalStudents: number }>('/api/stats').subscribe({
+    this.http.get<{ attendancePercent?: number | null; attendanceSessions?: number; lessonsThisWeek?: number; unreadMessages?: number; totalStudents?: number }>('/api/stats').subscribe({
       next: d => {
         this.stats.set({
-          activeLoans:    d.activeLoans,
-          overdueLoans:   d.overdueLoans,
-          unreadMessages: d.unreadMessages,
-          totalStudents:  d.totalStudents,
+          attendancePercent: d.attendancePercent ?? null,
+          attendanceSessions: d.attendanceSessions ?? 0,
+          lessonsThisWeek:  d.lessonsThisWeek ?? 0,
+          unreadMessages: d.unreadMessages ?? 0,
+          totalStudents:  d.totalStudents ?? 0,
         });
         const m = this.modules;
         const msg = m.find(x => x.link === '/messages');
-        const eq  = m.find(x => x.link === '/equipment');
         if (msg && this.auth.hasPermission('messages')) msg.badge = d.unreadMessages ?? 0;
-        if (eq && this.auth.hasPermission('loans')) eq.badge = d.overdueLoans ?? 0;
 
-        // Count-up animation for each metric
-        this.animateCountUp('overdueLoans',   d.overdueLoans   ?? 0);
-        this.animateCountUp('activeLoans',    d.activeLoans    ?? 0);
+        this.animateCountUp('attendanceSessions', d.attendanceSessions ?? 0);
+        this.animateCountUp('lessonsThisWeek',  d.lessonsThisWeek  ?? 0);
         this.animateCountUp('unreadMessages', d.unreadMessages ?? 0);
         this.animateCountUp('totalStudents',  d.totalStudents  ?? 0);
+        // אחוז נוכחות לא עובר count-up רגיל אלא מציג ישירות
+        this.displayedStats.update(s => ({ ...s, attendancePercent: d.attendancePercent ?? null }));
       },
       error: () => {
-        this.stats.set({ activeLoans: 0, overdueLoans: 0, unreadMessages: 0, totalStudents: 0 });
-        this.displayedStats.set({ overdueLoans: 0, activeLoans: 0, unreadMessages: 0, totalStudents: 0 });
+        this.stats.set({ attendancePercent: null, attendanceSessions: 0, lessonsThisWeek: 0, unreadMessages: 0, totalStudents: 0 });
+        this.displayedStats.set({ attendancePercent: null, attendanceSessions: 0, lessonsThisWeek: 0, unreadMessages: 0, totalStudents: 0 });
       }
     });
   }
 
   private animateCountUp(key: keyof typeof this._countUpTimers, target: number): void {
     clearInterval(this._countUpTimers[key]);
-    const duration = Math.min(900, 300 + target * 8); // faster for small numbers
+    const duration = Math.min(900, 300 + target * 8);
     const steps    = 28;
     const interval = duration / steps;
     let current    = 0;

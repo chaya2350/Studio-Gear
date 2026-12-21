@@ -1,11 +1,12 @@
 import { Component, OnDestroy, signal, ViewChild, ElementRef, AfterViewInit } from '@angular/core';
+import { isAttendanceSessionBarcode, isCustomBarcode } from '../../utils/attendance-barcode';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { ApiService } from '../../services/api.service';
+import { ApiService, CustomBarcode, CustomBarcodeScan } from '../../services/api.service';
 import { BrowserMultiFormatReader } from '@zxing/browser';
 
-type ScanPhase = 'session' | 'absent' | 'late' | 'done';
+type ScanPhase = 'session' | 'absent' | 'late' | 'done' | 'custom';
 
 @Component({
   selector: 'app-attendance-scan',
@@ -14,7 +15,7 @@ type ScanPhase = 'session' | 'absent' | 'late' | 'done';
 <div class="page-header">
   <div>
     <h1> רישום נוכחות</h1>
-    <p class="subtitle">סרקי ברקוד שיעור מהדף השבועי</p>
+    <p class="subtitle">סרקי ברקוד שיעור מהדף השבועי, או ברקוד שהוגדר בניהול</p>
   </div>
 </div>
 
@@ -38,6 +39,7 @@ type ScanPhase = 'session' | 'absent' | 'late' | 'done';
         <ng-container *ngIf="phase()==='session'">כוון לברקוד שיעור</ng-container>
         <ng-container *ngIf="phase()==='absent'">כוון לברקוד תלמידה נעדרת</ng-container>
         <ng-container *ngIf="phase()==='late'">כוון לברקוד תלמידה שאיחרה</ng-container>
+        <ng-container *ngIf="phase()==='custom'">כוון לברקוד תלמידה</ng-container>
       </p>
       <div *ngIf="cameraError()" class="alert alert-error">{{ cameraError() }}</div>
     </div>
@@ -48,18 +50,60 @@ type ScanPhase = 'session' | 'absent' | 'late' | 'done';
     <div class="phase-label card">
       <div class="phase-step">שלב 1</div>
       <h2>סרקי ברקוד שיעור</h2>
-      <p class="phase-hint">סרקי את הברקוד מהדף השבועי (ברקוד היום-כיתה)</p>
+      <p class="phase-hint">סרקי את הברקוד מהדף השבועי (ברקוד היום-כיתה), או ברקוד שהוגדר במסך ניהול &gt; ברקודים</p>
     </div>
 
     <div class="scan-card card" *ngIf="mode()==='manual'">
       <div class="manual-section">
-         <input [(ngModel)]="manualCode" placeholder="הקלד/סרוק קוד שיעור (ATT-...)"
+         <input [(ngModel)]="manualCode" placeholder="הקלידי או סרקי את ברקוד השיעור"
                (keyup.enter)="processSessionBarcode(manualCode)" class="code-input" #manualInput autofocus autocomplete="off">
         <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:12px"
                 (click)="processSessionBarcode(manualCode)">חפש שיעור</button>
       </div>
     </div>
     <div *ngIf="sessionError()" class="alert alert-error">{{ sessionError() }}</div>
+  </ng-container>
+
+  <!-- PHASE: custom barcode (מסך ניהול > ברקודים) — סורקים תלמידות ונרשמת סריקה לכל אחת -->
+  <ng-container *ngIf="phase() === 'custom' && customBarcode() as cb">
+    <div class="session-banner card">
+      <div class="session-info">
+        <div class="session-field"><span class="label">ברקוד</span><strong>{{ cb.name }}</strong></div>
+        <div class="session-field" *ngIf="cb.description"><span class="label">תיאור</span><strong>{{ cb.description }}</strong></div>
+        <div class="session-field"><span class="label">תאריך</span><strong>{{ customDate }}</strong></div>
+      </div>
+      <div class="session-stats">
+        <div class="stat"><span>{{ customScans().length }}</span><small>נסרקו היום</small></div>
+      </div>
+    </div>
+
+    <div class="phase-label card">
+      <div class="phase-step">שלב 2</div>
+      <h2>סרקי תלמידות</h2>
+      <p class="phase-hint">כל תלמידה שנסרקת נרשמת ל"{{ cb.name }}" עם התאריך של היום. סריקה כפולה באותו יום לא נספרת פעמיים.</p>
+    </div>
+
+    <div class="scan-card card" *ngIf="mode()==='manual'">
+      <div class="manual-section">
+        <input [(ngModel)]="manualCode" placeholder="סרקי/הקלידי ברקוד תלמידה (STU-...)"
+               (keyup.enter)="processCustomStudent(manualCode)" class="code-input" #manualInput autocomplete="off">
+        <button class="btn btn-primary" style="width:100%;margin-top:10px;padding:12px"
+                (click)="processCustomStudent(manualCode)">רשמי סריקה</button>
+      </div>
+    </div>
+
+    <div *ngIf="lastScanned()" class="last-scanned">✓ {{ lastScanned() }}</div>
+    <div *ngIf="scanError()" class="alert alert-error">{{ scanError() }}</div>
+
+    <div *ngIf="customScans().length" class="scanned-list card">
+      <div class="list-header">נסרקו היום ({{ customScans().length }})</div>
+      <div *ngFor="let s of customScans()" class="scanned-row">
+        <span class="student-name">{{ s.name }}<small class="row-class" *ngIf="s.class_name"> · {{ s.class_name }}</small></span>
+        <button class="undo-btn" (click)="undoCustomScan(s)">ביטול</button>
+      </div>
+    </div>
+
+    <button class="btn btn-primary btn-large" style="width:100%" (click)="startNew()">✓ סיימתי</button>
   </ng-container>
 
   <!-- PHASE: session details → start -->
@@ -271,6 +315,7 @@ type ScanPhase = 'session' | 'absent' | 'late' | 'done';
 .absent-row { background: #fff5f5; }
 .late-row { background: #fffbeb; }
 .student-name { font-weight: 600; }
+.row-class { font-weight: 400; color: var(--text-muted); }
 .undo-btn { background: none; border: 1px solid var(--border); border-radius: 6px;
   padding: 3px 10px; font-size: 0.78rem; cursor: pointer; color: var(--text-muted);
   &:hover { border-color: var(--danger); color: var(--danger); } }
@@ -331,6 +376,10 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
   finalizing = signal(false);
   cameraError = signal('');
 
+  customBarcode = signal<CustomBarcode | null>(null);
+  customScans = signal<CustomBarcodeScan[]>([]);
+  customDate = '';
+
   manualCode = '';
   private reader: BrowserMultiFormatReader | null = null;
   private scanCooldown = false;
@@ -344,11 +393,15 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
     this.route.queryParamMap.subscribe((params) => {
       const barcode = params.get('barcode');
       if (!barcode) return;
-      if (barcode.startsWith('ATT-') && this.phase() === 'session') {
+      if ((isAttendanceSessionBarcode(barcode) || isCustomBarcode(barcode)) && (this.phase() === 'session' || this.phase() === 'custom')) {
         this.processSessionBarcode(barcode);
         return;
       }
       const studentCode = /^STU-(.+)$/i.exec(barcode);
+      if (studentCode && this.phase() === 'custom') {
+        this.processCustomStudent(studentCode[1]);
+        return;
+      }
       if (studentCode && this.currentSession()) {
         const type = this.phase() === 'late' ? 'late' : 'absent';
         this.processStudentBarcode(studentCode[1], type);
@@ -430,11 +483,20 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
     if (this.phase() === 'session') this.processSessionBarcode(code);
     else if (this.phase() === 'absent') this.processStudentBarcode(code, 'absent');
     else if (this.phase() === 'late') this.processStudentBarcode(code, 'late');
+    else if (this.phase() === 'custom') {
+      if (isCustomBarcode(code) || isAttendanceSessionBarcode(code)) this.processSessionBarcode(code);
+      else this.processCustomStudent(code);
+    }
   }
 
   processSessionBarcode(code: string) {
     if (!code.trim()) return;
     this.sessionError.set('');
+    if (isCustomBarcode(code)) {
+      this.openCustomBarcode(code.trim());
+      return;
+    }
+    if (this.phase() === 'custom') this.startNew();
     this.api.scanAttendanceBarcode(code.trim()).subscribe({
       next: (session) => {
         this.currentSession.set(session);
@@ -481,6 +543,62 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
         setTimeout(() => this.lastScanned.set(''), 3000);
       },
       error: e => this.scanError.set(e.error?.error || 'תלמידה לא נמצאה')
+    });
+  }
+
+  // ── ברקוד מותאם ──────────────────────────────────────────────
+  private openCustomBarcode(code: string) {
+    this.api.resolveCustomBarcode(code).subscribe({
+      next: (barcode) => {
+        this.currentSession.set(null);
+        this.customBarcode.set(barcode);
+        this.customScans.set([]);
+        this.customDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+        this.scanError.set('');
+        this.sessionError.set('');
+        this.lastScanned.set('');
+        this.manualCode = '';
+        this.phase.set('custom');
+        this.api.getCustomBarcodeScans(barcode.id, this.customDate).subscribe({
+          next: (r) => this.customScans.set(r.scans)
+        });
+        if (this.mode() === 'manual') setTimeout(() => this.focusManualInput(), 0);
+      },
+      error: e => {
+        const message = e.error?.error || 'ברקוד לא מוכר';
+        if (this.phase() === 'custom') this.scanError.set(message);
+        else this.sessionError.set(message);
+      }
+    });
+  }
+
+  processCustomStudent(code: string) {
+    const barcode = this.customBarcode();
+    if (!code.trim() || !barcode) return;
+    if (isCustomBarcode(code) || isAttendanceSessionBarcode(code)) {
+      this.processSessionBarcode(code);
+      return;
+    }
+    this.scanError.set('');
+    const idNumber = code.trim().replace(/^STU-/i, '');
+    this.api.recordCustomBarcodeScan(barcode.id, idNumber).subscribe({
+      next: (scan) => {
+        this.lastScanned.set(scan.already ? `${scan.name} — כבר נסרקה היום` : `${scan.name} — נרשמה`);
+        if (!scan.already) this.customScans.update(l => [scan, ...l]);
+        this.manualCode = '';
+        if (this.mode() === 'manual') setTimeout(() => this.focusManualInput(), 0);
+        setTimeout(() => this.lastScanned.set(''), 3000);
+      },
+      error: e => this.scanError.set(e.error?.error || 'תלמידה לא נמצאה')
+    });
+  }
+
+  undoCustomScan(scan: CustomBarcodeScan) {
+    const barcode = this.customBarcode();
+    if (!barcode) return;
+    this.api.deleteCustomBarcodeScan(barcode.id, scan.id).subscribe({
+      next: () => this.customScans.update(l => l.filter(s => s.id !== scan.id)),
+      error: e => this.scanError.set(e.error?.error || 'שגיאה בביטול הסריקה')
     });
   }
 
@@ -573,6 +691,8 @@ export class AttendanceScanComponent implements AfterViewInit, OnDestroy {
 
   startNew() {
     this.currentSession.set(null);
+    this.customBarcode.set(null);
+    this.customScans.set([]);
     this.absentList.set([]);
     this.lateList.set([]);
     this.classStudents.set([]);

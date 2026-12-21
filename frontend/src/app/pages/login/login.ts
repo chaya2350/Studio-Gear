@@ -1,8 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { Component, ElementRef, OnInit, signal, ViewChild } from '@angular/core';
+import { Component, ElementRef, OnInit, signal, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { BrandingService } from '../../services/branding.service';
+import { BrandLogoComponent } from '../../components/brand-logo/brand-logo';
 
 interface GoogleCredentialResponse {
   credential: string;
@@ -45,12 +47,14 @@ function loadGoogleIdentityScript(): Promise<void> {
 
 @Component({
 selector: 'app-login',
-imports: [CommonModule, FormsModule],
+imports: [CommonModule, FormsModule, BrandLogoComponent],
 template: `
 <section class="login-card">
-<img src="/logo.png" alt="לוגו סמינר גור" />
+<div class="login-form-panel">
+<app-brand-logo class="login-product" [size]="44" />
 <h1>כניסה למערכת</h1>
 <p>{{ loginGreeting }}</p>
+<div *ngIf="brand.branding().loginHint as hint" class="login-hint">{{ hint }}</div>
 <form (ngSubmit)="submit()">
 <div class="form-group">
 <label for="email">אימייל</label>
@@ -93,10 +97,29 @@ required
 <div *ngIf="googleError()" class="alert alert-error" role="alert">{{ googleError() }}</div>
 </div>
 <p *ngIf="googleUnavailable()" class="google-config-note">{{ googleUnavailable() }}</p>
+</div>
+<aside class="login-side" aria-hidden="true">
+<div class="side-text">הכול מסודר<br />בקליק אחד</div>
+<app-brand-logo class="side-mark" [size]="230" [iconOnly]="true" [onDark]="true" />
+<div class="side-seminar">
+<img src="/logo.png" alt="" />
+<span>{{ brand.shortName() }}</span>
+</div>
+</aside>
 </section>
 `,
 styles: [
 `
+.login-hint {
+  white-space: pre-line;
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  background: var(--primary-light, #eef4fb);
+  color: var(--text, #1f2937);
+  font-size: 0.85rem;
+  text-align: center;
+}
 :host {
 min-height: calc(100vh - 120px);
 display: grid;
@@ -104,38 +127,87 @@ place-items: center;
 padding: 24px;
 }
 .login-card {
-width: min(100%, 420px);
-padding: 32px;
+width: min(100%, 880px);
+display: grid;
+grid-template-columns: 1fr 1fr;
 background: var(--surface);
 border: 1px solid var(--border);
-border-radius: var(--radius);
-box-shadow: var(--shadow);
+border-radius: 24px;
+box-shadow: var(--shadow-lg);
+overflow: hidden;
 }
-img {
-display: block;
-height: 72px;
-width: auto;
-margin: 0 auto 18px;
+.login-form-panel {
+padding: 40px 40px 32px;
 }
-h1,
-p {
-text-align: center;
-}
-p {
-color: var(--text-muted);
-margin-bottom: 24px;
+.login-product {
+display: flex;
+margin-bottom: 28px;
 }
 h1 {
-font-size: 1.5rem;
+font-size: 1.6rem;
 font-weight: 800;
 margin-bottom: 6px;
 }
-p {
+h1 + p {
+color: var(--text-muted);
+font-size: 0.9rem;
+margin-bottom: 24px;
+}
+.login-side {
+position: relative;
+overflow: hidden;
+background: var(--grad-primary);
+color: #fff;
+padding: 40px 36px;
+display: flex;
+flex-direction: column;
+min-height: 520px;
+}
+.login-side::before {
+content: '';
+position: absolute;
+inset: auto auto -120px -120px;
+width: 360px;
+height: 360px;
+border-radius: 50%;
+background: rgba(255,255,255,0.08);
+}
+.side-text {
+position: relative;
+font-size: 2rem;
+font-weight: 900;
+line-height: 1.2;
+}
+.side-mark {
+position: absolute;
+left: -30px;
+bottom: 60px;
+opacity: 0.95;
+}
+.side-seminar {
+position: relative;
+margin-top: auto;
+align-self: flex-start;
+display: flex;
+align-items: center;
+gap: 10px;
+padding: 8px 14px 8px 8px;
+border-radius: 14px;
+background: rgba(255,255,255,0.16);
+font-weight: 700;
 font-size: 0.9rem;
 }
-.login-card {
-border-top: 4px solid var(--primary);
-box-shadow: var(--shadow-lg);
+.side-seminar img {
+height: 36px;
+width: auto;
+padding: 3px;
+border-radius: 10px;
+background: #fff;
+}
+@media (max-width: 760px) {
+.login-card { grid-template-columns: 1fr; width: min(100%, 440px); }
+.login-side { display: none; }
+.login-form-panel { padding: 32px 24px; }
 }
 .form-group {
 margin-bottom: 14px;
@@ -168,6 +240,7 @@ justify-content: center;
 ],
 })
 export class LoginComponent implements OnInit {
+  protected readonly brand = inject(BrandingService);
 @ViewChild('googleButton', { static: true }) googleButton!: ElementRef<HTMLDivElement>;
 email = '';
 password = '';
@@ -196,6 +269,9 @@ private router: Router,
 ) {}
 
 ngOnInit() {
+// פרטי כניסה ממולאים מראש, אם הסמינר מגדיר כאלה (למשל בדמו)
+const prefill = this.brand.branding().loginPrefill;
+if (prefill && !this.email) { this.email = prefill.email; this.password = prefill.password; }
 this.auth.getGoogleAuthConfiguration().subscribe({
 next: config => {
 const clientId = config.clientId;

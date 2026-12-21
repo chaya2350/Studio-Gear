@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { DEFAULT_ROOMS } = require('../../seminars/example/rooms');
 const Database = require('better-sqlite3');
 const {
   initializeRoomMap, registerRoomMapRoutes, validateRoomUpdate, getRoomDefault,
@@ -13,8 +14,8 @@ test('room map initializes once and preserves changes', () => {
   const db = new Database(':memory:');
   try {
     initializeRoomMap(db);
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM rooms').get().count, 49);
-    assert.equal(db.prepare('SELECT usable FROM rooms WHERE number = ?').get('051').usable, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM rooms').get().count, DEFAULT_ROOMS.length);
+    assert.equal(db.prepare('SELECT usable FROM rooms WHERE number = ?').get('110').usable, 0);
     db.prepare('UPDATE rooms SET name = ? WHERE number = ?').run('Updated', '001');
     initializeRoomMap(db);
     assert.equal(db.prepare('SELECT name FROM rooms WHERE number = ?').get('001').name, 'Updated');
@@ -27,15 +28,15 @@ test('one-time room map update refreshes rooms on an existing database', () => {
   const db = new Database(':memory:');
   try {
     initializeRoomMap(db);
-    db.prepare("UPDATE rooms SET name = 'שם ישן' WHERE number = '401'").run();
-    db.prepare("DELETE FROM rooms WHERE number = '351'").run();
+    db.prepare("UPDATE rooms SET name = 'שם ישן' WHERE number = '310'").run();
+    db.prepare("DELETE FROM rooms WHERE number = '309'").run();
     db.prepare('DELETE FROM room_map_settings WHERE key = ?').run('tashpaz_2027');
 
     initializeRoomMap(db);
 
-    assert.equal(db.prepare("SELECT name FROM rooms WHERE number = '401'").get().name, "הנדסאים ב'");
-    assert.equal(db.prepare("SELECT name FROM rooms WHERE number = '351'").get().name, "חדר תה - ה' ו'");
-    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM rooms').get().count, 49);
+    assert.equal(db.prepare("SELECT name FROM rooms WHERE number = '310'").get().name, 'מעבדת מחשבים 1');
+    assert.equal(db.prepare("SELECT name FROM rooms WHERE number = '309'").get().name, 'מעבדת מחשבים 2');
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM rooms').get().count, DEFAULT_ROOMS.length);
   } finally {
     db.close();
   }
@@ -95,7 +96,7 @@ test('room defaults can be saved per class and track year', () => {
 
     const unusableRoom = response();
     handlers['PUT /api/schedule/room-defaults']({ body: {
-      kind: 'class', class_year: 'ה', class_parallel: '1', room_number: '051'
+      kind: 'class', class_year: 'ה', class_parallel: '1', room_number: '110'
     } }, unusableRoom);
     assert.equal(unusableRoom.code, 400);
 
@@ -183,12 +184,12 @@ test('existing lessons receive missing room defaults without replacing manual ro
     insertClassSlot.run(1, '08:00', '09:00');
     insertClassSlot.run(2, '09:00', '10:00');
     insertClassSlot.run(3, '10:00', '11:00');
-    db.prepare('INSERT INTO room_lesson_bookings (slot_id, room_number) VALUES (2, ?)').run('011');
+    db.prepare('INSERT INTO room_lesson_bookings (slot_id, room_number) VALUES (2, ?)').run('002');
     db.prepare(`
       INSERT INTO track_schedule_slots
         (id, track_id, study_year, teacher_id, day_of_week, period_name, start_time, end_time, room_number)
       VALUES (1, 1, 'ה', 1, 0, 'שיעור', '11:00', '12:00', NULL),
-        (2, 1, 'ה', 1, 1, 'שיעור', '12:00', '13:00', '011'),
+        (2, 1, 'ה', 1, 1, 'שיעור', '12:00', '13:00', '002'),
         (3, 1, 'ה', 1, 0, 'שיעור', '10:00', '11:00', NULL)
     `).run();
     db.prepare(`
@@ -200,9 +201,9 @@ test('existing lessons receive missing room defaults without replacing manual ro
 
     assert.deepEqual(result, { kodeshAssigned: 1, trackAssigned: 1, skippedConflicts: 2 });
     assert.equal(db.prepare('SELECT room_number FROM room_lesson_bookings WHERE slot_id = 1').get().room_number, '001');
-    assert.equal(db.prepare('SELECT room_number FROM room_lesson_bookings WHERE slot_id = 2').get().room_number, '011');
+    assert.equal(db.prepare('SELECT room_number FROM room_lesson_bookings WHERE slot_id = 2').get().room_number, '002');
     assert.equal(db.prepare('SELECT room_number FROM track_schedule_slots WHERE id = 1').get().room_number, '001');
-    assert.equal(db.prepare('SELECT room_number FROM track_schedule_slots WHERE id = 2').get().room_number, '011');
+    assert.equal(db.prepare('SELECT room_number FROM track_schedule_slots WHERE id = 2').get().room_number, '002');
     assert.equal(db.prepare('SELECT room_number FROM track_schedule_slots WHERE id = 3').get().room_number, null);
   } finally {
     db.close();

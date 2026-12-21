@@ -4,10 +4,14 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { ApiService, SavedPaymentCard } from '../../services/api.service';
+import { AuthService } from '../../services/auth.service';
 import { PaymentCardDialogComponent } from '../../components/payment-card-dialog/payment-card-dialog';
 import { loanMayCharge } from '../../utils/payment-message';
 
-type KioskStep = 'id' | 'student' | 'select-equipment' | 'confirm' | 'success';
+type KioskStep = 'id' | 'student' | 'select-equipment' | 'confirm' | 'success' | 'approval' | 'approval-success' | 'exam' | 'fees' | 'done';
+
+interface KioskOpenExam { id: number; name: string; subject?: string | null; exam_date?: string | null; start_time?: string | null; }
+interface KioskCharge { charge_id: number; title: string; balance: number; }
 
 interface KioskEquipment {
   id: number;
@@ -18,6 +22,14 @@ interface KioskEquipment {
   is_loaned: number;
   is_reserved: number;
   overdue_price_per_day?: number | null;
+}
+
+/** תאריך בפורמט YYYY-MM-DD לפי השעון המקומי. toISOString מחזיר UTC, ובישראל הוא מזיז את התאריך יום אחורה. */
+function localDateStr(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 @Component({
@@ -93,12 +105,115 @@ interface KioskEquipment {
                 <span>יש לך {{ (student()?.loans || []).filter(l => !l.actual_return).length }} פריטי ציוד בחוץ</span>
               </div>
             }
+            @for (a of approvedNotices(); track a.id) {
+              <div class="approval-ready-banner" [class.issued]="a.status === 'issued'" role="status">
+                <span class="approval-ready-icon">✓</span>
+                <span>
+                  <strong>האישור "{{ a.approval_type_kind === 'other' ? a.requested_type : a.approval_type_name }}" אושר!</strong>
+                  {{ a.status === 'issued' ? 'הוא מוכן, ואפשר לאסוף אותו במזכירות.' : 'המזכירות מכינה אותו, ובקרוב יהיה אפשר לאסוף.' }}
+                </span>
+              </div>
+            }
+            <div class="my-approvals">
+              <div class="my-approvals-title">האישורים שלי</div>
+              @if (!canUseApprovals()) {
+                <p class="my-approvals-empty">לחשבון הקיוסק אין הרשאה לאישורים. אפשר להפעיל אותה בניהול ← הרשאות ← "אישורים" (צפייה והוספה).</p>
+              } @else if (myApprovals().length === 0) {
+                <p class="my-approvals-empty">עדיין אין לך בקשות לאישורים</p>
+              }
+              @for (a of myApprovals(); track a.id) {
+                <div class="my-approval-row">
+                  <span class="my-approval-name">{{ a.approval_type_kind === 'other' ? 'אחר: ' + a.requested_type : a.approval_type_name }}</span>
+                  <span class="my-approval-date">{{ a.created_at.slice(0, 10) }}</span>
+                  <span class="my-approval-status" [class]="'st-' + a.status">{{ statusLabel(a.status) }}</span>
+                </div>
+              }
+            </div>
             <div class="step-actions">
-              <button class="kiosk-btn kiosk-btn--primary" (click)="goToEquipment()">
-                השאלת ציוד ←
+              <div class="action-grid">
+                <button class="kiosk-btn kiosk-btn--primary" (click)="goToEquipment()">
+                  השאלת ציוד ←
+                </button>
+                <button class="kiosk-btn kiosk-btn--alt" [disabled]="!canUseApprovals()" (click)="goToApproval()">
+                  בקשת אישור
+                </button>
+                <button class="kiosk-btn kiosk-btn--alt" (click)="showExams()">
+                  רישום להשלמת מבחן
+                </button>
+                <button class="kiosk-btn kiosk-btn--alt" (click)="openFees()">
+                  תשלום חיובים
+                </button>
+                <button class="kiosk-btn kiosk-btn--ghost action-full" (click)="reset()">
+                  חזרה
+                </button>
+              </div>
+              @if (actionError()) {
+                <p class="step-error">{{ actionError() }}</p>
+              }
+            </div>
+          </div>
+        </div>
+      }
+
+      <!-- Step: Approval request -->
+      @if (!isIdle() && step() === 'approval') {
+        <div class="step-container">
+          <div class="step-card step-card--wide">
+            <span class="step-icon"></span>
+            <h2 class="step-title">בקשת אישור</h2>
+            <p class="step-sub">{{ student()?.name }} · הבקשה תעבור למזכירות לטיפול</p>
+            <div class="approval-form">
+              <span class="approval-label" id="kiosk-approval-type">איזה אישור את צריכה?</span>
+              <div class="approval-type-grid" role="radiogroup" aria-labelledby="kiosk-approval-type">
+                @for (t of approvalTypes(); track t.id) {
+                  <button type="button" role="radio" class="approval-type-option"
+                          [class.selected]="approvalTypeId === t.id" [attr.aria-checked]="approvalTypeId === t.id"
+                          (click)="approvalTypeId = t.id">{{ t.name }}</button>
+                }
+                <button type="button" role="radio" class="approval-type-option approval-type-option--other"
+                        [class.selected]="approvalTypeId === OTHER_APPROVAL" [attr.aria-checked]="approvalTypeId === OTHER_APPROVAL"
+                        (click)="approvalTypeId = OTHER_APPROVAL">אישור אחר…</button>
+              </div>
+              @if (approvalTypeId === OTHER_APPROVAL) {
+                <label class="approval-label" for="kiosk-approval-other">פרטי בדיוק איזה אישור את צריכה</label>
+                <textarea id="kiosk-approval-other" class="kiosk-input kiosk-input--sm approval-notes" [(ngModel)]="approvalOther"
+                          maxlength="300" rows="3"
+                          placeholder="לדוגמה: אישור שאני לומדת במגמה ומשתתפת בקורס עזרה ראשונה, לצורך הגשה למעסיק"></textarea>
+              }
+              <label class="approval-label" for="kiosk-approval-reason">למה צריך את האישור?</label>
+              <input id="kiosk-approval-reason" class="kiosk-input kiosk-input--sm" [(ngModel)]="approvalReason"
+                     maxlength="150" placeholder="לדוגמה: להגשה לביטוח לאומי">
+              <label class="approval-label" for="kiosk-approval-notes">הערות <span class="optional">(לא חובה)</span></label>
+              <textarea id="kiosk-approval-notes" class="kiosk-input kiosk-input--sm approval-notes" [(ngModel)]="approvalNotes"
+                        maxlength="200" rows="3" placeholder="משהו שחשוב שהמזכירות תדע"></textarea>
+            </div>
+            @if (approvalError()) {
+              <p class="step-error">{{ approvalError() }}</p>
+            }
+            <div class="step-actions">
+              <button class="kiosk-btn kiosk-btn--primary" [disabled]="submitting()" (click)="submitApproval()">
+                {{ submitting() ? 'שולחת...' : 'שליחת הבקשה' }}
+              </button>
+              <button class="kiosk-btn kiosk-btn--ghost" (click)="step.set('student')">
+                חזרה
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (!isIdle() && step() === 'approval-success') {
+        <div class="step-container">
+          <div class="step-card">
+            <span class="step-icon"></span>
+            <h2 class="step-title">הבקשה נשלחה!</h2>
+            <p class="step-sub">המזכירות תטפל בבקשה, והאישור יחכה לך במזכירות כשיהיה מוכן.</p>
+            <div class="step-actions">
+              <button class="kiosk-btn kiosk-btn--primary" (click)="step.set('student')">
+                לאישורים שלי
               </button>
               <button class="kiosk-btn kiosk-btn--ghost" (click)="reset()">
-                חזרה
+                סיום
               </button>
             </div>
           </div>
@@ -227,6 +342,89 @@ interface KioskEquipment {
                 חזרה
               </button>
             </div>
+          </div>
+        </div>
+      }
+
+      <!-- Step: Exam registration -->
+      @if (!isIdle() && step() === 'exam') {
+        <div class="step-container step-container--wide">
+          <button class="back-arrow" (click)="reset()">→ חזרה לקיוסק</button>
+          <h2 class="equip-title">רישום להשלמת מבחן</h2>
+          <p class="equip-sub">בחרי מבחן פתוח להרשמה</p>
+          <div class="action-list">
+            @for (e of openExams(); track e.id) {
+              <button class="action-item" [disabled]="submitting()" (click)="registerExam(e)">
+                <span class="action-main">{{ e.name }}</span>
+                <span class="action-sub">
+                  {{ e.subject || '' }}{{ e.exam_date ? ' · ' + e.exam_date : '' }}{{ e.start_time ? ' · ' + e.start_time : '' }}
+                </span>
+              </button>
+            } @empty {
+              <p class="step-sub">אין מבחנים פתוחים להרשמה כרגע</p>
+            }
+          </div>
+          @if (actionError()) {
+            <p class="step-error">{{ actionError() }}</p>
+          }
+          <div class="step-actions">
+            <button class="kiosk-btn kiosk-btn--ghost" (click)="backToStudent()">חזרה</button>
+          </div>
+        </div>
+      }
+
+      <!-- Step: Fee payment -->
+      @if (!isIdle() && step() === 'fees') {
+        <div class="step-container step-container--wide">
+          <button class="back-arrow" (click)="reset()">→ חזרה לקיוסק</button>
+          <h2 class="equip-title">תשלום חיובים</h2>
+          @if (!paymentEnabled()) {
+            <p class="step-error">סליקה אינה פעילה כרגע. ניתן לשלם במזכירות.</p>
+          }
+          <p class="equip-sub">לחצי על חיוב כדי לשלמו בכרטיס האשראי</p>
+          <div class="action-list">
+            @for (c of charges(); track c.charge_id) {
+              <button class="action-item" [disabled]="!paymentEnabled() || paying()" (click)="payCharge(c)">
+                <span class="action-main">{{ c.title }}</span>
+                <span class="action-sub">לתשלום: {{ c.balance }} ₪</span>
+              </button>
+            } @empty {
+              <p class="step-sub">אין חיובים פתוחים</p>
+            }
+          </div>
+          @if (paying()) {
+            <p class="step-sub">מעבדת את התשלום...</p>
+          }
+          @if (actionError()) {
+            <p class="step-error">{{ actionError() }}</p>
+          }
+          @if (showCardDialog()) {
+            <app-payment-card-dialog (saved)="onCardSaved($event)" (cancelled)="cancelCardDialog()" />
+          }
+          <div class="step-actions">
+            <button class="kiosk-btn kiosk-btn--ghost" (click)="backToStudent()">חזרה</button>
+          </div>
+        </div>
+      }
+
+      <!-- Step: Generic done (approval / exam / payment) -->
+      @if (!isIdle() && step() === 'done') {
+        <div class="step-container">
+          <div class="step-card">
+            <div class="success-anim">
+              <svg viewBox="0 0 80 80" fill="none">
+                <circle cx="40" cy="40" r="36" stroke="#10b981" stroke-width="4" opacity="0.2"/>
+                <circle cx="40" cy="40" r="36" stroke="#10b981" stroke-width="4"
+                  stroke-dasharray="226" stroke-dashoffset="0" class="success-ring"/>
+                <path d="M25 40l10 12 20-22" stroke="#10b981" stroke-width="4"
+                  stroke-linecap="round" stroke-linejoin="round"
+                  stroke-dasharray="50" stroke-dashoffset="0"
+                  class="success-check"/>
+              </svg>
+            </div>
+            <h2 class="step-title">{{ doneTitle() }}</h2>
+            <p class="step-sub">{{ doneSub() }}</p>
+            <button class="kiosk-btn kiosk-btn--primary" (click)="reset()">סיום</button>
           </div>
         </div>
       }
@@ -467,9 +665,64 @@ interface KioskEquipment {
       transition: border-color 0.2s;
       padding: 0 16px;
 
-      &:focus { border-color: #0d9488; box-shadow: 0 0 0 4px rgba(13,148,136,0.15); }
+      &:focus { border-color: #0B7F78; box-shadow: 0 0 0 4px rgba(13,148,136,0.15); }
       &::placeholder { color: rgba(255,255,255,0.15); letter-spacing: 2px; font-size: 1.1rem; }
     }
+    .kiosk-btn--approval { background: linear-gradient(135deg, #7c3aed, #4f46e5); }
+    .approval-ready-banner {
+      width: 100%; display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding: 12px 16px;
+      text-align: right; border-radius: 14px; font-size: 1rem; color: #ecfdf5;
+      background: rgba(16,185,129,0.18); border: 1.5px solid rgba(16,185,129,0.55);
+      strong { display: block; font-size: 1.08rem; color: #6ee7b7; }
+    }
+    .approval-ready-banner:not(.issued) { background: rgba(59,130,246,0.16); border-color: rgba(59,130,246,0.5); strong { color: #93c5fd; } }
+    .approval-ready-icon {
+      flex-shrink: 0; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      background: #10b981; color: white; font-weight: 900; font-size: 1.1rem;
+    }
+    .approval-ready-banner:not(.issued) .approval-ready-icon { background: #3b82f6; }
+    .my-approvals {
+      width: 100%; margin: 4px 0 16px; padding: 12px 14px; text-align: right;
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px;
+    }
+    .my-approvals-title { font-weight: 800; color: #f1f5f9; margin-bottom: 8px; }
+    .my-approvals-empty { margin: 0; color: #94a3b8; font-size: 0.9rem; }
+    .my-approval-row {
+      display: flex; align-items: center; gap: 10px; padding: 7px 0;
+      border-top: 1px solid rgba(255,255,255,0.08); color: #e2e8f0; font-size: 0.92rem;
+    }
+    .my-approval-row:first-of-type { border-top: 0; }
+    .my-approval-name { flex: 1; font-weight: 600; }
+    .my-approval-date { color: #94a3b8; font-size: 0.8rem; direction: ltr; }
+    .my-approval-status { padding: 3px 10px; border-radius: 20px; font-size: 0.78rem; font-weight: 700; }
+    .st-pending { background: rgba(245,158,11,0.18); color: #fcd34d; }
+    .st-approved { background: rgba(59,130,246,0.18); color: #93c5fd; }
+    .st-issued { background: rgba(16,185,129,0.18); color: #6ee7b7; }
+    .st-rejected { background: rgba(239,68,68,0.18); color: #fca5a5; }
+    .approval-form { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: right; }
+    .approval-label { font-weight: 700; font-size: 0.95rem; margin-top: 6px; }
+    .approval-label .optional { font-weight: 400; opacity: 0.7; }
+    .kiosk-input.approval-notes { resize: vertical; min-height: 80px; font-family: inherit; height: auto; padding: 10px 14px; text-align: right; }
+    .approval-form .kiosk-input { font-family: inherit; }
+    .approval-form .kiosk-input::placeholder { color: rgba(255,255,255,0.45); font-size: 0.95rem; letter-spacing: 0; }
+    .approval-type-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 6px; }
+    .approval-type-option {
+      min-height: 52px; padding: 10px 12px; border-radius: 12px; cursor: pointer;
+      border: 2px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.08);
+      color: #f1f5f9; font: inherit; font-size: 1rem; font-weight: 700; text-align: center;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .approval-type-option:hover { border-color: rgba(167,139,250,0.7); }
+    .approval-type-option.selected { border-color: #a78bfa; background: rgba(124,58,237,0.35); color: #fff; }
+    .approval-type-option--other { border-style: dashed; }
+    .kiosk-btn--secondary {
+      background: rgba(255,255,255,0.1);
+      border: 1px solid rgba(255,255,255,0.3);
+      color: #f1f5f9;
+    }
+    .kiosk-btn--secondary:hover { background: rgba(255,255,255,0.18); }
+    .approval-label { color: #e2e8f0; }
+
     .kiosk-input--sm {
       height: 44px;
       font-size: 1rem;
@@ -491,7 +744,7 @@ interface KioskEquipment {
       transition: all 0.18s;
 
       &--primary {
-        background: linear-gradient(135deg, #0d9488 0%, #0891b2 100%);
+        background: linear-gradient(135deg, #0B7F78 0%, #0891b2 100%);
         color: white;
         box-shadow: 0 6px 20px rgba(13,148,136,0.35);
         &:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(13,148,136,0.45); }
@@ -588,7 +841,7 @@ interface KioskEquipment {
         &:hover { border-color: rgba(13,148,136,0.4); color: rgba(255,255,255,0.8); }
         &.active {
           background: rgba(13,148,136,0.2);
-          border-color: #0d9488;
+          border-color: #0B7F78;
           color: #5eead4;
         }
       }
@@ -618,7 +871,7 @@ interface KioskEquipment {
       }
 
       &--selected {
-        border-color: #0d9488;
+        border-color: #0B7F78;
         background: rgba(13,148,136,0.12);
         box-shadow: 0 0 0 2px rgba(13,148,136,0.2);
       }
@@ -647,7 +900,7 @@ interface KioskEquipment {
     .equip-check {
       width: 20px;
       height: 20px;
-      background: #0d9488;
+      background: #0B7F78;
       border-radius: 50%;
       display: flex;
       align-items: center;
@@ -744,6 +997,69 @@ interface KioskEquipment {
       }
     }
 
+    /* ── Menu of self-service actions ── */
+    .action-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      width: 100%;
+      margin-top: 8px;
+    }
+    .action-grid .kiosk-btn--alt {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.14);
+      color: white;
+      box-shadow: none;
+      &:hover:not(:disabled) { background: rgba(13,148,136,0.18); border-color: rgba(13,148,136,0.5); }
+    }
+    .action-full { grid-column: 1 / -1; }
+
+    .back-arrow {
+      align-self: flex-start;
+      background: none;
+      border: none;
+      color: #5eead4;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 6px 2px;
+      margin-bottom: 4px;
+      &:hover { color: white; }
+    }
+
+    .action-list {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 55vh;
+      overflow-y: auto;
+      padding: 4px 2px;
+    }
+    .action-item {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      width: 100%;
+      padding: 16px 20px;
+      border-radius: 14px;
+      background: rgba(255,255,255,0.05);
+      border: 1.5px solid rgba(255,255,255,0.1);
+      color: rgba(255,255,255,0.9);
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: 700;
+      text-align: right;
+      cursor: pointer;
+      transition: all 0.18s;
+      &:hover:not(:disabled) { border-color: rgba(13,148,136,0.5); background: rgba(13,148,136,0.08); }
+      &:disabled { opacity: 0.4; cursor: not-allowed; }
+    }
+    .action-main { font-size: 1rem; }
+    .action-sub { font-size: 0.8rem; color: rgba(255,255,255,0.45); font-weight: 600; }
+
     /* ── Success ── */
     .success-anim {
       width: 80px;
@@ -807,6 +1123,16 @@ export class KioskComponent implements OnInit, OnDestroy {
   cartItems = signal<KioskEquipment[]>([]);
   submitting = signal(false);
 
+  // ── שירותים עצמיים: אישור, מבחן, תשלום ──
+  openExams = signal<KioskOpenExam[]>([]);
+  charges = signal<KioskCharge[]>([]);
+  paying = signal(false);
+  actionError = signal('');
+  doneTitle = signal('');
+  doneSub = signal('');
+  /** חיוב שממתין לשמירת כרטיס — אחרי השמירה הוא יחויב אוטומטית */
+  private pendingCharge: KioskCharge | null = null;
+
   idInput = '';
   lookupError = signal('');
   confirmError = signal('');
@@ -815,16 +1141,16 @@ export class KioskComponent implements OnInit, OnDestroy {
   // Availability date — shows what's free on this future date
   availabilityDate = signal<string>('');
 
-  readonly todayStr = new Date().toISOString().slice(0, 10);
+  readonly todayStr = localDateStr(new Date());
   readonly tomorrowStr = (() => {
     const d = new Date();
     d.setDate(d.getDate() + 1);
-    return d.toISOString().slice(0, 10);
+    return localDateStr(d);
   })();
   readonly maxReturnStr = (() => {
     const d = new Date();
     d.setDate(d.getDate() + 14);
-    return d.toISOString().slice(0, 10);
+    return localDateStr(d);
   })();
   readonly maxDateStr = this.maxReturnStr;
 
@@ -837,7 +1163,7 @@ export class KioskComponent implements OnInit, OnDestroy {
   loanMaxReturn(): string {
     const d = new Date(this.loanStartDate() + 'T00:00:00');
     d.setDate(d.getDate() + 14);
-    return d.toISOString().slice(0, 10);
+    return localDateStr(d);
   }
 
   private idleTimer: any;
@@ -855,7 +1181,7 @@ export class KioskComponent implements OnInit, OnDestroy {
     return this.equipment().filter(e => e.category === cat);
   });
 
-  constructor(private http: HttpClient, private router: Router, private api: ApiService) {
+  constructor(private http: HttpClient, private router: Router, private api: ApiService, private auth: AuthService) {
     this.availabilityDate.set(this.todayStr);
   }
 
@@ -895,7 +1221,89 @@ export class KioskComponent implements OnInit, OnDestroy {
     this.showCardDialog.set(false);
     this.confirmError.set('');
     this.resetIdleTimer();
+    const charge = this.pendingCharge;
+    this.pendingCharge = null;
+    if (charge) this.payCharge(charge);
   }
+
+  cancelCardDialog() {
+    this.showCardDialog.set(false);
+    this.pendingCharge = null;
+  }
+
+  backToStudent() {
+    this.actionError.set('');
+    this.step.set('student');
+  }
+
+  finishWith(title: string, sub: string) {
+    this.doneTitle.set(title);
+    this.doneSub.set(sub);
+    this.step.set('done');
+  }
+
+  showExams() {
+    this.actionError.set('');
+    this.http.get<KioskOpenExam[]>(`/api/kiosk/exams/${this.student()?.id_number}`).subscribe({
+      next: list => { this.openExams.set(list); this.step.set('exam'); },
+      error: () => this.actionError.set('לא ניתן לטעון את המבחנים'),
+    });
+  }
+
+  registerExam(exam: KioskOpenExam) {
+    if (this.submitting()) return;
+    this.submitting.set(true);
+    this.actionError.set('');
+    this.http.post(`/api/kiosk/exams/${exam.id}/register`, { id_number: this.student()?.id_number }).subscribe({
+      next: () => {
+        this.submitting.set(false);
+        this.finishWith('נרשמת למבחן', exam.name + (exam.exam_date ? ' · ' + exam.exam_date : ''));
+      },
+      error: (err) => {
+        this.submitting.set(false);
+        this.actionError.set(err.error?.error || 'שגיאה בהרשמה');
+      },
+    });
+  }
+
+  openFees() {
+    this.actionError.set('');
+    this.http.get<KioskCharge[]>(`/api/kiosk/fees/${this.student()?.id_number}`).subscribe({
+      next: list => { this.charges.set(list); this.step.set('fees'); },
+      error: () => this.actionError.set('לא ניתן לטעון את החיובים'),
+    });
+  }
+
+  payCharge(charge: KioskCharge) {
+    if (this.paying() || !this.paymentEnabled()) return;
+    this.paying.set(true);
+    this.actionError.set('');
+    const body = {
+      id_number: this.student()?.id_number,
+      payment_method_id: this.savedCard()?.paymentMethodId ?? null,
+    };
+    this.http.post<any>(`/api/kiosk/fees/charges/${charge.charge_id}/pay`, body).subscribe({
+      next: (res) => {
+        this.paying.set(false);
+        if (res?.ok === false) {
+          this.actionError.set(res.message || 'החיוב נדחה. אפשר לנסות כרטיס אחר או לפנות למזכירות');
+          return;
+        }
+        this.finishWith('התשלום בוצע בהצלחה!', `${charge.title} · ${charge.balance} ₪`);
+      },
+      error: (err) => {
+        this.paying.set(false);
+        if (err.error?.needsCard) {
+          // אין כרטיס שמור: פותחים שמירת כרטיס ואז מחייבים את אותו חיוב
+          this.pendingCharge = charge;
+          this.showCardDialog.set(true);
+          return;
+        }
+        this.actionError.set(err.error?.error || 'שגיאה בתשלום');
+      },
+    });
+  }
+
 
   startIdleTimer() {
     this.idleTimer = setTimeout(() => this.isIdle.set(true), 5000);
@@ -908,7 +1316,7 @@ export class KioskComponent implements OnInit, OnDestroy {
     if (!id) return;
     this.lookupError.set('');
     this.http.get<any>(`/api/students/${id}`).subscribe({
-      next: s => { this.student.set(s); this.step.set('student'); },
+      next: s => { this.student.set(s); this.loadMyApprovals(s.id_number); this.step.set('student'); },
       error: () => this.lookupError.set('תעודת הזהות לא נמצאה במערכת'),
     });
   }
@@ -961,7 +1369,7 @@ export class KioskComponent implements OnInit, OnDestroy {
     // Default return date: day after the selected availability date
     const base = new Date(this.availabilityDate() + 'T00:00:00');
     base.setDate(base.getDate() + 1);
-    this.returnDate = base.toISOString().slice(0, 10);
+    this.returnDate = localDateStr(base);
     this.step.set('confirm');
   }
 
@@ -1010,6 +1418,83 @@ export class KioskComponent implements OnInit, OnDestroy {
     }
   }
 
+  // ── בקשת אישור מהקיוסק ──
+  readonly OTHER_APPROVAL = -1;
+  approvalTypes = signal<{ id: number; name: string }[]>([]);
+  approvalTypeId: number | null = null;
+  approvalOther = '';
+  approvalReason = '';
+  approvalNotes = '';
+  approvalError = signal('');
+
+  myApprovals = signal<{ id: number; approval_type_name: string; approval_type_kind?: string; requested_type?: string; status: string; created_at: string; reviewed_at?: string | null; issued_at?: string | null }[]>([]);
+  // הודעה בולטת לתלמידה על אישור שאושר בחודש האחרון (מאושר = בהכנה, הופק = מוכן לאיסוף)
+  approvedNotices = computed(() => {
+    const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return this.myApprovals().filter(a => {
+      if (a.status !== 'approved' && a.status !== 'issued') return false;
+      const when = Date.parse(a.issued_at || a.reviewed_at || a.created_at);
+      return Number.isNaN(when) || when >= since;
+    });
+  });
+
+  /** חשבון הקיוסק צריך הרשאת צפייה והוספה ב"אישורים" כדי להציג ולשלוח בקשות */
+  canUseApprovals(): boolean {
+    return this.auth.hasPermission('approvals', 'view') && this.auth.hasPermission('approvals', 'create');
+  }
+
+  loadMyApprovals(idNumber: string) {
+    this.myApprovals.set([]);
+    if (!this.canUseApprovals()) return;
+    this.http.get<{ rows: any[] }>('/api/approval-requests', { params: { student_id: idNumber, per_page: 6 } }).subscribe({
+      next: res => this.myApprovals.set(res.rows || []),
+      error: () => this.myApprovals.set([]),
+    });
+  }
+
+  statusLabel(status: string): string {
+    return ({ pending: 'ממתין לטיפול', approved: 'אושר', issued: 'מוכן לאיסוף', rejected: 'נדחה' } as Record<string, string>)[status] || status;
+  }
+
+  goToApproval() {
+    this.approvalTypeId = null;
+    this.approvalOther = '';
+    this.approvalReason = '';
+    this.approvalNotes = '';
+    this.approvalError.set('');
+    this.http.get<{ id: number; name: string }[]>('/api/approval-types').subscribe({
+      next: types => this.approvalTypes.set(types),
+      error: () => this.approvalError.set('לא ניתן לטעון את סוגי האישורים כרגע'),
+    });
+    this.step.set('approval');
+  }
+
+  submitApproval() {
+    const student = this.student();
+    if (!student || this.submitting()) return;
+    const isOther = this.approvalTypeId === this.OTHER_APPROVAL;
+    if (this.approvalTypeId === null) { this.approvalError.set('יש לבחור איזה אישור'); return; }
+    if (isOther && this.approvalOther.trim().length < 5) { this.approvalError.set('יש לפרט איזה אישור בדיוק את צריכה'); return; }
+    if (!this.approvalReason.trim()) { this.approvalError.set('יש לכתוב למה צריך את האישור'); return; }
+    // "אחר" נשלח עם הפירוט, והמזכירות יכולה ליצור ממנו סוג אישור חדש
+    const parts = ['בקשה מהקיוסק'];
+    parts.push(`סיבה: ${this.approvalReason.trim()}`);
+    if (this.approvalNotes.trim()) parts.push(`הערות: ${this.approvalNotes.trim()}`);
+    this.submitting.set(true);
+    this.approvalError.set('');
+    this.http.post('/api/approval-requests', {
+      ...(isOther ? { requested_type: this.approvalOther.trim() } : { approval_type_id: this.approvalTypeId }),
+      student_id_number: student.id_number,
+      requester_note: parts.join(' · '),
+    }).subscribe({
+      next: () => { this.submitting.set(false); this.loadMyApprovals(student.id_number); this.step.set('approval-success'); },
+      error: err => {
+        this.submitting.set(false);
+        this.approvalError.set(err?.error?.error || 'שליחת הבקשה נכשלה, נסי שוב');
+      },
+    });
+  }
+
   reset() {
     this.step.set('id');
     this.idInput = '';
@@ -1021,6 +1506,8 @@ export class KioskComponent implements OnInit, OnDestroy {
     this.confirmError.set('');
     this.returnDate = '';
     this.availabilityDate.set(this.todayStr);
+    this.actionError.set('');
+    this.pendingCharge = null;
   }
 
   exitKiosk() {

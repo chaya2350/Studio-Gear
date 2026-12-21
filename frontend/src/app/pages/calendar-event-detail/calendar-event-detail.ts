@@ -348,7 +348,7 @@ export class CalendarEventDetailComponent implements OnInit {
   }
 
   categoryColor(ev: CalendarEvent): string {
-    const palette = ['#0d9488','#0891b2','#f59e0b','#6366f1','#ec4899','#14b8a6','#8b5cf6','#f97316','#06b6d4','#84cc16'];
+    const palette = ['#0B7F78','#0891b2','#f59e0b','#6366f1','#ec4899','#14b8a6','#8b5cf6','#f97316','#06b6d4','#84cc16'];
     let hash = 0;
     for (const c of ev.category) hash = (hash * 31 + c.charCodeAt(0)) & 0xffff;
     return palette[hash % palette.length];
@@ -413,13 +413,13 @@ export class CalendarEventDetailComponent implements OnInit {
     @import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;700;900&display=swap');
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Heebo', 'Segoe UI', sans-serif; direction: rtl; padding: 32px 40px; color: #1e293b; line-height: 1.6; }
-    h1 { font-size: 2rem; font-weight: 900; color: #0d9488; margin-bottom: 4px; }
+    h1 { font-size: 2rem; font-weight: 900; color: #0B7F78; margin-bottom: 4px; }
     .meta { font-size: 0.9rem; color: #64748b; margin-bottom: 24px; display: flex; gap: 14px; flex-wrap: wrap; }
     .meta span { display: inline-flex; align-items: center; gap: 4px; }
     .divider { border: none; border-top: 2px solid #e2e8f0; margin: 20px 0; }
     .label { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #64748b; margin-bottom: 6px; }
     .notes-body { font-size: 1rem; line-height: 1.75; white-space: pre-wrap; color: #1e293b; }
-    .category-chip { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #f0fdfa; color: #0d9488; font-size: 0.8rem; font-weight: 700; border: 1px solid #0d9488; }
+    .category-chip { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #f0fdfa; color: #0B7F78; font-size: 0.8rem; font-weight: 700; border: 1px solid #0B7F78; }
     @media print { body { padding: 20px 28px; } }
   </style>
 </head>

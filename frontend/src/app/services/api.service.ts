@@ -5,6 +5,7 @@ import { backgroundLoadingContext } from './loading.interceptor';
 
 export interface PaymentConfig { provider: 'mock' | 'pelecard' | 'disabled'; enabled: boolean; isTest: boolean; }
 export interface PaymentSession { sessionId: string; url: string; returnOrigin: string; isTest: boolean; }
+export interface ApprovalSigner { id: number; title: string; has_image: boolean; image_url: string | null; }
 export interface SavedPaymentCard { paymentMethodId: number; last4: string; expiry: string; holder: string; }
 
 export interface UnknownSpecializationItem {
@@ -173,6 +174,32 @@ export interface RoomCopyConflict {
   teacher_name: string | null;
 }
 
+export interface ApprovedLeave { id: number; id_number: string; from_date: string; to_date: string; reason: string; created_by_name?: string; }
+
+export interface CustomBarcode {
+  id: number;
+  name: string;
+  description: string | null;
+  active: boolean;
+  code: string;
+  scan_count: number;
+  created_at: string;
+}
+export interface CustomBarcodeScan {
+  id: number;
+  id_number: string;
+  name: string;
+  class_name?: string | null;
+  scan_date: string;
+  scanned_at: string;
+}
+export interface CustomBarcodeScans {
+  barcode: CustomBarcode;
+  date: string | null;
+  scans: CustomBarcodeScan[];
+  days: { date: string; count: number }[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private base = '/api';
@@ -312,7 +339,7 @@ export class ApiService {
   updateStudentPhoto(id_number: string, photo_url: string) {
     return this.http.patch<{ success: boolean }>(`${this.base}/students/${encodeURIComponent(id_number)}/photo`, { photo_url });
   }
-  updateStudent(id_number: string, data: Pick<Student, 'name' | 'phone' | 'track' | 'year' | 'phone_code' | 'extra_data'> & Partial<Pick<Student, 'address' | 'birth_date' | 'birth_date_hebrew' | 'marital_status' | 'married_name' | 'personal_phone' | 'graduate_address' | 'wedding_date' | 'wedding_venue'>> & { parallel?: string }) {
+  updateStudent(id_number: string, data: Pick<Student, 'name' | 'phone' | 'track' | 'year' | 'phone_code' | 'extra_data'> & Partial<Pick<Student, 'address' | 'birth_date' | 'birth_date_hebrew' | 'marital_status' | 'married_name' | 'personal_phone' | 'graduate_address' | 'wedding_date' | 'wedding_venue' | 'engagement_date'>> & { parallel?: string }) {
     return this.http.put(`${this.base}/students/${encodeURIComponent(id_number)}`, data);
   }
   deleteStudent(id_number: string) {
@@ -326,25 +353,49 @@ export class ApiService {
   }
 
   getApprovalTypes() { return this.http.get<any[]>(`${this.base}/approval-types`); }
-  createApprovalType(data: { name: string; template: string; signature: string; type: 'single' | 'regular' }) {
+  createApprovalType(data: { name: string; template: string; type: 'single' | 'regular'; signer_ids: number[] }) {
     return this.http.post<any>(`${this.base}/approval-types`, data);
   }
-  updateApprovalType(id: number, data: { name: string; template: string; signature: string; type: 'single' | 'regular' }) {
+  updateApprovalType(id: number, data: { name: string; template: string; type: 'single' | 'regular'; signer_ids: number[] }) {
     return this.http.put<{ success: boolean }>(`${this.base}/approval-types/${id}`, data);
+  }
+  uploadApprovalBackground(id: number, file: File) {
+    const fd = new FormData();
+    fd.append('image', file);
+    return this.http.put<{ success: boolean }>(`${this.base}/approval-types/${id}/background`, fd);
+  }
+  removeApprovalBackground(id: number) {
+    return this.http.delete<{ success: boolean }>(`${this.base}/approval-types/${id}/background`);
+  }
+
+  // ── חותמות לאישורים (מנהלת, מזכירה, מורה...) ──
+  getApprovalSigners() { return this.http.get<ApprovalSigner[]>(`${this.base}/approval-signers`); }
+  saveApprovalSigner(id: number | null, title: string, file?: File | null) {
+    const fd = new FormData();
+    fd.append('title', title);
+    if (file) fd.append('image', file);
+    return id
+      ? this.http.put<ApprovalSigner>(`${this.base}/approval-signers/${id}`, fd)
+      : this.http.post<ApprovalSigner>(`${this.base}/approval-signers`, fd);
+  }
+  deleteApprovalSigner(id: number) {
+    return this.http.delete<{ success: boolean }>(`${this.base}/approval-signers/${id}`);
   }
   deleteApprovalType(id: number) { return this.http.delete(`${this.base}/approval-types/${id}`); }
 
   // ── Approval Requests (Workflow) ──
-  getApprovalRequests(params: { status?: string; student_id?: string; type_id?: number; page?: number; per_page?: number } = {}) {
+  getApprovalRequests(params: { status?: string; student_id?: string; q?: string; type_id?: number; page?: number; per_page?: number } = {}, background = false) {
     const p = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== '') p.set(k, String(v)); });
-    return this.http.get<{ rows: any[]; total: number; page: number; per_page: number }>(`${this.base}/approval-requests?${p}`);
+    return this.http.get<{ rows: any[]; total: number; page: number; per_page: number }>(
+      `${this.base}/approval-requests?${p}`, { context: this.requestContext(background) });
   }
-  getApprovalRequestStats() {
-    return this.http.get<{ pending: number; approved: number; rejected: number; issued: number }>(`${this.base}/approval-requests/stats`);
+  getApprovalRequestStats(background = false) {
+    return this.http.get<{ pending: number; approved: number; rejected: number; issued: number }>(
+      `${this.base}/approval-requests/stats`, { context: this.requestContext(background) });
   }
   getApprovalRequest(id: number) { return this.http.get<any>(`${this.base}/approval-requests/${id}`); }
-  createApprovalRequest(data: { approval_type_id: number; student_id_number: string; requester_note?: string; requires_principal?: boolean }) {
+  createApprovalRequest(data: { approval_type_id?: number; requested_type?: string; student_id_number: string; requester_note?: string; requires_principal?: boolean }) {
     return this.http.post<{ id: number }>(`${this.base}/approval-requests`, data);
   }
   reviewApprovalRequest(id: number, decision: 'approved' | 'rejected', note = '') {
@@ -352,6 +403,13 @@ export class ApiService {
   }
   issueApprovalRequest(id: number) {
     return this.http.patch<{ success: boolean }>(`${this.base}/approval-requests/${id}/issue`, {});
+  }
+  updateApprovalRequestContent(id: number, title: string, body: string) {
+    return this.http.patch<{ success: boolean; custom_title: string | null; custom_body: string | null }>(
+      `${this.base}/approval-requests/${id}/content`, { title, body });
+  }
+  setApprovalRequestType(id: number, approvalTypeId: number) {
+    return this.http.patch<{ success: boolean }>(`${this.base}/approval-requests/${id}/type`, { approval_type_id: approvalTypeId });
   }
   deleteApprovalRequest(id: number) { return this.http.delete(`${this.base}/approval-requests/${id}`); }
 
@@ -411,6 +469,7 @@ export class ApiService {
   getExam(id: number) { return this.http.get<any>(`${this.base}/exams/${id}`); }
   createExam(data: { name: string; subject?: string; track?: string; year?: string; exam_date?: string; parallel?: string; start_time?: string; end_time?: string }) { return this.http.post<{ id: number }>(`${this.base}/exams`, data); }
   deleteExam(id: number) { return this.http.delete(`${this.base}/exams/${id}`); }
+  setExamRegistrationOpen(id: number, open: boolean) { return this.http.put<{ ok: boolean; open_registration: boolean }>(`${this.base}/exams/${id}/registration`, { open }); }
   generateExamCodes(id: number, data: { track?: string; year?: string; id_number?: string; parallel?: string }) { return this.http.post<{ created: number }>(`${this.base}/exams/${id}/codes`, data); }
   getExamCode(code: string) { return this.http.get<any>(`${this.base}/exam-codes/${encodeURIComponent(code)}`); }
   setExamCodeGrade(code: string, grade: number) { return this.http.put(`${this.base}/exam-codes/${encodeURIComponent(code)}/grade`, { grade }); }
@@ -421,6 +480,9 @@ export class ApiService {
       `${this.base}/students/${encodeURIComponent(id_number)}/exams/${exam_id}/grade`,
       { grade }
     );
+  }
+  saveExamGrades(exam_id: number, grades: { id_number: string; grade: number | null }[]) {
+    return this.http.put<{ success: boolean; saved: number; cleared: number }>(`${this.base}/exams/${exam_id}/grades`, { grades });
   }
   getExamBarcodeUrl(code: string) { return `${this.base}/exam-codes/${encodeURIComponent(code)}/barcode`; }
   getExamTemplate(id: number) { return this.http.get<any>(`${this.base}/exams/${id}/template`); }
@@ -585,6 +647,17 @@ export class ApiService {
   getStudentAttendanceBarcodeUrl(id_number: string) { return `${this.base}/attendance/student-barcode/${encodeURIComponent(id_number)}`; }
 
   // ── Attendance Sessions ──
+  // ברקודים מותאמים (מסך ניהול > ברקודים)
+  getCustomBarcodes() { return this.http.get<CustomBarcode[]>(`${this.base}/attendance/custom-barcodes`); }
+  createCustomBarcode(data: { name: string; description?: string }) { return this.http.post<CustomBarcode>(`${this.base}/attendance/custom-barcodes`, data); }
+  updateCustomBarcode(id: number, data: Partial<Pick<CustomBarcode, 'name' | 'description' | 'active'>>) { return this.http.put<CustomBarcode>(`${this.base}/attendance/custom-barcodes/${id}`, data); }
+  deleteCustomBarcode(id: number) { return this.http.delete<{ success: boolean }>(`${this.base}/attendance/custom-barcodes/${id}`); }
+  resolveCustomBarcode(code: string) { return this.http.get<CustomBarcode>(`${this.base}/attendance/custom-barcodes/resolve`, { params: { code } }); }
+  getCustomBarcodeScans(id: number, date?: string) {
+    return this.http.get<CustomBarcodeScans>(`${this.base}/attendance/custom-barcodes/${id}/scans`, { params: date ? { date } : {} });
+  }
+  recordCustomBarcodeScan(id: number, id_number: string) { return this.http.post<CustomBarcodeScan & { already: boolean }>(`${this.base}/attendance/custom-barcodes/${id}/scans`, { id_number }); }
+  deleteCustomBarcodeScan(id: number, scanId: number) { return this.http.delete<{ success: boolean }>(`${this.base}/attendance/custom-barcodes/${id}/scans/${scanId}`); }
   scanAttendanceBarcode(barcode: string) { return this.http.post<any>(`${this.base}/attendance/scan-session`, { barcode }); }
   getAttendanceSession(id: number) { return this.http.get<any>(`${this.base}/attendance/sessions/${id}`); }
   markAbsent(sessionId: number, id_number: string) { return this.http.post<any>(`${this.base}/attendance/sessions/${sessionId}/absent`, { id_number }); }
@@ -594,6 +667,27 @@ export class ApiService {
     return this.http.put<{success:boolean}>(`${this.base}/attendance/sessions/${sessionId}/records`, { records });
   }
   getStudentAttendance(id_number: string) { return this.http.get<any>(`${this.base}/students/${encodeURIComponent(id_number)}/attendance`); }
+  addApprovedLeave(id_number: string, data: { from_date: string; to_date: string; reason: string }) {
+    return this.http.post<ApprovedLeave>(`${this.base}/attendance/approved-leave/${encodeURIComponent(id_number)}`, data);
+  }
+  deleteApprovedLeave(id_number: string, leave_id: number) {
+    return this.http.delete<{ success: boolean }>(`${this.base}/attendance/approved-leave/${encodeURIComponent(id_number)}/${leave_id}`);
+  }
+  getAttendanceStudentsReport() { return this.http.get<any>(`${this.base}/attendance/students-report`); }
+  getStudentFamilyEventDates(id_number: string) { return this.http.get<{ events: { id: string; label: string; enabled: boolean; date: string | null }[] }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates`); }
+  saveStudentFamilyEventDate(id_number: string, eventId: string, date: string | null) {
+    return this.http.put<{ date: string | null }>(`${this.base}/students/${encodeURIComponent(id_number)}/family-event-dates/${encodeURIComponent(eventId)}`, { date });
+  }
+  saveStudentAttendanceThresholds(id_number: string, body: { kodesh_min_pct: number | null; track_min_pct: number | null }) {
+    return this.http.put<any>(`${this.base}/students/${encodeURIComponent(id_number)}/attendance-thresholds`, body);
+  }
+  getAttendanceThresholds() { return this.http.get<any>(`${this.base}/attendance/thresholds`); }
+  saveAttendanceThresholds(thresholds: { kodesh_min_pct: number; track_min_pct: number; warning_margin_pct: number }) {
+    return this.http.put<any>(`${this.base}/attendance/thresholds`, thresholds);
+  }
+  issueAttendanceLetter(body: { id_number: string; letter_type: 'warning' | 'reprimand'; category: 'קודש' | 'מסלול' | 'כללי' | 'שיעור'; subject?: string; note?: string; notify_student?: boolean }) {
+    return this.http.post<any>(`${this.base}/attendance/letters`, body);
+  }
   updateStudentParallel(id_number: string, parallel: string) {
     return this.http.put<{success:boolean}>(`${this.base}/students/${encodeURIComponent(id_number)}/parallel`, { parallel });
   }
